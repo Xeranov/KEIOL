@@ -24,6 +24,13 @@ function resolveBinPath(rawPath) {
     return rawPath;
   }
 
+  // 2b. Fallback check for dev mode if path was moved or in ignored directory
+  const baseName = path.basename(rawPath);
+  if (baseName.toLowerCase().includes('ffmpeg')) {
+    const pnpmPath = path.join(__dirname, '../../node_modules/.ignored_ffmpeg-static', baseName);
+    if (fs.existsSync(pnpmPath)) return pnpmPath;
+  }
+
   // 3. Fallback via process.resourcesPath in packaged app
   if (process.resourcesPath) {
     const baseName = path.basename(rawPath);

@@ -75,6 +75,16 @@
           </svg>
         </button>
         <div class="window-controls">
+          <!-- Discord-Style Update Ready & Restart Button (Silent Update Complete) -->
+          <button id="btnTitlebarUpdateReady" class="win-btn btn-titlebar-update hidden" title="Pembaruan Siap! Klik untuk me-restart dan memasang pembaruan" aria-label="Pembaruan Siap Dipasang">
+            <span class="update-icon-wrapper">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
+              </svg>
+              <span class="update-badge-dot"></span>
+            </span>
+            <span class="update-btn-label">Update</span>
+          </button>
           <button id="btnWinMinimize" class="win-btn" title="Kecilkan" aria-label="Kecilkan Jendela">
             <svg viewBox="0 0 12 12" width="10" height="10"><path d="M1 6h10v1H1z" fill="currentColor"/></svg>
           </button>
@@ -96,13 +106,15 @@
         <div class="netflix-nav-left">
           <div class="netflix-tabs">
             <button class="netflix-tab-btn active" id="tabHome" data-tab="home">Beranda</button>
-            <button class="netflix-tab-btn" id="tabWeb" data-tab="web">Web</button>
+            <button class="netflix-tab-btn" id="tabWeb" data-tab="web">Anime &amp; Donghua</button>
             <button class="netflix-tab-btn" id="tabIdlix" data-tab="idlix">Film &amp; Series</button>
             <button class="netflix-tab-btn" id="tabDownloads" data-tab="downloads">
               <span>Unduhan</span>
               <span id="tabDownloadsBadge" class="nav-download-badge hidden">0</span>
             </button>
             <button class="netflix-tab-btn" id="tabSettings" data-tab="settings">Pengaturan</button>
+            <button class="netflix-tab-btn hidden" id="tabPlaylist" data-tab="playlist" style="display:none;" aria-hidden="true">Daftar Putar</button>
+            <button class="netflix-tab-btn hidden" id="tabHistory" data-tab="history" style="display:none;" aria-hidden="true">Riwayat</button>
           </div>
 
           <div class="netflix-search-box">
@@ -114,6 +126,14 @@
         </div>
 
         <div class="netflix-nav-right">
+          <!-- Daftar Putar (Wishlist) Quick Access Button -->
+          <button id="btnNavPlaylist" class="btn-netflix-downloads" title="Buka Daftar Putar (Wishlist)" aria-label="Daftar Putar">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+            </svg>
+            <span>Daftar Putar</span>
+          </button>
+
           <!-- Download Status & Quick Panel Button -->
           <button id="btnDownloadStatusNav" class="btn-netflix-downloads" title="Buka Pengelola Unduhan" aria-label="Status Unduhan">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
@@ -212,7 +232,7 @@
             <button class="web-pill-btn" id="pillSchedule" data-sub="schedule">Jadwal Rilis</button>
             <button class="web-pill-btn" id="pillGenres" data-sub="genres">Genre</button>
             <button class="web-pill-btn" id="pillAnimeList" data-sub="animelist">Daftar Anime (A-Z)</button>
-            <button class="web-pill-btn" id="pillDownloaded" data-sub="downloaded">
+            <button class="web-pill-btn hidden" id="pillDownloaded" data-sub="downloaded" style="display:none;" aria-hidden="true">
               <span>Downloaded</span>
               <span id="downloadedBadge" class="badge-count hidden">0</span>
             </button>
@@ -331,6 +351,72 @@
         </div>
       </div>
 
+      <!-- Dedicated Playlist / Watch History Section -->
+      <div id="playlistSection" class="playlist-section hidden">
+        <div class="dedicated-tab-header">
+          <div>
+            <h1 class="dedicated-tab-title" id="playlistSectionTitle">Daftar Putar (Wishlist)</h1>
+            <p class="dedicated-tab-subtitle" id="playlistSectionSubtitle">Daftar tontonan pilihan Anda: film, serial, anime, dan donghua yang sedang atau ingin ditonton.</p>
+          </div>
+          <div class="dedicated-header-actions">
+            <button id="btnClearAllPlaylist" class="btn-netflix-action" title="Bersihkan Seluruh Riwayat Tontonan">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+              </svg>
+              <span>Hapus Semua Riwayat</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Sub-Nav Switcher: Wishlist vs History & View Mode Toggle -->
+        <div class="playlist-subnav-bar">
+          <div class="playlist-main-tabs">
+            <button class="playlist-main-tab active" id="btnSubTabWishlist" data-subtab="wishlist">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+              <span>Daftar Putar (Wishlist)</span>
+              <span class="playlist-tab-badge" id="countWishlistTab">0</span>
+            </button>
+            <button class="playlist-main-tab" id="btnSubTabHistory" data-subtab="history">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+              <span>Riwayat Tontonan</span>
+              <span class="playlist-tab-badge" id="countHistoryTab">0</span>
+            </button>
+          </div>
+
+          <div class="playlist-view-mode-toggle">
+            <button class="btn-mode-toggle active" id="btnModeDetail" title="Mode Wishlist Detail (1 Judul per Baris)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+              <span>Mode Detail</span>
+            </button>
+            <button class="btn-mode-toggle" id="btnModeCompact" title="Mode Ringkas (Compact List)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+              <span>Mode Compact</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Chips -->
+        <div class="playlist-filter-bar" id="playlistFilterBar">
+          <button class="playlist-filter-btn active" data-filter="all">Semua (<span id="countPlaylistAll">0</span>)</button>
+          <button class="playlist-filter-btn" data-filter="in_progress">Sedang Ditonton (<span id="countPlaylistInProgress">0</span>)</button>
+          <button class="playlist-filter-btn" data-filter="idlix">Film &amp; Series (<span id="countPlaylistIdlix">0</span>)</button>
+          <button class="playlist-filter-btn" data-filter="anime">Anime &amp; Donghua (<span id="countPlaylistAnime">0</span>)</button>
+          <button class="playlist-filter-btn" data-filter="local">Video Lokal (<span id="countPlaylistLocal">0</span>)</button>
+        </div>
+
+        <!-- Cards Grid Container -->
+        <div id="playlistGrid" class="playlist-grid mode-wishlist-detail"></div>
+
+        <!-- Empty State -->
+        <div id="playlistEmpty" class="netflix-empty-container hidden">
+          <svg viewBox="0 0 24 24" width="64" height="64" fill="#666">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 14H11V8h2v8zm-1-10c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/>
+          </svg>
+          <h2 class="netflix-empty-title" id="playlistEmptyTitle">Daftar Putar Masih Kosong</h2>
+          <p class="netflix-empty-desc" id="playlistEmptyDesc">Belum ada judul yang tersimpan. Simpan film/series ke Daftar Saya atau mulai tonton episode untuk melacaknya secara otomatis di sini.</p>
+        </div>
+      </div>
+
       <!-- Dedicated Downloads Tab Section -->
       <div id="downloadsSection" class="downloads-section hidden">
         <div class="dedicated-tab-header">
@@ -378,31 +464,7 @@
         <div class="dedicated-tab-body">
           <div class="settings-cards-grid">
             
-            <!-- Card 1: Media Library Folder -->
-            <div class="settings-card">
-              <div class="settings-card-header">
-                <div class="settings-card-icon">
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#e50914">
-                    <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
-                  </svg>
-                </div>
-                <div>
-                  <h3 class="settings-card-title">Folder Media (Film & Series)</h3>
-                  <p class="settings-card-desc">Folder utama tempat Anda menyimpan koleksi video dan serial offline.</p>
-                </div>
-              </div>
-              <div class="settings-card-body">
-                <div class="folder-path-box">
-                  <span id="settingMediaFolderPath">Memuat lokasi folder...</span>
-                </div>
-                <div class="settings-card-actions">
-                  <button id="btnSettingChooseMediaFolder" class="btn-primary">Pilih / Ganti Folder</button>
-                  <button id="btnSettingOpenMediaFolder" class="btn-secondary">Buka di Explorer</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Card 2: Anime Downloads Folder -->
+            <!-- Card 1: Single Unified Storage & Download Folder -->
             <div class="settings-card">
               <div class="settings-card-header">
                 <div class="settings-card-icon">
@@ -411,22 +473,25 @@
                   </svg>
                 </div>
                 <div>
-                  <h3 class="settings-card-title">Folder Unduhan Web</h3>
-                  <p class="settings-card-desc">Lokasi penyimpanan khusus untuk episode anime & donghua yang diunduh dari web.</p>
+                  <h3 class="settings-card-title">Folder Penyimpanan &amp; Unduhan</h3>
+                  <p class="settings-card-desc">Lokasi folder tunggal \download untuk seluruh file video offline, film, anime &amp; donghua yang diunduh.</p>
                 </div>
               </div>
               <div class="settings-card-body">
                 <div class="folder-path-box">
-                  <span id="settingDownloadFolderPath">Memuat lokasi download...</span>
+                  <span id="settingDownloadFolderPath">Memuat lokasi folder...</span>
+                  <span id="settingMediaFolderPath" style="display:none;" aria-hidden="true"></span>
                 </div>
                 <div class="settings-card-actions">
                   <button id="btnSettingChooseDlFolder" class="btn-primary">Pilih / Ganti Folder</button>
                   <button id="btnSettingOpenDlFolder" class="btn-secondary">Buka di Explorer</button>
+                  <button id="btnSettingChooseMediaFolder" style="display:none;" aria-hidden="true"></button>
+                  <button id="btnSettingOpenMediaFolder" style="display:none;" aria-hidden="true"></button>
                 </div>
               </div>
             </div>
 
-            <!-- Card 3: Playback Preferences -->
+            <!-- Card 2: Playback Preferences -->
             <div class="settings-card">
               <div class="settings-card-header">
                 <div class="settings-card-icon">
@@ -436,7 +501,7 @@
                 </div>
                 <div>
                   <h3 class="settings-card-title">Preferensi Pemutaran (Playback)</h3>
-                  <p class="settings-card-desc">Konfigurasi lompatan waktu seek dan kecepatan video default.</p>
+                  <p class="settings-card-desc">Konfigurasi lompatan waktu seek, durasi skip intro, dan kecepatan video default.</p>
                 </div>
               </div>
               <div class="settings-card-body">
@@ -452,6 +517,20 @@
                   </select>
                 </div>
                 <div class="setting-row">
+                  <label for="inputSettingSkipIntro">Durasi Lewati Intro (Skip Intro):</label>
+                  <div class="setting-input-group">
+                    <input type="number" id="inputSettingSkipIntro" class="settings-input number-input" min="5" max="300" step="5" value="85" style="width: 80px; text-align: center;">
+                    <span class="setting-unit">Detik</span>
+                  </div>
+                </div>
+                <div class="setting-presets-row">
+                  <span class="setting-preset-label">Preset Intro:</span>
+                  <button type="button" class="btn-preset-skip" data-sec="60">60s</button>
+                  <button type="button" class="btn-preset-skip active" data-sec="85">85s (Default)</button>
+                  <button type="button" class="btn-preset-skip" data-sec="90">90s</button>
+                  <button type="button" class="btn-preset-skip" data-sec="120">120s</button>
+                </div>
+                <div class="setting-row" style="margin-top: 10px;">
                   <label for="selectSettingSpeed">Kecepatan Pemutaran Awal:</label>
                   <select id="selectSettingSpeed" class="settings-select">
                     <option value="0.75">0.75x</option>
@@ -464,7 +543,106 @@
               </div>
             </div>
 
-            <!-- Card 4: YouTube Shortcuts Cheatsheet -->
+            <!-- Card 3: Subtitle Appearance & Styling -->
+            <div class="settings-card">
+              <div class="settings-card-header">
+                <div class="settings-card-icon">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#e50914">
+                    <path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="settings-card-title">Pengaturan Subtitle (Gaya YouTube)</h3>
+                  <p class="settings-card-desc">Atur jenis huruf, ukuran, warna, bayangan edge, dan background subtitle video.</p>
+                </div>
+              </div>
+              <div class="settings-card-body">
+                <!-- Live Preview in Settings -->
+                <div class="sub-settings-preview-wrap">
+                  <div class="sub-settings-preview-box" id="subSettingsPreviewBox">
+                    <span id="subSettingsPreviewText">Ini adalah contoh pratinjau teks subtitle video</span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <label for="subTabFontFamily">Jenis Huruf (Font):</label>
+                  <select id="subTabFontFamily" class="settings-select">
+                    <option value="proportional-sans" selected>Proportional Sans-Serif</option>
+                    <option value="monospace-sans">Monospace Sans-Serif</option>
+                    <option value="proportional-serif">Proportional Serif</option>
+                    <option value="monospace-serif">Monospace Serif</option>
+                    <option value="casual">Casual (Santai)</option>
+                    <option value="cursive">Cursive (Tulisan Tangan)</option>
+                    <option value="small-caps">Small Capitals</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <label for="subTabFontSize">Ukuran Font:</label>
+                  <select id="subTabFontSize" class="settings-select">
+                    <option value="50">50% (Sangat Kecil)</option>
+                    <option value="75">75% (Kecil)</option>
+                    <option value="100" selected>100% (Normal)</option>
+                    <option value="150">150% (Besar)</option>
+                    <option value="200">200% (Sangat Besar)</option>
+                    <option value="300">300% (Ekstra Besar)</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <label for="subTabFontColor">Warna Font:</label>
+                  <select id="subTabFontColor" class="settings-select">
+                    <option value="#ffffff" selected>Putih</option>
+                    <option value="#ffff00">Kuning</option>
+                    <option value="#00ff00">Hijau</option>
+                    <option value="#00ffff">Sian</option>
+                    <option value="#0000ff">Biru</option>
+                    <option value="#ff00ff">Magenta</option>
+                    <option value="#ff0000">Merah</option>
+                    <option value="#000000">Hitam</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <label for="subTabEdgeStyle">Gaya Bayangan (Edge):</label>
+                  <select id="subTabEdgeStyle" class="settings-select">
+                    <option value="none">Tanpa Efek (None)</option>
+                    <option value="drop-shadow" selected>Drop Shadow (Bayangan)</option>
+                    <option value="raised">Timbul (Raised)</option>
+                    <option value="depressed">Cekung (Depressed)</option>
+                    <option value="outline">Garis Luar Tebal (Outline)</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <label for="subTabBgColor">Warna &amp; Opasitas Background:</label>
+                  <div style="display:flex; gap:6px; flex:1;">
+                    <select id="subTabBgColor" class="settings-select" style="flex:1;">
+                      <option value="#000000" selected>Hitam</option>
+                      <option value="#ffffff">Putih</option>
+                      <option value="#ffff00">Kuning</option>
+                      <option value="#00ff00">Hijau</option>
+                      <option value="#0000ff">Biru</option>
+                      <option value="#ff0000">Merah</option>
+                    </select>
+                    <select id="subTabBgOpacity" class="settings-select" style="width:90px;">
+                      <option value="0">0%</option>
+                      <option value="25">25%</option>
+                      <option value="50">50%</option>
+                      <option value="75" selected>75%</option>
+                      <option value="100">100%</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="settings-card-actions" style="margin-top: 10px;">
+                  <button id="btnOpenSubModalFromSettings" class="btn-primary">Buka Panel Lengkap Subtitle</button>
+                  <button id="btnResetSubFromSettings" class="btn-secondary">Reset ke Default</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 4: Complete & Customizable Hotkeys / Shortcuts -->
             <div class="settings-card full-width">
               <div class="settings-card-header">
                 <div class="settings-card-icon">
@@ -472,25 +650,19 @@
                     <path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/>
                   </svg>
                 </div>
-                <div>
-                  <h3 class="settings-card-title">Pintasan Keyboard (YouTube Shortcuts)</h3>
-                  <p class="settings-card-desc">Gunakan keyboard Anda untuk navigasi instan saat memutar video maupun streaming web.</p>
+                <div style="flex:1;">
+                  <h3 class="settings-card-title">Pintasan Keyboard &amp; Kustomisasi Hotkey</h3>
+                  <p class="settings-card-desc">Daftar lengkap seluruh pintasan player. Anda dapat mengubah tombol sesuai keinginan dengan mengklik tombol Ubah.</p>
                 </div>
+                <button id="btnResetAllHotkeys" class="btn-secondary" title="Kembalikan semua hotkey ke standar YouTube">Reset Hotkey Default</button>
               </div>
               <div class="settings-card-body">
-                <div class="shortcuts-mini-grid">
-                  <div class="shortcut-pill"><kbd>Spasi</kbd> / <kbd>K</kbd> <span>Putar / Jeda</span></div>
-                  <div class="shortcut-pill"><kbd>Tahan Spasi</kbd> / <kbd>Tahan Klik</kbd> <span>2x Hold-to-Boost</span></div>
-                  <div class="shortcut-pill"><kbd>J</kbd> / <kbd>←</kbd> <span>Mundur (Seek -10s)</span></div>
-                  <div class="shortcut-pill"><kbd>L</kbd> / <kbd>→</kbd> <span>Maju (Seek +10s)</span></div>
-                  <div class="shortcut-pill"><kbd>↑</kbd> / <kbd>↓</kbd> <span>Volume +5% / -5%</span></div>
-                  <div class="shortcut-pill"><kbd>M</kbd> <span>Senyap (Mute)</span></div>
-                  <div class="shortcut-pill"><kbd>F</kbd> <span>Layar Penuh (Fullscreen)</span></div>
-                  <div class="shortcut-pill"><kbd>Shift</kbd> + <kbd>&gt;</kbd> / <kbd>&lt;</kbd> <span>Kecepatan +0.25x / -0.25x (s/d 4x)</span></div>
-                  <div class="shortcut-pill"><kbd>0</kbd> s/d <kbd>9</kbd> <span>Lompat ke 0% - 90% durasi</span></div>
-                  <div class="shortcut-pill"><kbd>,</kbd> / <kbd>.</kbd> <span>Frame mundur / maju (saat jeda)</span></div>
+                <div id="settingsHotkeysContainer" class="settings-hotkeys-wrap">
+                  <!-- Populated dynamically with complete categorized shortcuts -->
                 </div>
               </div>
+            </div>
+
             <!-- Card 5: System Tray & Window Behavior -->
             <div class="settings-card">
               <div class="settings-card-header">
@@ -524,7 +696,7 @@
                   </svg>
                 </div>
                 <div>
-                  <h3 class="settings-card-title">Pembaruan & Versi KEIOL</h3>
+                  <h3 class="settings-card-title">Pembaruan &amp; Versi KEIOL</h3>
                   <p class="settings-card-desc">Cek ketersediaan versi terbaru secara langsung dari GitHub.</p>
                 </div>
               </div>
@@ -532,7 +704,7 @@
                 <div class="setting-row app-version-row">
                   <div>
                     <span class="app-version-label">Versi Terpasang:</span>
-                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v1.0.0</strong>
+                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v2.0.1</strong>
                   </div>
                   <button id="btnCheckUpdateManual" class="btn-primary">Cek Pembaruan</button>
                 </div>
@@ -540,34 +712,96 @@
               </div>
             </div>
 
-            <!-- Card 7: Maintenance & Reset Data -->
-            <div class="settings-card full-width">
+            <!-- Card 7: Eraser (Pembersihan Data Terfokus & Reset) -->
+            <div class="settings-card full-width eraser-card">
               <div class="settings-card-header">
                 <div class="settings-card-icon">
                   <svg viewBox="0 0 24 24" width="22" height="22" fill="#e50914">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
+                    <path d="M15.14 3c-.51 0-1.02.2-1.41.59L2.59 14.73c-.78.78-.78 2.05 0 2.83L5.03 20h7.66l8.72-8.72c.78-.78.78-2.05 0-2.83l-4.86-4.86c-.39-.39-.9-.59-1.41-.59zm.71 2l4.15 4.15-2.56 2.56-4.15-4.15L15.85 5zM11.86 8.98l4.15 4.15-6.02 6.02H5.85l-2.44-2.44 8.45-8.45z"/>
                   </svg>
                 </div>
                 <div>
-                  <h3 class="settings-card-title">Pemeliharaan & Reset Data</h3>
-                  <p class="settings-card-desc">Bersihkan riwayat dan preferensi lokal atau lakukan reset pabrik untuk menghapus seluruh file unduhan dan setelan aplikasi.</p>
+                  <h3 class="settings-card-title">Eraser</h3>
+                  <p class="settings-card-desc">Pilih data spesifik yang ingin Anda hapus atau bersihkan dari aplikasi VidPlayer.</p>
                 </div>
               </div>
               <div class="settings-card-body">
-                <div class="settings-card-actions">
-                  <button id="btnClearCacheSettings" class="btn-secondary btn-warning-action">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                      <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-                    </svg>
-                    <span>Clear Cache & Settings</span>
-                  </button>
-                  <button id="btnFactoryReset" class="btn-secondary btn-danger-action">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                      <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
-                    </svg>
-                    <span>Factory Reset</span>
-                  </button>
+                <div class="eraser-buttons-grid">
+                  <!-- 1. Hapus Histori -->
+                  <div class="eraser-item">
+                    <div class="eraser-item-info">
+                      <strong>Riwayat Tontonan</strong>
+                      <span>Hapus seluruh catatan episode dan film yang pernah Anda tonton.</span>
+                    </div>
+                    <button id="btnEraserHistory" class="btn-eraser btn-eraser-warning">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+                      <span>Hapus Histori</span>
+                    </button>
+                  </div>
+
+                  <!-- 2. Hapus Daftar Putar -->
+                  <div class="eraser-item">
+                    <div class="eraser-item-info">
+                      <strong>Daftar Putar (Wishlist)</strong>
+                      <span>Kosongkan seluruh judul film, anime, dan serial yang dibookmark.</span>
+                    </div>
+                    <button id="btnEraserPlaylist" class="btn-eraser btn-eraser-warning">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+                      <span>Hapus Daftar Putar</span>
+                    </button>
+                  </div>
+
+                  <!-- 3. Hapus Lanjutkan Menonton -->
+                  <div class="eraser-item">
+                    <div class="eraser-item-info">
+                      <strong>Lanjutkan Menonton</strong>
+                      <span>Bersihkan kartu rekomendasi lanjutkan tontonan dan progress terakhir di Beranda.</span>
+                    </div>
+                    <button id="btnEraserContinue" class="btn-eraser btn-eraser-warning">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                      <span>Hapus Lanjutkan Menonton</span>
+                    </button>
+                  </div>
+
+                  <!-- 4. Hapus Cache -->
+                  <div class="eraser-item">
+                    <div class="eraser-item-info">
+                      <strong>Cache Sistem &amp; Web</strong>
+                      <span>Bersihkan cache scraper, thumbnail sementara, dan memori browser.</span>
+                    </div>
+                    <button id="btnEraserCache" class="btn-eraser btn-eraser-warning">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                      <span>Hapus Cache</span>
+                    </button>
+                  </div>
+
+                  <!-- 5. Hapus Setelan -->
+                  <div class="eraser-item">
+                    <div class="eraser-item-info">
+                      <strong>Setelan &amp; Hotkey (Settings)</strong>
+                      <span>Kembalikan preferensi pemutaran, subtitle, dan pintasan keyboard ke setelan awal.</span>
+                    </div>
+                    <button id="btnEraserSettings" class="btn-eraser btn-eraser-warning">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+                      <span>Hapus Setelan</span>
+                    </button>
+                  </div>
+
+                  <!-- 6. Factory Reset -->
+                  <div class="eraser-item danger-item">
+                    <div class="eraser-item-info">
+                      <strong style="color: #ff4d4d;">Factory Reset (Hapus Total)</strong>
+                      <span>Hapus SELURUH file video unduhan, seluruh riwayat, daftar putar, dan setelan ke kondisi awal pabrik.</span>
+                    </div>
+                    <button id="btnEraserFactoryReset" class="btn-eraser btn-eraser-danger">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                      <span>Factory Reset</span>
+                    </button>
+                  </div>
                 </div>
+                <!-- Legacy buttons preserved hidden for backwards compatibility -->
+                <button id="btnClearCacheSettings" style="display:none;" aria-hidden="true"></button>
+                <button id="btnFactoryReset" style="display:none;" aria-hidden="true"></button>
               </div>
             </div>
 
@@ -793,6 +1027,11 @@
               <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
                 <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
               </svg>
+            </button>
+
+            <!-- Skip Intro Button in Controls Bar (s) -->
+            <button id="btnSkipIntroControls" class="ctrl-btn btn-skip-intro-controls" title="Lewati Intro 85 detik (s)" aria-label="Lewati Intro 85 detik">
+              <span class="skip-intro-text">85s</span>
             </button>
 
 
@@ -1355,6 +1594,21 @@
       </div>
     </div>
 
+    <!-- Key Remapping Modal -->
+    <div id="keyRemapModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="keyRemapTitle">
+      <div class="key-remap-card">
+        <h3 id="keyRemapTitle" style="font-size: 16px; font-weight: 700; color: #fff;">Ubah Pintasan Keyboard</h3>
+        <p id="keyRemapDesc" style="font-size: 13px; color: #aaa;">Tekan tombol keyboard baru untuk aksi ini...</p>
+        <div class="key-remap-press-box" id="keyRemapPressBox">
+          <span id="keyRemapKeyDisplay">Tekan tombol...</span>
+        </div>
+        <p style="font-size: 11px; color: #777;">Tekan <kbd>Esc</kbd> untuk membatalkan</p>
+        <div class="key-remap-actions" style="margin-top: 10px;">
+          <button id="btnCancelRemap" class="btn-secondary" style="padding: 6px 16px;">Batal</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal Pembaruan Aplikasi (KEIOL Update Popup) -->
     <div id="updateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
       <div class="shortcuts-card update-modal-card">
@@ -1413,15 +1667,164 @@
       </div>
     </div>
 
-    <!-- Idlix Clean Quick Spinning Loading Overlay -->
-    <div id="idlixQuickSpinner" class="idlix-quick-spinner hidden" aria-hidden="true">
-      <div class="yt-spinner"></div>
+    <!-- Subtitle Customization Settings Modal (YouTube Style) -->
+    <div id="subtitleSettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="subModalTitle">
+      <div class="subtitle-settings-card">
+        <div class="subtitle-settings-header">
+          <div class="subtitle-settings-header-title">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+              <path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>
+            </svg>
+            <h2 id="subModalTitle">Opsi Subtitle / Teks (Gaya YouTube)</h2>
+          </div>
+          <button id="btnCloseSubSettings" class="btn-close-modal" aria-label="Tutup Opsi Subtitle">&times;</button>
+        </div>
+
+        <!-- Live Subtitle Preview Screen -->
+        <div class="subtitle-preview-stage" id="subPreviewStage">
+          <div class="subtitle-preview-box" id="subPreviewBox">
+            <span class="subtitle-line" id="subPreviewText">Pratinjau Teks Subtitle: Petualangan baru telah dimulai.</span>
+          </div>
+          <div class="subtitle-preview-hint">Pratinjau langsung tampilan subtitle pada video</div>
+        </div>
+
+        <!-- Subtitle Settings Grid -->
+        <div class="subtitle-settings-grid">
+          <!-- 1. Font Family -->
+          <div class="sub-setting-field">
+            <label for="subFontFamily">Jenis Font</label>
+            <select id="subFontFamily" class="sub-setting-select">
+              <option value="proportional-sans">Sans-Serif Proporsional</option>
+              <option value="monospace-sans">Sans-Serif Monospace</option>
+              <option value="proportional-serif">Serif Proporsional</option>
+              <option value="monospace-serif">Serif Monospace</option>
+              <option value="casual">Kasual</option>
+              <option value="cursive">Huruf Sambung</option>
+              <option value="small-caps">Kapital Kecil</option>
+            </select>
+          </div>
+
+          <!-- 2. Font Size -->
+          <div class="sub-setting-field">
+            <label for="subFontSize">Ukuran Font</label>
+            <select id="subFontSize" class="sub-setting-select">
+              <option value="50">50%</option>
+              <option value="75">75%</option>
+              <option value="100" selected>100% (Standar)</option>
+              <option value="150">150%</option>
+              <option value="200">200%</option>
+              <option value="300">300%</option>
+            </select>
+          </div>
+
+          <!-- 3. Font Color -->
+          <div class="sub-setting-field">
+            <label for="subFontColor">Warna Font</label>
+            <select id="subFontColor" class="sub-setting-select">
+              <option value="#ffffff" selected>Putih</option>
+              <option value="#ffff00">Kuning</option>
+              <option value="#00ff00">Hijau</option>
+              <option value="#00ffff">Sian</option>
+              <option value="#3ea6ff">Biru</option>
+              <option value="#ff00ff">Magenta</option>
+              <option value="#ff4e45">Merah</option>
+              <option value="#000000">Hitam</option>
+            </select>
+          </div>
+
+          <!-- 4. Font Opacity -->
+          <div class="sub-setting-field">
+            <label for="subFontOpacity">Opasitas Font</label>
+            <select id="subFontOpacity" class="sub-setting-select">
+              <option value="100" selected>100%</option>
+              <option value="75">75%</option>
+              <option value="50">50%</option>
+              <option value="25">25%</option>
+            </select>
+          </div>
+
+          <!-- 5. Background Color -->
+          <div class="sub-setting-field">
+            <label for="subBgColor">Warna Latar Belakang</label>
+            <select id="subBgColor" class="sub-setting-select">
+              <option value="#000000" selected>Hitam</option>
+              <option value="#ffffff">Putih</option>
+              <option value="#ffff00">Kuning</option>
+              <option value="#00ff00">Hijau</option>
+              <option value="#00ffff">Sian</option>
+              <option value="#3ea6ff">Biru</option>
+              <option value="#ff00ff">Magenta</option>
+              <option value="#ff4e45">Merah</option>
+            </select>
+          </div>
+
+          <!-- 6. Background Opacity -->
+          <div class="sub-setting-field">
+            <label for="subBgOpacity">Opasitas Latar Belakang</label>
+            <select id="subBgOpacity" class="sub-setting-select">
+              <option value="0">0% (Transparan)</option>
+              <option value="25">25%</option>
+              <option value="50">50%</option>
+              <option value="75" selected>75%</option>
+              <option value="100">100%</option>
+            </select>
+          </div>
+
+          <!-- 7. Window Color -->
+          <div class="sub-setting-field">
+            <label for="subWindowColor">Warna Jendela</label>
+            <select id="subWindowColor" class="sub-setting-select">
+              <option value="#000000" selected>Hitam</option>
+              <option value="#ffffff">Putih</option>
+              <option value="#ffff00">Kuning</option>
+              <option value="#00ff00">Hijau</option>
+              <option value="#00ffff">Sian</option>
+              <option value="#3ea6ff">Biru</option>
+              <option value="#ff00ff">Magenta</option>
+              <option value="#ff4e45">Merah</option>
+            </select>
+          </div>
+
+          <!-- 8. Window Opacity -->
+          <div class="sub-setting-field">
+            <label for="subWindowOpacity">Opasitas Jendela</label>
+            <select id="subWindowOpacity" class="sub-setting-select">
+              <option value="0" selected>0% (Tanpa Jendela)</option>
+              <option value="25">25%</option>
+              <option value="50">50%</option>
+              <option value="75">75%</option>
+              <option value="100">100%</option>
+            </select>
+          </div>
+
+          <!-- 9. Edge Style -->
+          <div class="sub-setting-field">
+            <label for="subEdgeStyle">Gaya Tepi Karakter</label>
+            <select id="subEdgeStyle" class="sub-setting-select">
+              <option value="none">Tidak Ada</option>
+              <option value="drop-shadow" selected>Bayangan (Drop Shadow)</option>
+              <option value="raised">Timbul (Raised)</option>
+              <option value="depressed">Tenggelam (Depressed)</option>
+              <option value="outline">Garis Luar (Outline)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="subtitle-settings-footer">
+          <button id="btnResetSubSettings" class="btn-sub-reset">Reset ke Default</button>
+          <button id="btnApplySubSettings" class="btn-primary">Selesai</button>
+        </div>
+      </div>
     </div>
+
+    <!-- Idlix Quick Spinner (kept for DOM compatibility, display: none per user request) -->
+    <div id="idlixQuickSpinner" class="idlix-quick-spinner hidden" aria-hidden="true"></div>
 
   </div>
 
   <script src="js/hls.min.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/subtitleManager.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/gestures.js"></script>
   <script src="js/shortcuts.js"></script>

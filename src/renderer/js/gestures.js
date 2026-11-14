@@ -42,7 +42,7 @@ class GesturesEngine {
       }
 
       // Only respond to primary left-click and ignore clicks on UI controls, buttons, and overlays
-      if (e.button !== 0 || e.target.closest('#controlsBar') || e.target.closest('#titleBar') || e.target.closest('#settingsMenu') || e.target.closest('#shortcutsModal') || e.target.closest('button') || e.target.closest('.btn-skip-intro-overlay')) {
+      if (e.button !== 0 || e.target.closest('#controlsBar') || e.target.closest('#titleBar') || e.target.closest('#settingsMenu') || e.target.closest('#shortcutsModal') || e.target.closest('button') || e.target.closest('.btn-skip-intro-overlay') || e.target.closest('#subtitleDisplay')) {
         return;
       }
 
@@ -80,7 +80,7 @@ class GesturesEngine {
       }
 
       // Check if mouse up was inside video wrapper, ignoring buttons and UI overlays
-      if (!e.target.closest('#videoWrapper') || e.target.closest('#controlsBar') || e.target.closest('#titleBar') || e.target.closest('button') || e.target.closest('.btn-skip-intro-overlay')) {
+      if (!e.target.closest('#videoWrapper') || e.target.closest('#controlsBar') || e.target.closest('#titleBar') || e.target.closest('button') || e.target.closest('.btn-skip-intro-overlay') || e.target.closest('#subtitleDisplay')) {
         return;
       }
 

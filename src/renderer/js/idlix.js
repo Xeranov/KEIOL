@@ -17,7 +17,8 @@ class IdlixManager {
     this.activeDetailContent = null;
     this.activeSeasonNumber = 1;
 
-    // Carousel state
+    // Billboard and Navigation state
+    this.isDetailOpen = false;
     this.billboardItems = [];
     this.billboardIndex = 0;
     this.billboardTimer = null;
@@ -221,9 +222,7 @@ class IdlixManager {
   }
 
   showQuickSpinner() {
-    if (this.quickSpinner) {
-      this.quickSpinner.classList.remove('hidden');
-    }
+    // No-op: screen-blur overlay removed for seamless, responsive interaction
   }
 
   hideQuickSpinner() {
@@ -546,6 +545,7 @@ class IdlixManager {
   }
 
   renderBillboardSlide(index) {
+    if (this.isDetailOpen) return;
     if (!this.billboardItems || this.billboardItems.length === 0) return;
     this.billboardIndex = (index + this.billboardItems.length) % this.billboardItems.length;
     const item = this.billboardItems[this.billboardIndex];
@@ -579,7 +579,9 @@ class IdlixManager {
       });
     }
 
-    this.billboardEl.classList.remove('hidden');
+    if (!this.isDetailOpen && this.billboardEl) {
+      this.billboardEl.classList.remove('hidden');
+    }
     this.preUnlock(item);
   }
 
@@ -887,21 +889,18 @@ class IdlixManager {
     if (btnInfo) {
       btnInfo.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.showQuickSpinner();
         this.openDetail(item);
       });
     }
 
     // Click on entire card opens detail
     card.addEventListener('click', () => {
-      this.showQuickSpinner();
       this.openDetail(item);
     });
 
     // Keyboard navigation
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
-        this.showQuickSpinner();
         this.openDetail(item);
       }
     });
@@ -990,7 +989,6 @@ class IdlixManager {
    */
   async resumePlayback(hist) {
     if (!hist) return;
-    this.showQuickSpinner();
     try {
       const isSeries = !!hist.episodeObj || !!hist.seasonNumber;
       const startTime = hist.currentTime || 0;
@@ -1021,7 +1019,6 @@ class IdlixManager {
         }
       }
     } catch (err) {
-      this.hideQuickSpinner();
       console.error('Failed to resume playback:', err);
       window.dispatchEvent(new CustomEvent('player:error', {
         detail: {
@@ -1040,31 +1037,73 @@ class IdlixManager {
     const id = String(item.id);
     const willBookmark = !this.bookmarks.has(id);
 
+    // Load rich watchlist
+    let watchlist = [];
+    try {
+      watchlist = JSON.parse(localStorage.getItem('vidplayer_watchlist') || '[]');
+      if (!Array.isArray(watchlist)) watchlist = [];
+    } catch (e) {
+      watchlist = [];
+    }
+
     if (willBookmark) {
       this.bookmarks.add(id);
+
+      const posterUrl = item.posterPath
+        ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`)
+        : (item.poster || '');
+
+      const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'series';
+
+      const watchlistItem = {
+        id: id,
+        title: item.title || item.name || 'Tanpa Judul',
+        poster: posterUrl,
+        type: isSeries ? 'series' : 'movie',
+        contentType: item.contentType || (isSeries ? 'tv_series' : 'movie'),
+        source: 'idlix',
+        slug: item.slug || String(item.id),
+        overview: item.overview || '',
+        voteAverage: item.voteAverage || 0,
+        releaseDate: item.releaseDate || item.firstAirDate || '',
+        dateAdded: Date.now()
+      };
+
+      const existingIdx = watchlist.findIndex(w => String(w.id) === id);
+      if (existingIdx >= 0) {
+        watchlist[existingIdx] = { ...watchlist[existingIdx], ...watchlistItem };
+      } else {
+        watchlist.unshift(watchlistItem);
+      }
+
       if (btnElement) {
         btnElement.classList.add('bookmarked');
-        btnElement.title = 'Hapus dari Daftar Saya';
-        btnElement.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>';
+        btnElement.title = 'Hapus dari Daftar Putar';
+        btnElement.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg> <span>Tersimpan di Daftar</span>';
       }
       if (window.controlsManager) {
-        window.controlsManager.showToast(`Ditambahkan ke Daftar Saya: ${item.title}`);
+        window.controlsManager.showToast(`Ditambahkan ke Daftar Putar: ${item.title}`);
       }
     } else {
       this.bookmarks.delete(id);
+      watchlist = watchlist.filter(w => String(w.id) !== id);
+
       if (btnElement) {
         btnElement.classList.remove('bookmarked');
-        btnElement.title = 'Tambah ke Daftar Saya';
-        btnElement.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>';
+        btnElement.title = 'Tambah ke Daftar Putar';
+        btnElement.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> <span>Daftar Saya</span>';
       }
       if (window.controlsManager) {
-        window.controlsManager.showToast(`Dihapus dari Daftar Saya: ${item.title}`);
+        window.controlsManager.showToast(`Dihapus dari Daftar Putar: ${item.title}`);
       }
     }
 
     try {
       localStorage.setItem('vidplayer_idlix_bookmarks', JSON.stringify([...this.bookmarks]));
+      localStorage.setItem('vidplayer_watchlist', JSON.stringify(watchlist));
     } catch (e) {}
+
+    window.dispatchEvent(new CustomEvent('vidplayer:watchlist-updated', { detail: { id, willBookmark } }));
   }
 
   /**
@@ -1094,9 +1133,16 @@ class IdlixManager {
    */
   async openDetail(item) {
     if (!this.detailContainer) return;
+    this.isDetailOpen = true;
+    this.pauseBillboard();
     this.activeDetailContent = item;
     if (this.billboardEl) this.billboardEl.classList.add('hidden');
     if (this.dynamicContainer) this.dynamicContainer.classList.add('hidden');
+    
+    // Sembunyikan subnav bar (Semua, Film, Serial TV, Populer, Genre) saat membuka detail
+    const subnavBar = this.section?.querySelector('.idlix-subnav-bar') || document.querySelector('.idlix-subnav-bar');
+    if (subnavBar) subnavBar.classList.add('hidden');
+
     this.detailContainer.classList.remove('hidden');
     if (this.section) this.section.scrollTop = 0;
 
@@ -1135,6 +1181,7 @@ class IdlixManager {
   }
 
   closeDetail() {
+    this.isDetailOpen = false;
     if (this.detailContainer) {
       this.detailContainer.classList.add('hidden');
       this.detailContainer.innerHTML = '';
@@ -1142,8 +1189,14 @@ class IdlixManager {
     if (this.dynamicContainer) {
       this.dynamicContainer.classList.remove('hidden');
     }
+
+    // Tampilkan kembali subnav bar filter (Semua, Film, Serial TV, Populer, Genre)
+    const subnavBar = this.section?.querySelector('.idlix-subnav-bar') || document.querySelector('.idlix-subnav-bar');
+    if (subnavBar) subnavBar.classList.remove('hidden');
+
     if (this.billboardEl && this.billboardContent && !this.searchQuery) {
       this.billboardEl.classList.remove('hidden');
+      this.resumeBillboard();
     }
     this.activeDetailContent = null;
   }
@@ -1182,20 +1235,6 @@ class IdlixManager {
     ` : '';
 
     this.detailContainer.innerHTML = `
-      <div class="idlix-detail-header-bar">
-        <button class="btn-idlix-back" id="btnBackToCatalog">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-          <span>Kembali ke Katalog</span>
-        </button>
-        <div class="idlix-breadcrumbs">
-          <span>Film &amp; Series</span>
-          <span class="crumb-sep">›</span>
-          <span>${isSeries ? 'Serial TV' : 'Film'}</span>
-          <span class="crumb-sep">›</span>
-          <span class="crumb-current">${detail.title}</span>
-        </div>
-      </div>
-
       <div class="detail-backdrop-header" style="background-image: url('${backdropUrl}')">
         <div class="detail-backdrop-overlay"></div>
         <button class="btn-close-detail" id="btnCloseDetail" title="Tutup Detail" aria-label="Tutup Detail">&times;</button>
@@ -1261,7 +1300,6 @@ class IdlixManager {
 
     // Bind navigation buttons
     document.getElementById('btnCloseDetail')?.addEventListener('click', () => this.closeDetail());
-    document.getElementById('btnBackToCatalog')?.addEventListener('click', () => this.closeDetail());
 
     const btnBookmark = document.getElementById('btnDetailBookmark');
     if (btnBookmark) {
@@ -1376,13 +1414,11 @@ class IdlixManager {
 
         // Click to play episode
         epCard.addEventListener('click', () => {
-          this.showQuickSpinner();
           this.playEpisode(ep, this.activeDetailContent);
         });
 
         epCard.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
-            this.showQuickSpinner();
             this.playEpisode(ep, this.activeDetailContent);
           }
         });
@@ -1407,7 +1443,6 @@ class IdlixManager {
    */
   async playContent(item, startTime = 0) {
     if (!item?.id) return;
-    this.showQuickSpinner();
     const mediaTitle = `${item.title} (${(item.releaseDate || '').slice(0, 4) || 'Film'})`;
     await this.startStreamPlayback('movie', item.id, mediaTitle, item, null, startTime);
   }
@@ -1417,7 +1452,6 @@ class IdlixManager {
    */
   async playEpisode(episode, series, startTime = 0) {
     if (!episode?.id) return;
-    this.showQuickSpinner();
     const seriesTitle = series?.title || 'Serial TV';
     const seasonNum = this.activeSeasonNumber || (episode.seasonNumber || 1);
     const mediaTitle = `${seriesTitle} - S${seasonNum}E${episode.episodeNumber} : ${episode.name || 'Episode'}`;
@@ -1425,15 +1459,27 @@ class IdlixManager {
   }
 
   /**
-   * Core playback executor with Smart Pre-unlocking and countdown overlay
+   * Core playback executor: switches to player view immediately, shows player loading spinner,
+   * redeems stream, and immediately starts video playback.
    */
   async startStreamPlayback(contentType, contentId, title, mediaObj, episodeObj = null, startTime = 0) {
     const cacheKey = `${contentType}:${contentId}`;
     let session = null;
 
-    try {
-      this.showQuickSpinner();
+    // 1. Immediately switch to player view so the user enters the player right away
+    if (this.library) {
+      this.library.showPlayerView();
+    }
 
+    // 2. Immediately trigger player loading state
+    window.dispatchEvent(new CustomEvent('player:loading', {
+      detail: {
+        isLoading: true,
+        message: `Menyiapkan ${title}...`
+      }
+    }));
+
+    try {
       // Check if session was already initiated in background
       if (this.preUnlockedSessions.has(cacheKey)) {
         session = await this.preUnlockedSessions.get(cacheKey);
@@ -1445,28 +1491,32 @@ class IdlixManager {
       const targetUnlock = session.unlockAt;
       const now = Date.now();
 
-      // If unlock time is still in the future, display smooth countdown overlay
+      // If unlock time is still in the future, display smooth countdown in player loading state
       if (now < targetUnlock) {
-        this.hideQuickSpinner();
-        this.showUnlockOverlay(title, targetUnlock);
-        const waitTime = targetUnlock - now + 350;
-        await new Promise(r => setTimeout(r, waitTime));
+        while (Date.now() < targetUnlock) {
+          const remainingSec = Math.max(1, Math.ceil((targetUnlock - Date.now()) / 1000));
+          window.dispatchEvent(new CustomEvent('player:loading', {
+            detail: {
+              isLoading: true,
+              message: `Menyiapkan streaming ${title} (${remainingSec} dtk)...`
+            }
+          }));
+          await new Promise(r => setTimeout(r, 500));
+        }
       }
 
-      this.updateUnlockStatus('Membuka stream HLS...');
+      window.dispatchEvent(new CustomEvent('player:loading', {
+        detail: {
+          isLoading: true,
+          message: `Membuka stream HLS ${title}...`
+        }
+      }));
 
       // Claim and redeem stream
       const streamResult = await window.electronAPI.idlixClaimAndRedeemStream(session.gateToken, targetUnlock);
-      this.hideUnlockOverlay();
-      this.showQuickSpinner();
 
       if (!streamResult?.streamUrl) {
         throw new Error('Tautan streaming tidak valid.');
-      }
-
-      // Hide gallery & detail, show player view
-      if (this.library) {
-        this.library.showPlayerView();
       }
 
       // Construct master HLS proxy URL via local media server
@@ -1495,14 +1545,13 @@ class IdlixManager {
         runtime: mediaObj.runtime || episodeObj?.runtime
       });
 
-      this.hideQuickSpinner();
-
       // Automatically load and activate Indonesian subtitle if present
       if (streamResult.subtitles && streamResult.subtitles.length > 0) {
-        const idSub = streamResult.subtitles.find(s => s.lang === 'id') || streamResult.subtitles[0];
-        if (idSub?.path) {
+        const idSub = streamResult.subtitles.find(s => s.lang === 'id' || s.srclang === 'id') || streamResult.subtitles[0];
+        const subPath = idSub.path || idSub.src;
+        if (subPath) {
           try {
-            await this.player.loadExternalSubtitleFromUrl(idSub.path);
+            await this.player.loadExternalSubtitleFromUrl(subPath);
             if (window.controlsManager) {
               window.controlsManager.showToast(`Subtitle otomatis aktif: ${idSub.label || 'Bahasa Indonesia'}`);
               window.controlsManager.updateSubtitleUI(true, idSub.label || 'Bahasa Indonesia');
@@ -1517,8 +1566,7 @@ class IdlixManager {
       this.saveHistoryProgress(mediaObj, episodeObj, title, startTime, estDuration);
 
     } catch (err) {
-      this.hideQuickSpinner();
-      this.hideUnlockOverlay();
+      window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
       console.error('[Idlix] Playback error:', err);
       window.dispatchEvent(new CustomEvent('player:error', {
         detail: {

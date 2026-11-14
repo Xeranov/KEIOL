@@ -28,7 +28,7 @@ async function createWindow() {
       requestHeaders['Origin'] = 'https://www.yourupload.com';
     } else if (url.includes('dramiyos-cdn') || url.includes('acek-cdn') || url.includes('vidhide') || url.includes('morencius.com')) {
       requestHeaders['Referer'] = 'https://odvidhide.com/';
-    } else if (url.includes('majorplay.net') || url.includes('idlixku.com') || url.includes('/v/z7/')) {
+    } else if (url.includes('majorplay.net') || url.includes('idlixku.com') || url.includes('/v/z') || url.includes('.majorplay.')) {
       requestHeaders['Referer'] = 'https://z2.idlixku.com/';
       requestHeaders['Origin'] = 'https://z2.idlixku.com';
     } else if (url.includes('desustream') || url.includes('desudrive') || url.includes('playdesu') || url.includes('desuwatch') || url.includes('odesu') || url.includes('moeplay') || url.includes('desudesu')) {
@@ -330,9 +330,25 @@ ipcMain.handle('library:getOnlineHistory', () => {
   return libraryService.getOnlineHistory();
 });
 
+ipcMain.handle('library:getAllWatchHistory', () => {
+  return libraryService.getAllWatchHistory();
+});
+
 ipcMain.handle('library:deleteOnlineProgress', (_event, slug) => {
   libraryService.deleteOnlineProgress(slug);
   return true;
+});
+
+ipcMain.handle('library:deleteHistoryItem', (_event, id, type) => {
+  return libraryService.deleteHistoryItem(id, type);
+});
+
+ipcMain.handle('library:clearAllHistory', () => {
+  return libraryService.clearAllHistory();
+});
+
+ipcMain.handle('library:clearContinueWatching', () => {
+  return libraryService.clearContinueWatching();
 });
 
 // IPC Handlers: Otakudesu Integration
@@ -552,6 +568,10 @@ ipcMain.handle('updater:start-download', () => {
 
 ipcMain.handle('updater:install-and-restart', () => {
   return updateService.installAndRestart();
+});
+
+ipcMain.handle('updater:get-status', () => {
+  return updateService.getUpdateInfo();
 });
 
 ipcMain.handle('settings:get-close-to-tray', () => {

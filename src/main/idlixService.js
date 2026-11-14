@@ -151,6 +151,12 @@ class IdlixService {
           }
           resolve(json);
         } catch (parseErr) {
+          if (stdout.includes('429 Too Many Requests') || stdout.includes('Too Many Requests')) {
+            return reject(new Error('Idlix sedang membatasi permintaan (429 Too Many Requests). Harap tunggu sebentar.'));
+          }
+          if (stdout.includes('403 Forbidden')) {
+            return reject(new Error('Akses ke Idlix ditolak (403 Forbidden).'));
+          }
           reject(new Error(`Failed to parse Idlix response: ${stdout.slice(0, 150)}`));
         }
       });
@@ -348,9 +354,11 @@ class IdlixService {
       body: { gateToken }
     });
 
-    // If server still indicates pending, wait for the specified remainingMs
-    if (claimData.kind === 'pending' && claimData.remainingMs) {
-      const extraWait = Math.max(250, claimData.remainingMs + 350);
+    // If server still indicates pending, wait for the specified remainingMs (with retry loop)
+    let pendingAttempts = 0;
+    while (claimData && claimData.kind === 'pending' && pendingAttempts < 5) {
+      pendingAttempts++;
+      const extraWait = Math.max(300, (claimData.remainingMs || 1000) + 350);
       await new Promise(resolve => setTimeout(resolve, extraWait));
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
@@ -363,24 +371,32 @@ class IdlixService {
       throw new Error(errMsg);
     }
 
-    // Step 3: Redeem claim from streaming CDN
+    // Step 3: Redeem claim from streaming CDN / internal Idlix redeem endpoint
+    const isInternalRedeem = !claimData.redeemUrl.startsWith('http') || claimData.redeemUrl.includes('idlixku.com');
     const redeemData = await this.request(claimData.redeemUrl, {
       method: 'POST',
       body: {
         claim: claimData.claim,
         mode: 'browser'
       },
-      useCookies: false
+      useCookies: isInternalRedeem
     });
 
     if (!redeemData || redeemData.code !== 'ok' || !redeemData.url) {
-      throw new Error('Gagal redeem master playlist streaming dari CDN Majorplay.');
+      const errMsg = redeemData?.error || redeemData?.message || 'Gagal redeem master playlist streaming dari CDN.';
+      throw new Error(errMsg);
     }
 
     return {
       code: 'ok',
       streamUrl: redeemData.url,
-      subtitles: Array.isArray(redeemData.subtitles) ? redeemData.subtitles : [],
+      subtitles: Array.isArray(redeemData.subtitles) ? redeemData.subtitles.map(s => ({
+        label: s.label || s.lang || 'Subtitle',
+        srclang: s.lang || s.srclang || 'id',
+        src: s.path || s.src || '',
+        path: s.path || s.src || '',
+        lang: s.lang || s.srclang || 'id'
+      })) : [],
       durationSec: claimData.durationSec || 0,
       title: claimData.title || '',
       maxHeight: claimData.maxHeight || 1080,

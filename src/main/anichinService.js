@@ -41,6 +41,15 @@ class AnichinService {
       .trim();
   }
 
+  resolveUrl(url) {
+    if (!url) return '';
+    try {
+      return new URL(url, this.baseUrl).href;
+    } catch (e) {
+      return url;
+    }
+  }
+
   extractSlug(url) {
     if (!url) return '';
     try {
@@ -109,11 +118,18 @@ class AnichinService {
       const epMatch = m[0].match(/<span[^>]*class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
       const typeMatch = m[0].match(/<div[^>]*class=['"]typez[^'"]*['"][^>]*>([\s\S]*?)<\/div>/i);
 
+      // Prefer the true series title from <div class="tt">Series Name<h2...
+      const seriesTitleMatch = m[0].match(/<div[^>]*class=['"]tt['"][^>]*>([\s\S]*?)(?:<h2|$)/i);
+      let resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : '';
+      if (!resolvedTitle) {
+        resolvedTitle = this.cleanText(rawTitle);
+      }
+
       items.push({
-        title: this.cleanText(rawTitle),
-        url: rawUrl,
+        title: resolvedTitle,
+        url: this.resolveUrl(rawUrl),
         slug: this.extractSlug(rawUrl),
-        poster: rawPoster,
+        poster: this.resolveUrl(rawPoster),
         latestEpisode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
         type: typeMatch ? this.cleanText(typeMatch[1]) : 'Donghua',
         source: 'anichin',
@@ -172,9 +188,9 @@ class AnichinService {
 
         animeList.push({
           title,
-          url,
+          url: this.resolveUrl(url),
           slug: this.extractSlug(url),
-          poster,
+          poster: this.resolveUrl(poster),
           episode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
           source: 'anichin',
           isDonghua: true
@@ -228,9 +244,9 @@ class AnichinService {
           if (rawTitle && rawUrl) {
             items.push({
               title: this.cleanText(rawTitle),
-              url: rawUrl,
+              url: this.resolveUrl(rawUrl),
               slug: this.extractSlug(rawUrl),
-              poster: posterMatch ? posterMatch[1] : '',
+              poster: this.resolveUrl(posterMatch ? posterMatch[1] : ''),
               source: 'anichin',
               isDonghua: true
             });
@@ -360,7 +376,7 @@ class AnichinService {
     // Poster
     const posterMatch = html.match(/<div[^>]*class=['"]thumb['"][^>]*>\s*<img[^>]+src=['"]([^'"]+)['"]/i) ||
                         html.match(/<meta property=['"]og:image['"] content=['"]([^'"]+)['"]/i);
-    const poster = posterMatch ? posterMatch[1] : '';
+    const poster = posterMatch ? this.resolveUrl(posterMatch[1]) : '';
 
     // Sinopsis
     const synMatch = html.match(/<div[^>]*class=['"]desc mindes['"][^>]*>([\s\S]*?)<\/div>/i) ||
@@ -676,11 +692,17 @@ class AnichinService {
       const typeMatch = m[0].match(/<div[^>]+class=['"]typez[^'"]*['"][^>]*>([\s\S]*?)<\/div>/i);
       const epMatch = m[0].match(/<span[^>]+class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
 
+      const seriesTitleMatch = m[0].match(/<div[^>]*class=['"]tt['"][^>]*>([\s\S]*?)(?:<h2|$)/i);
+      let resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : '';
+      if (!resolvedTitle) {
+        resolvedTitle = this.cleanText(rawTitle);
+      }
+
       results.push({
-        title: this.cleanText(rawTitle),
-        url: rawUrl,
+        title: resolvedTitle,
+        url: this.resolveUrl(rawUrl),
         slug: this.extractSlug(rawUrl),
-        poster: rawPoster,
+        poster: this.resolveUrl(rawPoster),
         type: typeMatch ? this.cleanText(typeMatch[1]) : 'Donghua',
         latestEpisode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
         source: 'anichin',

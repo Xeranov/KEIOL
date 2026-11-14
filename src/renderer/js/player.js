@@ -36,6 +36,9 @@ class VidPlayerCore {
     }
 
     this.initListeners();
+    if (window.subtitleSettingsManager) {
+      window.subtitleSettingsManager.applySettings();
+    }
   }
 
   async init() {
@@ -558,8 +561,12 @@ class VidPlayerCore {
       try {
         const frag = cue.getCueAsHTML();
         if (frag && frag.childNodes && frag.childNodes.length > 0) {
-          subContainer.appendChild(frag);
+          const lineWrapper = document.createElement('span');
+          lineWrapper.className = 'subtitle-line';
+          lineWrapper.appendChild(frag);
+          subContainer.appendChild(lineWrapper);
           subContainer.classList.remove('hidden');
+          if (window.subtitleSettingsManager) window.subtitleSettingsManager.applySettings();
           return;
         }
       } catch (e) {
@@ -569,8 +576,14 @@ class VidPlayerCore {
 
     // Fallback: Safe formatting of rich text tags (<i>, <b>, <u>, <em>, <strong>, <font color="...">)
     const formatted = this.formatSubtitleRichText(cue.text || '');
-    subContainer.innerHTML = formatted;
+    const lines = formatted.split(/\r?\n|<br\s*\/?>/gi).filter(l => l.trim().length > 0);
+    if (lines.length > 0) {
+      subContainer.innerHTML = lines.map(line => `<span class="subtitle-line">${line}</span>`).join('<br>');
+    } else {
+      subContainer.innerHTML = `<span class="subtitle-line">${formatted}</span>`;
+    }
     subContainer.classList.remove('hidden');
+    if (window.subtitleSettingsManager) window.subtitleSettingsManager.applySettings();
   }
 
   formatSubtitleRichText(raw) {

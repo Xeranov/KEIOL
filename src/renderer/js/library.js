@@ -30,8 +30,10 @@ class LibraryManager {
     this.netflixSearchBox = document.querySelector('.netflix-search-box');
 
     // Tabs & Navigation
-    this.activeNav = 'home'; // 'home' | 'web' | 'idlix' | 'downloads' | 'settings'
+    this.activeNav = 'home'; // 'home' | 'playlist' | 'history' | 'web' | 'idlix' | 'downloads' | 'settings'
     this.tabHome = document.getElementById('tabHome');
+    this.tabPlaylist = document.getElementById('tabPlaylist');
+    this.tabHistory = document.getElementById('tabHistory');
     this.tabWeb = document.getElementById('tabWeb');
     this.tabIdlix = document.getElementById('tabIdlix');
     this.tabDownloads = document.getElementById('tabDownloads');
@@ -39,6 +41,28 @@ class LibraryManager {
     this.tabDownloadsBadge = document.getElementById('tabDownloadsBadge');
 
     // Sections
+    this.playlistSection = document.getElementById('playlistSection');
+    this.playlistGrid = document.getElementById('playlistGrid');
+    this.playlistEmpty = document.getElementById('playlistEmpty');
+    this.playlistEmptyTitle = document.getElementById('playlistEmptyTitle');
+    this.playlistEmptyDesc = document.getElementById('playlistEmptyDesc');
+    this.btnClearAllPlaylist = document.getElementById('btnClearAllPlaylist');
+    this.btnSubTabWishlist = document.getElementById('btnSubTabWishlist');
+    this.btnSubTabHistory = document.getElementById('btnSubTabHistory');
+    this.btnModeDetail = document.getElementById('btnModeDetail');
+    this.btnModeCompact = document.getElementById('btnModeCompact');
+    this.countWishlistTab = document.getElementById('countWishlistTab');
+    this.countHistoryTab = document.getElementById('countHistoryTab');
+    this.playlistSectionTitle = document.getElementById('playlistSectionTitle');
+    this.playlistSectionSubtitle = document.getElementById('playlistSectionSubtitle');
+
+    this.activePlaylistSubTab = 'wishlist'; // 'wishlist' | 'history'
+    this.activePlaylistViewMode = 'detail'; // 'detail' | 'compact'
+    this.activePlaylistFilter = 'all';
+    this.cachedPlaylistItems = [];
+    this.cachedWishlistItems = [];
+    this.cachedHistoryItems = [];
+
     this.webSection = document.getElementById('webSection');
     this.idlixSection = document.getElementById('idlixSection');
     this.downloadsSection = document.getElementById('downloadsSection');
@@ -217,9 +241,15 @@ class LibraryManager {
       this.renderRows();
     });
 
-    // Navigation Tabs (Beranda, Web, Unduhan, Pengaturan)
+    // Navigation Tabs (Beranda, Daftar Putar, Riwayat, Web, Film & Series, Unduhan, Pengaturan)
     if (this.tabHome) {
       this.tabHome.addEventListener('click', () => this.switchNavTab('home'));
+    }
+    if (this.tabPlaylist) {
+      this.tabPlaylist.addEventListener('click', () => this.switchNavTab('playlist'));
+    }
+    if (this.tabHistory) {
+      this.tabHistory.addEventListener('click', () => this.switchNavTab('history'));
     }
     if (this.tabWeb) {
       this.tabWeb.addEventListener('click', () => this.switchNavTab('web'));
@@ -233,6 +263,68 @@ class LibraryManager {
     if (this.tabSettings) {
       this.tabSettings.addEventListener('click', () => this.switchNavTab('settings'));
     }
+
+    const btnNavPlaylist = document.getElementById('btnNavPlaylist');
+    if (btnNavPlaylist) {
+      btnNavPlaylist.addEventListener('click', () => this.switchNavTab('playlist'));
+    }
+
+    window.addEventListener('vidplayer:watchlist-updated', () => {
+      if (this.activeNav === 'playlist' || this.activeNav === 'home') {
+        this.renderPlaylistTab();
+      }
+    });
+
+    // Playlist / Watchlist & History Subnav & Mode Toggles
+    if (this.btnSubTabWishlist) {
+      this.btnSubTabWishlist.addEventListener('click', () => {
+        this.activePlaylistSubTab = 'wishlist';
+        this.btnSubTabWishlist.classList.add('active');
+        if (this.btnSubTabHistory) this.btnSubTabHistory.classList.remove('active');
+        if (this.tabPlaylist) this.tabPlaylist.classList.add('active');
+        if (this.tabHistory) this.tabHistory.classList.remove('active');
+        this.updatePlaylistHeader();
+        this.displayFilteredPlaylist();
+      });
+    }
+    if (this.btnSubTabHistory) {
+      this.btnSubTabHistory.addEventListener('click', () => {
+        this.activePlaylistSubTab = 'history';
+        this.btnSubTabHistory.classList.add('active');
+        if (this.btnSubTabWishlist) this.btnSubTabWishlist.classList.remove('active');
+        if (this.tabHistory) this.tabHistory.classList.add('active');
+        if (this.tabPlaylist) this.tabPlaylist.classList.remove('active');
+        this.updatePlaylistHeader();
+        this.displayFilteredPlaylist();
+      });
+    }
+    if (this.btnModeDetail) {
+      this.btnModeDetail.addEventListener('click', () => {
+        this.activePlaylistViewMode = 'detail';
+        this.btnModeDetail.classList.add('active');
+        if (this.btnModeCompact) this.btnModeCompact.classList.remove('active');
+        this.displayFilteredPlaylist();
+      });
+    }
+    if (this.btnModeCompact) {
+      this.btnModeCompact.addEventListener('click', () => {
+        this.activePlaylistViewMode = 'compact';
+        this.btnModeCompact.classList.add('active');
+        if (this.btnModeDetail) this.btnModeDetail.classList.remove('active');
+        this.displayFilteredPlaylist();
+      });
+    }
+
+    // Playlist Actions & Filter Chips
+    if (this.btnClearAllPlaylist) {
+      this.btnClearAllPlaylist.addEventListener('click', () => this.confirmClearAllPlaylist());
+    }
+    document.querySelectorAll('.playlist-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const filter = btn.dataset.filter || 'all';
+        this.filterPlaylist(filter);
+      });
+    });
 
     // Settings actions
     if (this.btnSettingChooseMediaFolder) {
@@ -261,8 +353,16 @@ class LibraryManager {
         if (window.electronAPI && typeof window.electronAPI.chooseDownloadFolder === 'function') {
           const chosen = await window.electronAPI.chooseDownloadFolder();
           if (chosen) {
-            this.renderSettingsTab();
-            if (window.otakudesuManager) {
+            if (typeof window.electronAPI.setLibraryPath === 'function') {
+              await window.electronAPI.setLibraryPath(chosen);
+            }
+            if (typeof window.electronAPI.scanLibrary === 'function') {
+              const lib = await window.electronAPI.scanLibrary();
+              if (lib) this.libraryData = lib;
+              this.render();
+            }
+            await this.renderSettingsTab();
+            if (window.otakudesuManager && typeof window.otakudesuManager.refreshDownloadPath === 'function') {
               await window.otakudesuManager.refreshDownloadPath();
             }
           }
@@ -379,54 +479,244 @@ class LibraryManager {
       });
     }
 
-    // Settings: Clear Cache & Settings
-    const btnClearCache = document.getElementById('btnClearCacheSettings');
-    if (btnClearCache) {
-      btnClearCache.addEventListener('click', () => {
+    // Settings: Skip Intro Duration
+    const inputSkipIntro = document.getElementById('inputSettingSkipIntro');
+    if (inputSkipIntro) {
+      inputSkipIntro.addEventListener('change', (e) => {
+        let val = parseInt(e.target.value, 10);
+        if (isNaN(val) || val < 5) val = 5;
+        if (val > 600) val = 600;
+        e.target.value = val;
+        if (window.controlsManager && typeof window.controlsManager.updateSkipIntroDuration === 'function') {
+          window.controlsManager.updateSkipIntroDuration(val);
+          if (typeof window.controlsManager.showToast === 'function') {
+            window.controlsManager.showToast(`Durasi lewati intro diatur ke ${val} detik`);
+          }
+        }
+        document.querySelectorAll('.btn-preset-skip').forEach(pBtn => {
+          pBtn.classList.toggle('active', parseInt(pBtn.dataset.sec, 10) === val);
+        });
+      });
+    }
+
+    document.querySelectorAll('.btn-preset-skip').forEach(pBtn => {
+      pBtn.addEventListener('click', () => {
+        const sec = parseInt(pBtn.dataset.sec, 10);
+        if (!isNaN(sec)) {
+          if (inputSkipIntro) inputSkipIntro.value = sec;
+          if (window.controlsManager && typeof window.controlsManager.updateSkipIntroDuration === 'function') {
+            window.controlsManager.updateSkipIntroDuration(sec);
+            if (typeof window.controlsManager.showToast === 'function') {
+              window.controlsManager.showToast(`Durasi lewati intro diatur ke ${sec} detik`);
+            }
+          }
+          document.querySelectorAll('.btn-preset-skip').forEach(b => b.classList.remove('active'));
+          pBtn.classList.add('active');
+        }
+      });
+    });
+
+    // 1. Eraser: Riwayat Tontonan
+    const btnEraserHistory = document.getElementById('btnEraserHistory');
+    if (btnEraserHistory) {
+      btnEraserHistory.addEventListener('click', () => {
         window.showConfirmDialog({
-          title: 'Bersihkan Cache & Pengaturan',
-          message: 'Riwayat tontonan, progres putar, dan preferensi lokal akan dihapus. Video yang sudah diunduh TIDAK akan dihapus.',
-          confirmText: 'Bersihkan Cache',
+          title: 'Hapus Riwayat Tontonan',
+          message: 'Apakah Anda yakin ingin menghapus seluruh riwayat tontonan lokal dan streaming online? Seluruh catatan progres episode akan direset.',
+          confirmText: 'Hapus Riwayat',
           onConfirm: async () => {
             try {
-              if (window.electronAPI && typeof window.electronAPI.clearCacheSettings === 'function') {
-                await window.electronAPI.clearCacheSettings();
+              if (window.electronAPI && typeof window.electronAPI.clearAllHistory === 'function') {
+                await window.electronAPI.clearAllHistory();
               }
-              localStorage.removeItem('keiol_pref_seek');
-              localStorage.removeItem('keiol_pref_speed');
-              alert('Cache dan pengaturan berhasil dibersihkan.');
-              window.location.reload();
+              this.cachedHistoryItems = [];
+              if (this.libraryData) this.libraryData.continueWatching = null;
+              if (this.billboardSection) this.billboardSection.classList.add('hidden');
+              if (this.rowContinue) this.rowContinue.classList.add('hidden');
+              if (typeof this.renderHistoryView === 'function') {
+                await this.renderHistoryView();
+              }
+              if (window.otakudesuManager && typeof window.otakudesuManager.renderContinueWatchingRow === 'function') {
+                await window.otakudesuManager.renderContinueWatchingRow();
+              }
+              if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+                window.controlsManager.showToast('Riwayat tontonan berhasil dibersihkan.');
+              }
             } catch (err) {
-              alert('Gagal membersihkan cache: ' + err.message);
+              alert('Gagal membersihkan riwayat: ' + err.message);
             }
           }
         });
       });
     }
 
-    // Settings: Factory Reset
-    const btnReset = document.getElementById('btnFactoryReset');
-    if (btnReset) {
-      btnReset.addEventListener('click', () => {
+    // 2. Eraser: Daftar Putar (Wishlist)
+    const btnEraserPlaylist = document.getElementById('btnEraserPlaylist');
+    if (btnEraserPlaylist) {
+      btnEraserPlaylist.addEventListener('click', () => {
         window.showConfirmDialog({
-          title: 'Factory Reset Total',
-          message: 'PERINGATAN: Semua file video yang sudah diunduh di folder unduhan, semua riwayat tontonan, dan semua setelan akan dihapus total ke kondisi awal pabrik!',
-          confirmText: 'Reset Total Pabrik',
+          title: 'Hapus Daftar Putar (Wishlist)',
+          message: 'Apakah Anda yakin ingin mengosongkan seluruh daftar putar bookmark film, anime, dan serial?',
+          confirmText: 'Kosongkan Daftar Putar',
           onConfirm: async () => {
             try {
-              if (window.electronAPI && typeof window.electronAPI.factoryReset === 'function') {
-                await window.electronAPI.factoryReset();
+              localStorage.removeItem('vidplayer_watchlist');
+              localStorage.removeItem('vidplayer_idlix_bookmarks');
+              window.dispatchEvent(new CustomEvent('vidplayer:watchlist-updated'));
+              if (typeof this.renderPlaylistView === 'function') {
+                await this.renderPlaylistView();
               }
-              localStorage.clear();
-              alert('Aplikasi telah di-reset ke kondisi awal pabrik.');
-              window.location.reload();
+              if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+                window.controlsManager.showToast('Daftar putar berhasil dikosongkan.');
+              }
             } catch (err) {
-              alert('Gagal reset pabrik: ' + err.message);
+              alert('Gagal mengosongkan daftar putar: ' + err.message);
             }
           }
         });
       });
     }
+
+    // 3. Eraser: Lanjutkan Menonton
+    const btnEraserContinue = document.getElementById('btnEraserContinue');
+    if (btnEraserContinue) {
+      btnEraserContinue.addEventListener('click', () => {
+        window.showConfirmDialog({
+          title: 'Hapus Lanjutkan Menonton',
+          message: 'Apakah Anda yakin ingin menghapus kartu rekomendasi Lanjutkan Menonton dan riwayat posisi terakhir di Beranda serta tab streaming?',
+          confirmText: 'Hapus Lanjutkan Menonton',
+          onConfirm: async () => {
+            try {
+              if (window.electronAPI && typeof window.electronAPI.clearContinueWatching === 'function') {
+                await window.electronAPI.clearContinueWatching();
+              }
+              if (this.libraryData) this.libraryData.continueWatching = null;
+              if (this.billboardSection) this.billboardSection.classList.add('hidden');
+              if (this.rowContinue) this.rowContinue.classList.add('hidden');
+              const sec = document.getElementById('webContinueWatchingSection');
+              if (sec) sec.remove();
+              if (window.otakudesuManager && typeof window.otakudesuManager.renderContinueWatchingRow === 'function') {
+                await window.otakudesuManager.renderContinueWatchingRow();
+              }
+              if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+                window.controlsManager.showToast('Lanjutkan menonton berhasil dibersihkan.');
+              }
+            } catch (err) {
+              alert('Gagal membersihkan lanjutkan menonton: ' + err.message);
+            }
+          }
+        });
+      });
+    }
+
+    // 4. Eraser: Cache Sistem & Web
+    const btnEraserCache = document.getElementById('btnEraserCache');
+    const btnClearCacheLegacy = document.getElementById('btnClearCacheSettings');
+    const handleClearCache = () => {
+      window.showConfirmDialog({
+        title: 'Hapus Cache Sistem & Web',
+        message: 'Bersihkan cache sementara scraper web dan memori aplikasi? File video unduhan Anda tidak akan terhapus.',
+        confirmText: 'Bersihkan Cache',
+        onConfirm: async () => {
+          try {
+            if (window.electronAPI && typeof window.electronAPI.clearCacheSettings === 'function') {
+              await window.electronAPI.clearCacheSettings();
+            }
+            try {
+              sessionStorage.clear();
+              const keysToRemove = [];
+              for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && (key.startsWith('otakudesu_') || key.startsWith('anichin_') || key.startsWith('idlix_') || key.startsWith('vidplayer_cache_'))) {
+                  keysToRemove.push(key);
+                }
+              }
+              keysToRemove.forEach(k => localStorage.removeItem(k));
+            } catch (e) {}
+            if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+              window.controlsManager.showToast('Cache sistem dan web berhasil dibersihkan.');
+            }
+          } catch (err) {
+            alert('Gagal membersihkan cache: ' + err.message);
+          }
+        }
+      });
+    };
+    if (btnEraserCache) btnEraserCache.addEventListener('click', handleClearCache);
+    if (btnClearCacheLegacy) btnClearCacheLegacy.addEventListener('click', handleClearCache);
+
+    // 5. Eraser: Setelan & Pintasan (Settings)
+    const btnEraserSettings = document.getElementById('btnEraserSettings');
+    if (btnEraserSettings) {
+      btnEraserSettings.addEventListener('click', () => {
+        window.showConfirmDialog({
+          title: 'Hapus & Reset Setelan',
+          message: 'Kembalikan seluruh preferensi pemutaran, lewati intro, gaya subtitle, dan pintasan keyboard (hotkey) ke pengaturan bawaan default?',
+          confirmText: 'Reset ke Default',
+          onConfirm: async () => {
+            try {
+              localStorage.removeItem('keiol_pref_seek');
+              localStorage.removeItem('keiol_pref_speed');
+              localStorage.removeItem('xplayer_seek_interval');
+              localStorage.removeItem('vidplayer_skip_intro_duration');
+              localStorage.removeItem('keiol_subtitle_settings');
+              localStorage.removeItem('vidplayer_keymap');
+
+              if (window.shortcutsEngine && typeof window.shortcutsEngine.resetHotkeys === 'function') {
+                window.shortcutsEngine.resetHotkeys();
+              }
+              if (window.subtitleManager && typeof window.subtitleManager.resetToDefaults === 'function') {
+                window.subtitleManager.resetToDefaults();
+              }
+              if (window.controlsManager) {
+                if (typeof window.controlsManager.updateSkipIntroDuration === 'function') {
+                  window.controlsManager.updateSkipIntroDuration(85);
+                }
+                if (typeof window.controlsManager.setSeekInterval === 'function') {
+                  window.controlsManager.setSeekInterval(10);
+                }
+              }
+              await this.renderSettingsTab();
+              if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+                window.controlsManager.showToast('Setelan dan pintasan berhasil dikembalikan ke default.');
+              }
+            } catch (err) {
+              alert('Gagal me-reset setelan: ' + err.message);
+            }
+          }
+        });
+      });
+    }
+
+    // 6. Eraser: Factory Reset Total
+    const btnEraserFactoryReset = document.getElementById('btnEraserFactoryReset');
+    const btnFactoryResetLegacy = document.getElementById('btnFactoryReset');
+    const handleFactoryReset = () => {
+      window.showConfirmDialog({
+        title: 'Factory Reset Total Pabrik',
+        message: 'PERINGATAN TINGGI: Seluruh video yang diunduh di folder unduhan, semua riwayat tontonan, daftar putar, dan setelan akan dihapus total ke kondisi awal pabrik!',
+        confirmText: 'Reset Total Pabrik',
+        onConfirm: async () => {
+          try {
+            if (window.electronAPI && typeof window.electronAPI.factoryReset === 'function') {
+              await window.electronAPI.factoryReset();
+            }
+            localStorage.clear();
+            sessionStorage.clear();
+            if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+              window.controlsManager.showToast('Factory reset selesai. Memuat ulang aplikasi...');
+            }
+            setTimeout(() => {
+              window.location.reload();
+            }, 800);
+          } catch (err) {
+            alert('Gagal reset pabrik: ' + err.message);
+          }
+        }
+      });
+    };
+    if (btnEraserFactoryReset) btnEraserFactoryReset.addEventListener('click', handleFactoryReset);
+    if (btnFactoryResetLegacy) btnFactoryResetLegacy.addEventListener('click', handleFactoryReset);
 
     // Web section controls
     if (this.btnGoWeb) {
@@ -553,7 +843,11 @@ class LibraryManager {
               this.currentOnlineAnime.episodeTitle,
               cur,
               dur,
-              this.currentOnlineAnime.poster
+              this.currentOnlineAnime.poster,
+              {
+                source: this.currentOnlineAnime.source || (this.currentOnlineAnime.isAnichin ? 'anichin' : 'anime'),
+                isAnichin: !!this.currentOnlineAnime.isAnichin
+              }
             );
             if (window.otakudesuManager) {
               window.otakudesuManager.refreshOnlineHistory();
@@ -599,14 +893,19 @@ class LibraryManager {
 
     this.activeNav = tabName;
     if (this.tabHome) this.tabHome.classList.toggle('active', tabName === 'home');
+    if (this.tabPlaylist) this.tabPlaylist.classList.toggle('active', tabName === 'playlist');
+    if (this.tabHistory) this.tabHistory.classList.toggle('active', tabName === 'history');
     if (this.tabWeb) this.tabWeb.classList.toggle('active', tabName === 'web');
     if (this.tabIdlix) this.tabIdlix.classList.toggle('active', tabName === 'idlix');
     if (this.tabDownloads) this.tabDownloads.classList.toggle('active', tabName === 'downloads');
     if (this.tabSettings) this.tabSettings.classList.toggle('active', tabName === 'settings');
+    const btnNavPlaylist = document.getElementById('btnNavPlaylist');
+    if (btnNavPlaylist) btnNavPlaylist.classList.toggle('active', tabName === 'playlist' || tabName === 'history');
     document.querySelectorAll('.netflix-series-tab').forEach(t => t.classList.remove('active'));
 
     // Sembunyikan semua section terlebih dahulu
     if (this.netflixContent) this.netflixContent.classList.add('hidden');
+    if (this.playlistSection) this.playlistSection.classList.add('hidden');
     if (this.webSection) this.webSection.classList.add('hidden');
     if (this.idlixSection) this.idlixSection.classList.add('hidden');
     if (this.downloadsSection) this.downloadsSection.classList.add('hidden');
@@ -627,6 +926,22 @@ class LibraryManager {
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
       await this.scanAndRender();
+    } else if (tabName === 'playlist') {
+      this.activePlaylistSubTab = 'wishlist';
+      if (this.btnSubTabWishlist) this.btnSubTabWishlist.classList.add('active');
+      if (this.btnSubTabHistory) this.btnSubTabHistory.classList.remove('active');
+      if (this.playlistSection) this.playlistSection.classList.remove('hidden');
+      if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
+      if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      await this.renderPlaylistTab();
+    } else if (tabName === 'history') {
+      this.activePlaylistSubTab = 'history';
+      if (this.btnSubTabHistory) this.btnSubTabHistory.classList.add('active');
+      if (this.btnSubTabWishlist) this.btnSubTabWishlist.classList.remove('active');
+      if (this.playlistSection) this.playlistSection.classList.remove('hidden');
+      if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
+      if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      await this.renderPlaylistTab();
     } else if (tabName === 'web') {
       if (this.webSection) this.webSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabActivated();
@@ -650,26 +965,514 @@ class LibraryManager {
     }
   }
 
-  async renderSettingsTab() {
-    const curMedia = (this.libraryData && this.libraryData.libraryPath) || 'Belum dipilih';
-    if (this.settingMediaFolderPath) {
-      this.settingMediaFolderPath.textContent = curMedia;
-      this.settingMediaFolderPath.title = curMedia;
+  updatePlaylistHeader() {
+    if (this.activePlaylistSubTab === 'wishlist') {
+      if (this.playlistSectionTitle) this.playlistSectionTitle.textContent = 'Daftar Putar (Wishlist)';
+      if (this.playlistSectionSubtitle) this.playlistSectionSubtitle.textContent = 'Daftar tontonan pilihan Anda: film, serial, anime, dan donghua yang sedang atau ingin ditonton.';
+      if (this.playlistEmptyTitle) this.playlistEmptyTitle.textContent = 'Daftar Putar Masih Kosong';
+      if (this.playlistEmptyDesc) this.playlistEmptyDesc.textContent = 'Belum ada judul yang tersimpan. Simpan film/series ke Daftar Saya atau mulai tonton episode untuk melacaknya secara otomatis di sini.';
+    } else {
+      if (this.playlistSectionTitle) this.playlistSectionTitle.textContent = 'Riwayat Tontonan';
+      if (this.playlistSectionSubtitle) this.playlistSectionSubtitle.textContent = 'Daftar riwayat lengkap seluruh episode, film, dan video yang pernah Anda putar.';
+      if (this.playlistEmptyTitle) this.playlistEmptyTitle.textContent = 'Riwayat Tontonan Masih Kosong';
+      if (this.playlistEmptyDesc) this.playlistEmptyDesc.textContent = 'Belum ada riwayat tontonan yang tersimpan. Mulai putar anime di tab Web, film di tab Film & Series, atau video lokal untuk mulai mencatat riwayat.';
+    }
+  }
+
+  async renderPlaylistTab() {
+    if (!this.playlistGrid) return;
+    this.playlistGrid.innerHTML = '<div class="web-loading-spinner"><div class="yt-spinner"></div><span>Memuat riwayat dan daftar putar...</span></div>';
+    if (this.playlistEmpty) this.playlistEmpty.classList.add('hidden');
+    this.updatePlaylistHeader();
+
+    try {
+      let items = [];
+      if (window.electronAPI && typeof window.electronAPI.getAllWatchHistory === 'function') {
+        items = await window.electronAPI.getAllWatchHistory() || [];
+      } else {
+        const onlineHistory = (window.electronAPI && typeof window.electronAPI.getOnlineHistory === 'function')
+          ? (await window.electronAPI.getOnlineHistory() || {})
+          : {};
+        for (const [slug, entry] of Object.entries(onlineHistory)) {
+          if (!entry) continue;
+          const isIdlix = entry.source === 'idlix' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('idlix://')) || slug.startsWith('idlix:');
+          const isSeries = isIdlix ? (!!entry.episodeObj || (entry.mediaObj && entry.mediaObj.contentType === 'tv_series')) : true;
+          const curTime = entry.currentTime || 0;
+          const dur = entry.duration || 0;
+          const pct = dur > 0 ? Math.min(100, Math.round((curTime / dur) * 100)) : 0;
+          const isAnichin = entry.source === 'anichin' || entry.isAnichin ||
+                            (entry.lastEpisodeUrl && entry.lastEpisodeUrl.includes('anichin')) ||
+                            (slug && slug.includes('anichin'));
+          items.push({
+            id: slug,
+            source: isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime'),
+            type: isIdlix ? (isSeries ? 'series' : 'movie') : 'anime',
+            title: entry.animeTitle || entry.mediaObj?.title || slug,
+            episodeTitle: entry.lastEpisodeTitle || (isSeries ? 'Episode' : 'Film'),
+            poster: entry.poster || (entry.mediaObj?.posterPath ? `https://image.tmdb.org/t/p/w500${entry.mediaObj.posterPath}` : null),
+            currentTime: curTime,
+            duration: dur,
+            progressPercent: pct,
+            completed: pct >= 90,
+            lastWatched: entry.lastWatched || 0,
+            rawEntry: entry
+          });
+        }
+      }
+
+      // Build Wishlist items: items in progress OR bookmarked
+      let idlixBookmarks = [];
+      try {
+        const saved = JSON.parse(localStorage.getItem('vidplayer_idlix_bookmarks') || '[]');
+        if (Array.isArray(saved)) idlixBookmarks = saved;
+      } catch (e) {}
+
+      // Explicit watchlist (items bookmarked from catalog even if never played)
+      let explicitWatchlist = [];
+      try {
+        const storedWl = JSON.parse(localStorage.getItem('vidplayer_watchlist') || '[]');
+        if (Array.isArray(storedWl)) explicitWatchlist = storedWl;
+      } catch (e) {}
+
+      // Track existing IDs from watch history
+      const existingHistoryIds = new Set(items.map(i => String(i.id).replace(/^idlix:/, '')));
+
+      // For every item in explicitWatchlist that has never been played, add to items list
+      for (const wItem of explicitWatchlist) {
+        const cleanId = String(wItem.id).replace(/^idlix:/, '');
+        if (!existingHistoryIds.has(cleanId)) {
+          const isSeries = wItem.type === 'series' || wItem.contentType === 'tv_series';
+          items.push({
+            id: String(wItem.id).startsWith('idlix:') ? String(wItem.id) : `idlix:${wItem.id}`,
+            cleanId: cleanId,
+            source: wItem.source || 'idlix',
+            title: wItem.title,
+            type: isSeries ? 'series' : 'movie',
+            isSeries,
+            isAnichin: wItem.source === 'anichin',
+            episodeTitle: isSeries ? 'Episode 1 (Siap Ditonton)' : 'Film',
+            poster: wItem.poster,
+            currentTime: 0,
+            duration: 0,
+            progressPercent: 0,
+            completed: false,
+            isStarted: false,
+            isBookmarked: true,
+            lastWatched: wItem.dateAdded || Date.now(),
+            rawEntry: wItem
+          });
+        }
+      }
+
+      this.cachedHistoryItems = [...items].filter(i => (i.currentTime > 5 || i.progressPercent > 0 || i.lastWatched > 0) && i.isStarted !== false).sort((a, b) => (b.lastWatched || 0) - (a.lastWatched || 0));
+
+      const wishlistItems = items.filter(i => {
+        const inProgress = !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90;
+        const cleanId = String(i.id).replace(/^idlix:/, '');
+        const isBookmarked = idlixBookmarks.includes(cleanId) || explicitWatchlist.some(w => String(w.id).replace(/^idlix:/, '') === cleanId);
+        if (isBookmarked) i.isBookmarked = true;
+        return inProgress || isBookmarked;
+      });
+
+      this.cachedWishlistItems = wishlistItems;
+      this.cachedPlaylistItems = this.activePlaylistSubTab === 'wishlist' ? this.cachedWishlistItems : this.cachedHistoryItems;
+
+      if (this.countWishlistTab) this.countWishlistTab.textContent = this.cachedWishlistItems.length;
+      if (this.countHistoryTab) this.countHistoryTab.textContent = this.cachedHistoryItems.length;
+
+      this.updatePlaylistCounts(this.cachedPlaylistItems);
+      this.displayFilteredPlaylist();
+
+    } catch (err) {
+      console.error('Gagal memuat playlist riwayat:', err);
+      this.playlistGrid.innerHTML = `<div class="web-empty-notice">Gagal memuat riwayat: ${err.message}</div>`;
+    }
+  }
+
+  updatePlaylistCounts(items) {
+    const elAll = document.getElementById('countPlaylistAll');
+    const elProg = document.getElementById('countPlaylistInProgress');
+    const elIdlix = document.getElementById('countPlaylistIdlix');
+    const elAnime = document.getElementById('countPlaylistAnime');
+    const elLocal = document.getElementById('countPlaylistLocal');
+
+    if (elAll) elAll.textContent = items.length;
+    if (elProg) elProg.textContent = items.filter(i => !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90).length;
+    if (elIdlix) elIdlix.textContent = items.filter(i => i.source === 'idlix').length;
+    if (elAnime) elAnime.textContent = items.filter(i => i.source === 'anime' || i.source === 'anichin' || i.isAnichin).length;
+    if (elLocal) elLocal.textContent = items.filter(i => i.source === 'local').length;
+  }
+
+  filterPlaylist(filterKey) {
+    this.activePlaylistFilter = filterKey;
+    document.querySelectorAll('.playlist-filter-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === filterKey);
+    });
+    this.displayFilteredPlaylist();
+  }
+
+  displayFilteredPlaylist() {
+    if (!this.playlistGrid) return;
+    const filter = this.activePlaylistFilter;
+    const currentList = this.activePlaylistSubTab === 'wishlist' ? this.cachedWishlistItems : this.cachedHistoryItems;
+    this.cachedPlaylistItems = currentList;
+    this.updatePlaylistCounts(currentList);
+
+    let list = currentList || [];
+    if (filter === 'in_progress') {
+      list = list.filter(i => !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90);
+    } else if (filter === 'idlix') {
+      list = list.filter(i => i.source === 'idlix');
+    } else if (filter === 'anime') {
+      list = list.filter(i => i.source === 'anime' || i.source === 'anichin' || i.isAnichin);
+    } else if (filter === 'local') {
+      list = list.filter(i => i.source === 'local');
     }
 
+    if (list.length === 0) {
+      this.playlistGrid.innerHTML = '';
+      if (this.playlistEmpty) this.playlistEmpty.classList.remove('hidden');
+      return;
+    }
+
+    if (this.playlistEmpty) this.playlistEmpty.classList.add('hidden');
+    this.playlistGrid.innerHTML = '';
+
+    const isDetailMode = this.activePlaylistViewMode === 'detail';
+    this.playlistGrid.className = isDetailMode ? 'playlist-grid mode-wishlist-detail' : 'playlist-grid mode-compact';
+
+    list.forEach(item => {
+      const card = isDetailMode ? this.createWishlistRowCard(item) : this.createCompactRowCard(item);
+      this.playlistGrid.appendChild(card);
+    });
+  }
+
+  formatTime(seconds) {
+    if (!seconds || isNaN(seconds) || seconds < 0) return '0:00';
+    const s = Math.floor(seconds);
+    const m = Math.floor(s / 60);
+    const h = Math.floor(m / 60);
+    const remM = m % 60;
+    const remS = s % 60;
+    if (h > 0) {
+      return `${h}:${remM.toString().padStart(2, '0')}:${remS.toString().padStart(2, '0')}`;
+    }
+    return `${remM}:${remS.toString().padStart(2, '0')}`;
+  }
+
+  formatRelativeTime(timestamp) {
+    if (!timestamp) return 'Baru saja';
+    const diff = Math.max(0, Date.now() - timestamp);
+    const min = Math.floor(diff / 60000);
+    const hour = Math.floor(min / 60);
+    const day = Math.floor(hour / 24);
+
+    if (min < 2) return 'Baru saja';
+    if (min < 60) return `${min} menit lalu`;
+    if (hour < 24) return `${hour} jam lalu`;
+    if (day === 1) return 'Kemarin';
+    if (day < 30) return `${day} hari lalu`;
+    return `${Math.floor(day / 30)} bulan lalu`;
+  }
+
+  createWishlistRowCard(item) {
+    const card = document.createElement('div');
+    card.className = 'wishlist-row-card';
+
+    const isDonghua = item.source === 'anichin' || item.isAnichin || item.isDonghua;
+    let sourceLabel = 'ANIME';
+    let sourceBadgeClass = 'badge-anime';
+    if (isDonghua) {
+      sourceLabel = 'DONGHUA';
+      sourceBadgeClass = 'badge-donghua';
+    } else if (item.source === 'idlix') {
+      sourceLabel = item.type === 'movie' ? 'FILM' : 'SERIAL TV';
+      sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
+    } else if (item.source === 'local') {
+      sourceLabel = 'LOKAL';
+      sourceBadgeClass = 'badge-local';
+    }
+
+    const curFormatted = this.formatTime(item.currentTime);
+    const durFormatted = this.formatTime(item.duration);
+    const relTime = this.formatRelativeTime(item.lastWatched);
+    const pct = Math.max(0, Math.min(100, item.progressPercent || 0));
+    const isStarted = (item.currentTime > 5 || pct > 0);
+
+    const posterSrc = item.poster || (item.filePath ? `http://127.0.0.1:${this.player.serverPort}/thumbnail?path=${encodeURIComponent(item.filePath)}&time=${Math.max(1, Math.floor(item.currentTime))}` : '');
+    const posterHtml = posterSrc
+      ? `<img class="wishlist-card-img" src="${posterSrc}" alt="${item.title}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="poster-placeholder hidden"><span>${(item.title || 'V').charAt(0)}</span></div>`
+      : `<div class="poster-placeholder"><span>${(item.title || 'V').charAt(0)}</span></div>`;
+
+    const rawMedia = item.rawEntry?.mediaObj;
+    const rating = rawMedia?.voteAverage ? `★ ${parseFloat(rawMedia.voteAverage).toFixed(1)}` : '★ 8.5';
+    const year = rawMedia?.releaseDate ? rawMedia.releaseDate.slice(0, 4) : '2024';
+    const genres = (rawMedia?.genres || []).map(g => g.name).slice(0, 3).join(', ');
+    const synopsis = rawMedia?.overview || item.rawEntry?.overview || 'Tonton episode dan tayangan favorit Anda dalam kualitas definisi tinggi dengan subtitle Bahasa Indonesia.';
+
+    let statusPill = '';
+    if (item.completed) {
+      statusPill = '<span class="wishlist-status-pill status-completed">✓ Selesai Ditonton</span>';
+    } else if (isStarted) {
+      statusPill = `<span class="wishlist-status-pill status-in-progress">● Sedang Ditonton (${pct}%)</span>`;
+    } else {
+      statusPill = '<span class="wishlist-status-pill status-bookmarked">★ Tersimpan di Watchlist</span>';
+    }
+
+    const epBoxHeading = isStarted ? 'Episode Terakhir Ditonton' : (item.type === 'movie' ? 'Film Siap Ditonton' : 'Episode 1');
+    const epBoxTitle = isStarted ? (item.episodeTitle || 'Episode Terakhir') : (item.type === 'movie' ? item.title : (item.episodeTitle || 'Episode 1'));
+    const epTimeInfo = isStarted ? `${curFormatted} / ${durFormatted} (${pct}%) • ${relTime}` : 'Belum dimulai';
+
+    card.innerHTML = `
+      <div class="wishlist-card-media" title="Klik untuk buka detail ${item.title}">
+        ${posterHtml}
+        <div class="wishlist-media-overlay"></div>
+        <span class="wishlist-badge-source ${sourceBadgeClass}">${sourceLabel}</span>
+      </div>
+      <div class="wishlist-card-content" title="Klik untuk buka detail ${item.title}">
+        <h3 class="wishlist-card-title">${item.title}</h3>
+        <div class="wishlist-card-meta">
+          <span>${rating}</span>
+          <span>•</span>
+          <span>${year}</span>
+          ${genres ? `<span>•</span><span>${genres}</span>` : ''}
+          <span>•</span>
+          <span>${relTime}</span>
+        </div>
+        <p class="wishlist-card-synopsis">${synopsis}</p>
+        <div>${statusPill}</div>
+      </div>
+      <div class="wishlist-card-aside">
+        <div class="wishlist-ep-box">
+          <div class="wishlist-ep-label">${epBoxHeading}</div>
+          <div class="wishlist-ep-title" title="${epBoxTitle}">${epBoxTitle}</div>
+          <div class="wishlist-ep-time">${epTimeInfo}</div>
+          ${isStarted ? `
+            <div class="wishlist-progress-bar">
+              <div class="wishlist-progress-fill" style="width: ${pct}%;"></div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="wishlist-ep-actions">
+          <button class="btn-wishlist-resume" title="Buka Halaman Detail untuk ${item.title}">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <span>${isStarted ? 'Lanjutkan' : 'Buka Detail'}</span>
+          </button>
+          <button class="btn-wishlist-remove" title="Hapus dari daftar">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    `;
+
+    const triggerResume = () => this.resumePlaylistItem(item);
+    card.querySelector('.wishlist-card-media')?.addEventListener('click', triggerResume);
+    card.querySelector('.wishlist-card-content')?.addEventListener('click', triggerResume);
+    card.querySelector('.btn-wishlist-resume')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      triggerResume();
+    });
+
+    const btnRemove = card.querySelector('.btn-wishlist-remove');
+    if (btnRemove) {
+      btnRemove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.deletePlaylistItem(item, card);
+      });
+    }
+
+    return card;
+  }
+
+  createCompactRowCard(item) {
+    const card = document.createElement('div');
+    card.className = 'compact-row-card';
+
+    const isDonghua = item.source === 'anichin' || item.isAnichin || item.isDonghua;
+    let sourceLabel = 'ANIME';
+    let sourceBadgeClass = 'badge-anime';
+    if (isDonghua) {
+      sourceLabel = 'DONGHUA';
+      sourceBadgeClass = 'badge-donghua';
+    } else if (item.source === 'idlix') {
+      sourceLabel = item.type === 'movie' ? 'FILM' : 'SERIAL TV';
+      sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
+    } else if (item.source === 'local') {
+      sourceLabel = 'LOKAL';
+      sourceBadgeClass = 'badge-local';
+    }
+
+    const curFormatted = this.formatTime(item.currentTime);
+    const durFormatted = this.formatTime(item.duration);
+    const relTime = this.formatRelativeTime(item.lastWatched);
+    const pct = Math.max(0, Math.min(100, item.progressPercent || 0));
+    const isStarted = (item.currentTime > 5 || pct > 0);
+
+    const posterSrc = item.poster || (item.filePath ? `http://127.0.0.1:${this.player.serverPort}/thumbnail?path=${encodeURIComponent(item.filePath)}&time=${Math.max(1, Math.floor(item.currentTime))}` : '');
+    const posterHtml = posterSrc
+      ? `<img class="compact-thumb" src="${posterSrc}" alt="${item.title}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="compact-thumb hidden" style="display:flex;align-items:center;justify-content:center;background:#222;color:#888;"><span>${(item.title || 'V').charAt(0)}</span></div>`
+      : `<div class="compact-thumb" style="display:flex;align-items:center;justify-content:center;background:#222;color:#888;"><span>${(item.title || 'V').charAt(0)}</span></div>`;
+
+    card.innerHTML = `
+      ${posterHtml}
+      <div class="compact-info" title="Klik untuk buka detail ${item.title}">
+        <div class="compact-title">${item.title}</div>
+        <div class="compact-sub">
+          <span class="playlist-badge ${sourceBadgeClass}">${sourceLabel}</span>
+          <span>${item.episodeTitle || 'Episode'}</span>
+          <span>• ${relTime}</span>
+        </div>
+      </div>
+      <div class="compact-progress-wrap">
+        <div style="font-size: 11px; color: #888; display: flex; justify-content: space-between;">
+          <span>${curFormatted}</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="wishlist-progress-bar">
+          <div class="wishlist-progress-fill" style="width: ${pct}%;"></div>
+        </div>
+      </div>
+      <div class="compact-actions">
+        <button class="btn-compact-resume" title="Buka Detail">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <span>${isStarted ? 'Lanjutkan' : 'Detail'}</span>
+        </button>
+        <button class="btn-compact-remove" title="Hapus dari daftar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+          </svg>
+        </button>
+      </div>
+    `;
+
+    const triggerResume = () => this.resumePlaylistItem(item);
+    card.querySelector('.compact-info')?.addEventListener('click', triggerResume);
+    card.querySelector('.btn-compact-resume')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      triggerResume();
+    });
+
+    const btnRemove = card.querySelector('.btn-compact-remove');
+    if (btnRemove) {
+      btnRemove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.deletePlaylistItem(item, card);
+      });
+    }
+
+    return card;
+  }
+
+  async resumePlaylistItem(item) {
+    if (!item) return;
+
+    if (item.source === 'local') {
+      const series = (this.libraryData.seriesList || []).find(s => s.path === item.seriesPath) || {
+        title: item.title,
+        path: item.seriesPath,
+        episodes: [{ name: item.episodeTitle, path: item.filePath }]
+      };
+      this.playEpisode(series, item.filePath, item.currentTime);
+    } else if (item.source === 'idlix') {
+      this.switchNavTab('idlix');
+      if (window.idlixManager) {
+        const id = item.rawEntry?.seriesId || item.rawEntry?.mediaObj?.id || (item.id ? String(item.id).replace('idlix:', '') : '');
+        const slug = item.slug || item.rawEntry?.mediaObj?.slug || id;
+        const isSeries = item.type === 'series' || item.rawEntry?.mediaObj?.contentType === 'tv_series';
+        const media = item.rawEntry?.mediaObj || {
+          id: id,
+          slug: slug,
+          title: item.title,
+          contentType: isSeries ? 'tv_series' : 'movie',
+          posterPath: item.rawEntry?.mediaObj?.posterPath,
+          backdropPath: item.rawEntry?.mediaObj?.backdropPath
+        };
+        await window.idlixManager.openDetail(media);
+      }
+    } else if (item.source === 'anime' || item.source === 'anichin' || item.isAnichin || item.isDonghua) {
+      this.switchNavTab('web');
+      if (window.otakudesuManager) {
+        const isDonghua = item.source === 'anichin' || item.isAnichin || item.isDonghua ||
+                          (item.url && item.url.includes('anichin')) ||
+                          (item.slug && item.slug.includes('anichin'));
+        const targetUrlOrSlug = item.slug || item.url || item.id;
+        if (isDonghua) {
+          await window.otakudesuManager.openAnichinDetail(targetUrlOrSlug);
+        } else {
+          await window.otakudesuManager.openAnimeDetail(targetUrlOrSlug);
+        }
+      }
+    }
+  }
+
+  async deletePlaylistItem(item, cardEl) {
+    if (!item) return;
+    cardEl.style.transition = 'opacity 0.25s, transform 0.25s';
+    cardEl.style.opacity = '0';
+    cardEl.style.transform = 'scale(0.9)';
+
+    setTimeout(async () => {
+      cardEl.remove();
+      this.cachedPlaylistItems = this.cachedPlaylistItems.filter(i => i.id !== item.id);
+      this.cachedWishlistItems = this.cachedWishlistItems.filter(i => i.id !== item.id);
+      this.cachedHistoryItems = this.cachedHistoryItems.filter(i => i.id !== item.id);
+
+      if (this.countWishlistTab) this.countWishlistTab.textContent = this.cachedWishlistItems.length;
+      if (this.countHistoryTab) this.countHistoryTab.textContent = this.cachedHistoryItems.length;
+      this.updatePlaylistCounts(this.cachedPlaylistItems);
+
+      if (window.electronAPI && typeof window.electronAPI.deleteHistoryItem === 'function') {
+        await window.electronAPI.deleteHistoryItem(item.id, item.source);
+      } else if (window.electronAPI && typeof window.electronAPI.deleteOnlineProgress === 'function') {
+        await window.electronAPI.deleteOnlineProgress(item.id);
+      }
+
+      if (this.cachedPlaylistItems.length === 0) {
+        if (this.playlistEmpty) this.playlistEmpty.classList.remove('hidden');
+      }
+    }, 250);
+  }
+
+  confirmClearAllPlaylist() {
+    this.showConfirmDialog({
+      title: 'Hapus Semua Riwayat Tontonan',
+      message: 'Apakah Anda yakin ingin menghapus seluruh riwayat tontonan dan daftar putar? Tindakan ini tidak dapat dibatalkan.',
+      confirmText: 'Ya, Hapus Semua',
+      onConfirm: async () => {
+        if (window.electronAPI && typeof window.electronAPI.clearAllHistory === 'function') {
+          await window.electronAPI.clearAllHistory();
+        }
+        this.cachedPlaylistItems = [];
+        this.updatePlaylistCounts([]);
+        if (this.playlistGrid) this.playlistGrid.innerHTML = '';
+        if (this.playlistEmpty) this.playlistEmpty.classList.remove('hidden');
+      }
+    });
+  }
+
+  async renderSettingsTab() {
+    // 1. Single Unified Download & Storage Folder
+    let curDl = '';
     if (window.electronAPI && typeof window.electronAPI.getDownloadPath === 'function') {
       try {
-        const curDl = await window.electronAPI.getDownloadPath();
-        if (this.settingDownloadFolderPath) {
-          this.settingDownloadFolderPath.textContent = curDl || 'Folder Media Video Player';
-          this.settingDownloadFolderPath.title = curDl || '';
-        }
+        curDl = await window.electronAPI.getDownloadPath();
       } catch (e) {
         console.warn('Gagal memuat setting download path:', e);
       }
     }
+    const displayPath = curDl || (this.libraryData && this.libraryData.libraryPath) || 'Folder Media Video Player';
+    if (this.settingDownloadFolderPath) {
+      this.settingDownloadFolderPath.textContent = displayPath;
+      this.settingDownloadFolderPath.title = displayPath;
+    }
+    if (this.settingMediaFolderPath) {
+      this.settingMediaFolderPath.textContent = displayPath;
+      this.settingMediaFolderPath.title = displayPath;
+    }
 
-    // Sinkronisasi preferensi seek & speed lokal (Item 9)
+    // 2. Playback Preferences (Seek, Speed, Skip Intro)
     if (this.selectSettingSeek) {
       const savedSeek = localStorage.getItem('keiol_pref_seek') || (window.controlsManager?.seekInterval || 10).toString();
       this.selectSettingSeek.value = savedSeek;
@@ -677,6 +1480,24 @@ class LibraryManager {
     if (this.selectSettingSpeed) {
       const savedSpeed = localStorage.getItem('keiol_pref_speed') || '1.0';
       this.selectSettingSpeed.value = savedSpeed;
+    }
+    const inputSkip = document.getElementById('inputSettingSkipIntro');
+    const savedSkip = parseInt(localStorage.getItem('vidplayer_skip_intro_duration') || '85', 10) || 85;
+    if (inputSkip) {
+      inputSkip.value = savedSkip;
+    }
+    document.querySelectorAll('.btn-preset-skip').forEach(pBtn => {
+      pBtn.classList.toggle('active', parseInt(pBtn.dataset.sec, 10) === savedSkip);
+    });
+
+    // 3. Subtitle Settings Sync
+    if (window.subtitleManager && typeof window.subtitleManager.syncInputsWithSettings === 'function') {
+      window.subtitleManager.syncInputsWithSettings();
+    }
+
+    // 4. Hotkeys Table Sync
+    if (window.shortcutsEngine && typeof window.shortcutsEngine.renderAllTables === 'function') {
+      window.shortcutsEngine.renderAllTables();
     }
   }
 
@@ -1080,6 +1901,9 @@ class LibraryManager {
 
     const targetTab = this.lastActiveNav || (this.currentOnlineAnime ? 'web' : 'home');
     this.currentOnlineAnime = null;
+    if (window.otakudesuManager && typeof window.otakudesuManager.refreshOnlineHistory === 'function') {
+      window.otakudesuManager.refreshOnlineHistory();
+    }
     this.switchNavTab(targetTab);
   }
 

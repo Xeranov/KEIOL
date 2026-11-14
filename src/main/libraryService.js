@@ -11,8 +11,8 @@ const IMAGE_EXTENSIONS = new Set([
 ]);
 
 class LibraryService {
-  constructor() {
-    this.userDataPath = app ? app.getPath('userData') : path.join(__dirname, '../../');
+  constructor(customUserDataPath = null) {
+    this.userDataPath = customUserDataPath || (app ? app.getPath('userData') : path.join(__dirname, '../../'));
     this.configFile = path.join(this.userDataPath, 'library_config.json');
     this.historyFile = path.join(this.userDataPath, 'watch_history.json');
 
@@ -27,6 +27,9 @@ class LibraryService {
         const text = fs.readFileSync(this.configFile, 'utf-8').trim();
         if (text) {
           const data = JSON.parse(text);
+          if (data.downloadPath && fs.existsSync(data.downloadPath)) {
+            return data.downloadPath;
+          }
           if (data.libraryPath && fs.existsSync(data.libraryPath)) {
             return data.libraryPath;
           }
@@ -36,13 +39,13 @@ class LibraryService {
       console.warn('Error reading library config:', e.message);
     }
 
-    const defaultAnime = path.join(process.cwd(), 'anime');
-    if (!fs.existsSync(defaultAnime)) {
+    const defaultFolder = path.join(process.cwd(), 'download');
+    if (!fs.existsSync(defaultFolder)) {
       try {
-        fs.mkdirSync(defaultAnime, { recursive: true });
+        fs.mkdirSync(defaultFolder, { recursive: true });
       } catch (err) {}
     }
-    return defaultAnime;
+    return defaultFolder;
   }
 
   setLibraryPath(newPath) {
@@ -50,12 +53,14 @@ class LibraryService {
       throw new Error('Folder library tidak ditemukan');
     }
     this.libraryPath = newPath;
+    this.downloadPath = newPath;
     try {
       let config = {};
       if (fs.existsSync(this.configFile)) {
         try { config = JSON.parse(fs.readFileSync(this.configFile, 'utf-8')); } catch (e) {}
       }
       config.libraryPath = newPath;
+      config.downloadPath = newPath;
       fs.writeFileSync(this.configFile, JSON.stringify(config, null, 2));
     } catch (e) {
       console.error('Error saving library config:', e);
@@ -73,8 +78,11 @@ class LibraryService {
         const text = fs.readFileSync(this.configFile, 'utf-8').trim();
         if (text) {
           const data = JSON.parse(text);
-          if (data.downloadPath && fs.existsSync(data.downloadPath) && data.downloadPath !== data.libraryPath) {
+          if (data.downloadPath && fs.existsSync(data.downloadPath)) {
             return data.downloadPath;
+          }
+          if (data.libraryPath && fs.existsSync(data.libraryPath)) {
+            return data.libraryPath;
           }
         }
       }
@@ -82,12 +90,12 @@ class LibraryService {
       console.warn('Error reading download config:', e.message);
     }
 
-    // Default folder khusus unduhan terpisah dari library lokal
-    const defaultDl = path.join(process.cwd(), 'downloads');
-    if (!fs.existsSync(defaultDl)) {
-      try { fs.mkdirSync(defaultDl, { recursive: true }); } catch (err) {}
+    // Default folder tunggal unduhan: \download
+    const defaultFolder = path.join(process.cwd(), 'download');
+    if (!fs.existsSync(defaultFolder)) {
+      try { fs.mkdirSync(defaultFolder, { recursive: true }); } catch (err) {}
     }
-    return defaultDl;
+    return defaultFolder;
   }
 
   setDownloadPath(newPath) {
@@ -95,12 +103,14 @@ class LibraryService {
       throw new Error('Folder download tidak ditemukan');
     }
     this.downloadPath = newPath;
+    this.libraryPath = newPath;
     try {
       let config = {};
       if (fs.existsSync(this.configFile)) {
         try { config = JSON.parse(fs.readFileSync(this.configFile, 'utf-8')); } catch (e) {}
       }
       config.downloadPath = newPath;
+      config.libraryPath = newPath;
       fs.writeFileSync(this.configFile, JSON.stringify(config, null, 2));
     } catch (e) {
       console.error('Error saving download config:', e);
@@ -184,11 +194,16 @@ class LibraryService {
     if (animeTitle) animeEntry.animeTitle = animeTitle;
     if (!animeEntry.episodes) animeEntry.episodes = {};
 
-    // Strictly identify source: idlix vs anime
+    // Strictly identify source: idlix vs anichin vs anime
     const isIdlix = (episodeUrl && episodeUrl.startsWith('idlix://')) ||
                     (extra && extra.source === 'idlix') ||
                     (animeSlug && animeSlug.startsWith('idlix:'));
-    animeEntry.source = isIdlix ? 'idlix' : (extra?.source || animeEntry.source || 'anime');
+    const isAnichin = (extra && (extra.source === 'anichin' || extra.isAnichin)) ||
+                      (episodeUrl && episodeUrl.includes('anichin')) ||
+                      (animeSlug && animeSlug.includes('anichin'));
+    animeEntry.source = isIdlix ? 'idlix' : (isAnichin ? 'anichin' : (extra?.source || animeEntry.source || 'anime'));
+    animeEntry.isAnichin = isAnichin;
+    animeEntry.animeSlug = animeSlug;
 
     if (extra?.mediaObj) animeEntry.mediaObj = extra.mediaObj;
     if (extra?.episodeObj) animeEntry.episodeObj = extra.episodeObj;
@@ -224,6 +239,143 @@ class LibraryService {
     } catch (e) {
       console.error('Error deleting online watch history:', e);
     }
+  }
+
+  deleteHistoryItem(id, type) {
+    if (!this.history) return false;
+    if (type === 'online' || type === 'anime' || type === 'idlix' || type === 'movie' || type === 'series') {
+      if (this.history.onlineHistory && this.history.onlineHistory[id]) {
+        delete this.history.onlineHistory[id];
+      }
+    } else if (type === 'local') {
+      if (this.history.seriesList && this.history.seriesList[id]) {
+        delete this.history.seriesList[id];
+      }
+      if (this.history.episodes && this.history.episodes[id]) {
+        delete this.history.episodes[id];
+      }
+    }
+    try {
+      fs.writeFileSync(this.historyFile, JSON.stringify(this.history, null, 2));
+      return true;
+    } catch (e) {
+      console.error('Error deleting watch history item:', e);
+      return false;
+    }
+  }
+
+  clearAllHistory() {
+    this.history = {
+      seriesList: {},
+      episodes: {},
+      onlineHistory: {}
+    };
+    try {
+      fs.writeFileSync(this.historyFile, JSON.stringify(this.history, null, 2));
+      return true;
+    } catch (e) {
+      console.error('Error clearing watch history:', e);
+      return false;
+    }
+  }
+
+  clearContinueWatching() {
+    if (this.history) {
+      this.history.seriesList = {};
+      this.history.episodes = {};
+      if (this.history.onlineHistory) {
+        for (const key of Object.keys(this.history.onlineHistory)) {
+          if (this.history.onlineHistory[key]) {
+            delete this.history.onlineHistory[key].lastEpisodeUrl;
+            delete this.history.onlineHistory[key].lastEpisodeTitle;
+            delete this.history.onlineHistory[key].currentTime;
+          }
+        }
+      }
+      try {
+        fs.writeFileSync(this.historyFile, JSON.stringify(this.history, null, 2));
+        return true;
+      } catch (e) {
+        console.error('Error clearing continue watching:', e);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  getAllWatchHistory() {
+    const list = [];
+    const seenIds = new Set();
+
+    // 1. Process Online History (Anime, Idlix Movies & Series)
+    if (this.history && this.history.onlineHistory) {
+      for (const [slug, entry] of Object.entries(this.history.onlineHistory)) {
+        if (!entry) continue;
+        const isIdlix = entry.source === 'idlix' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('idlix://')) || slug.startsWith('idlix:');
+        const isSeries = isIdlix ? (!!entry.episodeObj || (entry.mediaObj && entry.mediaObj.contentType === 'tv_series')) : true;
+        const curTime = entry.currentTime || 0;
+        const dur = entry.duration || 0;
+        const pct = dur > 0 ? Math.min(100, Math.round((curTime / dur) * 100)) : 0;
+
+        let contentType = 'anime';
+        if (isIdlix) {
+          contentType = isSeries ? 'series' : 'movie';
+        }
+
+        const isAnichin = entry.source === 'anichin' || entry.isAnichin ||
+                          (entry.lastEpisodeUrl && entry.lastEpisodeUrl.includes('anichin')) ||
+                          (slug && slug.includes('anichin'));
+        const resolvedSource = isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime');
+
+        seenIds.add(slug);
+        list.push({
+          id: slug,
+          source: resolvedSource,
+          type: contentType,
+          title: entry.animeTitle || entry.mediaObj?.title || slug,
+          episodeTitle: entry.lastEpisodeTitle || (isSeries ? 'Episode' : 'Film'),
+          poster: entry.poster || (entry.mediaObj?.posterPath ? `https://image.tmdb.org/t/p/w500${entry.mediaObj.posterPath}` : null),
+          currentTime: curTime,
+          duration: dur,
+          progressPercent: pct,
+          completed: pct >= 90,
+          lastWatched: entry.lastWatched || 0,
+          episodeUrl: entry.lastEpisodeUrl,
+          animeSlug: entry.animeSlug || slug,
+          isAnichin: isAnichin,
+          rawEntry: entry
+        });
+      }
+    }
+
+    // 2. Process Local History
+    if (this.history && this.history.seriesList) {
+      for (const [seriesPath, info] of Object.entries(this.history.seriesList)) {
+        if (!info || !info.lastEpisodePath || seenIds.has(seriesPath)) continue;
+        seenIds.add(seriesPath);
+        const curTime = info.currentTime || 0;
+        const dur = info.duration || 0;
+        const pct = dur > 0 ? Math.min(100, Math.round((curTime / dur) * 100)) : 0;
+        list.push({
+          id: seriesPath,
+          source: 'local',
+          type: 'local',
+          title: path.basename(seriesPath),
+          episodeTitle: info.episodeName || path.basename(info.lastEpisodePath),
+          filePath: info.lastEpisodePath,
+          seriesPath: seriesPath,
+          currentTime: curTime,
+          duration: dur,
+          progressPercent: pct,
+          completed: pct >= 90,
+          lastWatched: info.lastWatched || 0
+        });
+      }
+    }
+
+    // Sort descending: newest watched first
+    list.sort((a, b) => (b.lastWatched || 0) - (a.lastWatched || 0));
+    return list;
   }
 
   getOnlineHistory() {
@@ -484,5 +636,7 @@ class LibraryService {
   }
 }
 
-module.exports = new LibraryService();
+const instance = new LibraryService();
+instance.LibraryService = LibraryService;
+module.exports = instance;
 

@@ -1,12 +1,12 @@
 {
   "name": "KEIOL",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan besar v2.0.0 hadir dengan perombakan antarmuka Film & Series bertema Netflix & Idlix, pemisahan riwayat Lanjutkan Menonton antara Anime dan Film, serta resume pemutaran real-time.",
-  "releaseDate": "2026-10-25",
-  "changelog": "- Perombakan Total Antarmuka Film & Series (Netflix & Idlix Experience): Rotating Hero Billboard Carousel otomatis, baris multi-row slider horizontal per kategori, kartu pop-out interaktif, dynamic filter hub, dan tampilan detail layar penuh.\n- Pemisahan Eksklusif Lanjutkan Menonton: Tab Web hanya menampilkan anime & donghua, sedangkan Tab Film & Series memiliki baris Lanjutkan Menonton tersendiri khusus film & serial barat/Asia tanpa bercampur.\n- Pelacakan Waktu Tonton Real-Time & Resume Pemutaran: Pemutaran merekam progres secara live saat video ditonton dan dapat dilanjutkan langsung dari detik terakhir.\n- Tombol Hapus Riwayat Lanjutkan Menonton: Ikon silang cepat pada kartu untuk membersihkan judul yang sudah selesai ditonton.\n- Subtitle Bahasa Indonesia Otomatis: Deteksi dan aktivasi subtitle bahasa Indonesia instan saat streaming Idlix dimulai.",
+  "forceUpdateMessage": "Pembaruan v2.0.1 menghadirkan sistem update gaya Discord dengan background silent download & restart auto-update, kustomisasi subtitle dan hotkey, pembersihan data Eraser, serta durasi lewati intro yang dapat diatur.",
+  "releaseDate": "2026-11-15",
+  "changelog": "- Sistem Pembaruan Gaya Discord: Unduh pembaruan secara hening di latar belakang tanpa popup mengganggu, tombol unduh hijau muncul di samping tombol minimize saat siap, dan restart satu klik untuk langsung memasang pembaruan otomatis tanpa setup instalasi yang rumit.\n- Kustomisasi Subtitle Lengkap: Pengaturan jenis huruf, ukuran, warna, bayangan edge, warna dan opasitas latar belakang dengan kotak pratinjau langsung di tab Pengaturan.\n- Kustomisasi Pintasan Keyboard (Hotkeys): Mengubah tombol shortcut pemutar secara bebas dengan perekaman tombol interaktif dan tersimpan secara persisten.\n- Pembersihan Data Terfokus (Eraser): 6 tombol tindakan terpisah untuk menghapus histori tontonan, daftar putar (wishlist), lanjutkan menonton, cache sistem, reset setelan, dan factory reset.\n- Pengaturan Durasi Lewati Intro (Skip Intro): Pilihan preset 60s, 85s, 90s, 120s dan input detik kustom di preferensi pemutaran.\n- Folder Unduhan Tunggal: Penyatuan folder penyimpanan unduhan dan pustaka ke satu folder \\download yang rapi di tab Pengaturan.\n- Optimalisasi Poster Donghua & Tampilan Detail: Tampilan poster proporsional 9:16 untuk serial donghua dan pembersihan bilah filter pada tampilan detail serial.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.0.0/KEIOL-Setup-2.0.0.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.0.1/KEIOL-Setup-2.0.1.exe"
 }
 

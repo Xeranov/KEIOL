@@ -30,10 +30,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   clearCacheSettings: () => ipcRenderer.invoke('app:clearCacheSettings'),
   factoryReset: () => ipcRenderer.invoke('app:factoryReset'),
 
-  // Online Watch History (Streaming)
+  // Online & Unified Watch History
   saveOnlineProgress: (...args) => ipcRenderer.invoke('library:saveOnlineProgress', ...args),
   getOnlineHistory: () => ipcRenderer.invoke('library:getOnlineHistory'),
+  getAllWatchHistory: () => ipcRenderer.invoke('library:getAllWatchHistory'),
   deleteOnlineProgress: (slug) => ipcRenderer.invoke('library:deleteOnlineProgress', slug),
+  deleteHistoryItem: (id, type) => ipcRenderer.invoke('library:deleteHistoryItem', id, type),
+  clearAllHistory: () => ipcRenderer.invoke('library:clearAllHistory'),
+  clearContinueWatching: () => ipcRenderer.invoke('library:clearContinueWatching'),
 
   // Otakudesu Integration APIs
   otakudesuGetOngoing: (page) => ipcRenderer.invoke('otakudesu:getOngoing', page),
@@ -114,6 +118,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkForUpdates: (manual) => ipcRenderer.invoke('updater:check', manual),
   startUpdateDownload: () => ipcRenderer.invoke('updater:start-download'),
   installUpdateAndRestart: () => ipcRenderer.invoke('updater:install-and-restart'),
+  getUpdateStatus: () => ipcRenderer.invoke('updater:get-status'),
   onUpdateAvailable: (callback) => {
     ipcRenderer.on('update:available', (_event, data) => callback(data));
   },

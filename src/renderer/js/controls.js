@@ -122,9 +122,11 @@ class ControlsManager {
     this.btnSettingsAutoSkip = document.getElementById('btnSettingsAutoSkip');
     this.settingsAutoSkipStatus = document.getElementById('settingsAutoSkipStatus');
     this.btnSkipIntroOverlay = document.getElementById('btnSkipIntroOverlay');
+    this.btnSkipIntroControls = document.getElementById('btnSkipIntroControls');
     this.txtSkipIntroLabel = document.getElementById('txtSkipIntroLabel');
     this.isAutoSkipIntro = localStorage.getItem('vidplayer_autoskip_intro') !== 'false';
     this.hasAutoSkippedCurrentMedia = false;
+    this.skipIntroDuration = parseInt(localStorage.getItem('vidplayer_skip_intro_duration') || '85', 10) || 85;
 
     // Autohide state
     this.autohideTimer = null;
@@ -140,6 +142,7 @@ class ControlsManager {
     this.initSeekOptions();
     this.initAutoplayToggle();
     this.initAutoSkipIntro();
+    this.updateSkipIntroDuration(this.skipIntroDuration);
     this.initQualityControls();
     this.initAutohide();
     this.initPlayerEvents();
@@ -808,6 +811,14 @@ class ControlsManager {
       });
     }
 
+    if (this.btnSkipIntroControls) {
+      this.btnSkipIntroControls.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.triggerSkipIntro(true);
+      });
+    }
+
     window.addEventListener('player:medialoaded', () => {
       this.hasAutoSkippedCurrentMedia = false;
       this.hasAutoSkippedOP = false;
@@ -875,13 +886,27 @@ class ControlsManager {
       return;
     }
 
-    // 4. Fallback / Universal skip 85 detik (standar intro anime, dapat diklik kapan saja jika tidak ada data intro atau dipicu via physical button / shortcut S)
-    let target = currentTime + 85;
+    // 4. Fallback / Universal skip sesuai durasi yang diatur (default 85s)
+    const skipSec = this.skipIntroDuration || 85;
+    let target = currentTime + skipSec;
     if (duration > 10) target = Math.min(target, duration - 2);
     this.player.seek(target);
-    this.showToast('Intro anime dilewati (+85s)');
+    this.showToast(`Intro anime dilewati (+${skipSec}s)`);
     if (this.btnSkipIntroOverlay) this.btnSkipIntroOverlay.classList.add('hidden');
     ensurePlaying();
+  }
+
+  updateSkipIntroDuration(sec) {
+    const val = parseInt(sec, 10) || 85;
+    this.skipIntroDuration = val;
+    try {
+      localStorage.setItem('vidplayer_skip_intro_duration', val.toString());
+    } catch (e) {}
+
+    const textEl = this.btnSkipIntroControls?.querySelector('.skip-intro-text');
+    if (textEl) {
+      textEl.textContent = `${val}s`;
+    }
   }
 
   handleTimeUpdateForSkip(currentTime) {
@@ -968,20 +993,62 @@ class ControlsManager {
   renderSubtitleTracks() {
     this.subOptionsList.innerHTML = '';
     const subStreams = this.player.mediaInfo?.subtitleStreams || [];
+    const trackEl = this.player.video.querySelector('track');
+
+    // YouTube-Style Options Button at Top
+    const btnSubSettings = document.createElement('button');
+    btnSubSettings.className = 'sub-option-btn sub-settings-launcher-btn';
+    btnSubSettings.style.cssText = 'border-bottom: 1px solid rgba(255,255,255,0.12); margin-bottom: 6px; padding-bottom: 8px; font-weight: 600; color: #3ea6ff;';
+    btnSubSettings.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+        </svg>
+        <span>Opsi Subtitle</span>
+      </div>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+    `;
+    btnSubSettings.addEventListener('click', () => {
+      this.closeSettings();
+      if (window.subtitleSettingsManager) {
+        window.subtitleSettingsManager.openModal();
+      }
+    });
+    this.subOptionsList.appendChild(btnSubSettings);
 
     // Off button
+    const isOff = this.player.selectedSubTrack === -1 || (trackEl && trackEl.track.mode === 'disabled');
     const btnOff = document.createElement('button');
-    btnOff.className = `sub-option-btn ${this.player.selectedSubTrack === -1 ? 'active' : ''}`;
+    btnOff.className = `sub-option-btn ${isOff ? 'active' : ''}`;
     btnOff.innerHTML = `
       <span>Nonaktif</span>
-      <span class="${this.player.selectedSubTrack === -1 ? '' : 'hidden'}">✓</span>
+      <span class="${isOff ? '' : 'hidden'}">✓</span>
     `;
     btnOff.addEventListener('click', () => {
+      if (trackEl) trackEl.track.mode = 'disabled';
       this.player.selectSubtitleTrack(-1);
       this.updateSubtitleUI(false);
       this.renderSubtitleTracks();
     });
     this.subOptionsList.appendChild(btnOff);
+
+    // External Subtitle Track (e.g. from Idlix)
+    if (trackEl && trackEl.src) {
+      const isExtActive = !isOff && (this.player.selectedSubTrack === 0 || this.player.selectedSubTrack === 'external');
+      const btnExt = document.createElement('button');
+      btnExt.className = `sub-option-btn ${isExtActive ? 'active' : ''}`;
+      btnExt.innerHTML = `
+        <span>${trackEl.label || 'Bahasa Indonesia (Eksternal)'}</span>
+        <span class="${isExtActive ? '' : 'hidden'}">✓</span>
+      `;
+      btnExt.addEventListener('click', () => {
+        trackEl.track.mode = 'hidden';
+        this.player.selectedSubTrack = 0;
+        this.updateSubtitleUI(true, trackEl.label || 'Bahasa Indonesia');
+        this.renderSubtitleTracks();
+      });
+      this.subOptionsList.appendChild(btnExt);
+    }
 
     // Embedded subtitle tracks
     subStreams.forEach((sub, idx) => {
@@ -1001,16 +1068,31 @@ class ControlsManager {
   }
 
   toggleSubtitlesCC() {
+    const trackEl = this.player.video.querySelector('track');
     const subStreams = this.player.mediaInfo?.subtitleStreams || [];
-    if (this.player.selectedSubTrack === -1) {
+    const subContainer = document.getElementById('subtitleDisplay');
+
+    if (this.player.selectedSubTrack === -1 && !trackEl) {
       if (subStreams.length > 0) {
         this.player.selectSubtitleTrack(0);
         this.updateSubtitleUI(true, subStreams[0].language || 'Track 1');
       } else {
         this.showToast('Tidak ada track subtitle');
       }
+    } else if (this.subtitlesActiveBar.classList.contains('hidden')) {
+      // Turn ON
+      if (trackEl) trackEl.track.mode = 'hidden';
+      this.player.selectedSubTrack = 0;
+      if (subContainer) subContainer.classList.remove('hidden');
+      this.updateSubtitleUI(true, trackEl?.label || 'Bahasa Indonesia');
     } else {
-      this.player.selectSubtitleTrack(-1);
+      // Turn OFF
+      if (trackEl) trackEl.track.mode = 'disabled';
+      this.player.selectedSubTrack = -1;
+      if (subContainer) {
+        subContainer.classList.add('hidden');
+        subContainer.innerHTML = '';
+      }
       this.updateSubtitleUI(false);
     }
   }

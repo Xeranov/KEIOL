@@ -4,6 +4,47 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.0.1] - 2026-11-15
+
+### Ditambahkan (Added)
+- **Sistem Pembaruan Gaya Discord (Silent Background Update & Restart)**:
+  - Pemeriksaan dan pengunduhan pembaruan berjalan secara hening (*silent download*) di latar belakang tanpa popup dialog yang mengganggu kenyamanan menonton.
+  - Tombol indikator unduhan hijau (`#btnTitlebarUpdateReady`) otomatis muncul di bar judul tepat di samping tombol minimize saat pembaruan telah 100% siap.
+  - Pemasangan instan satu klik melalui tombol unduh atau tab pengaturan yang merestart aplikasi dan mengeksekusi installer NSIS secara silent (`/S`) tanpa wizard instalasi yang rumit.
+  - Opsi auto-install saat aplikasi ditutup sehingga aplikasi langsung terbarui saat dibuka kembali.
+- **Kustomisasi Subtitle Lengkap di Tab Pengaturan**:
+  - Panel pengaturan tampilan subtitle lengkap di tab Pengaturan: jenis huruf (*font family*), ukuran huruf (*font size*), warna teks, gaya bayangan (*edge style*), warna latar, dan opasitas latar belakang.
+  - Kotak pratinjau langsung (*live preview box*) yang bereaksi seketika terhadap perubahan setelan.
+  - Sinkronisasi dua arah antara modal subtitle in-player dan halaman Pengaturan.
+- **Kustomisasi Pintasan Keyboard (Hotkeys)**:
+  - Daftar seluruh shortcut pemutar kini dapat diakses di tombol bantuan `?` maupun di tab Pengaturan.
+  - Tombol **Ubah** interaktif untuk menangkap tombol keyboard baru sesuai preferensi pengguna dengan deteksi konflik tombol.
+  - Penyimpanan konfigurasi hotkey kustom secara persisten di penyimpanan lokal dan tombol reset hotkey ke default.
+- **Pembersihan Data Terfokus (Eraser)**:
+  - Pergantian nama dari Pemeliharaan ke **Eraser** dengan 6 tombol tindakan khusus dan aman:
+    1. **Hapus Histori**: Membersihkan catatan riwayat tontonan lokal dan streaming online.
+    2. **Hapus Daftar Putar**: Mengosongkan bookmark judul anime, film, dan serial di daftar putar/wishlist.
+    3. **Hapus Lanjutkan Menonton**: Menghapus kartu rekomendasi lanjutkan tontonan dan progres terakhir di Beranda serta tab web.
+    4. **Hapus Cache**: Membersihkan cache scraper web dan memori aplikasi.
+    5. **Hapus Setelan**: Mengembalikan preferensi pemutaran, lewati intro, gaya subtitle, dan pintasan hotkey ke setelan awal pabrik.
+    6. **Factory Reset**: Pembersihan total seluruh file unduhan, riwayat, bookmark, dan setelan ke kondisi awal pabrik.
+- **Pengaturan Durasi Lewati Intro (Skip Intro)**:
+  - Opsi konfigurasi durasi detik lewati intro di preferensi pemutaran dengan input angka kustom dan tombol preset cepat (60s, 85s default, 90s, 120s).
+  - Teks pada badge tombol lewati intro di player otomatis menyesuaikan secara dinamis (contoh: `85s`, `60s`, `120s`).
+
+### Diubah (Changed)
+- **Folder Unduhan Tunggal di Pengaturan**:
+  - Menghilangkan kartu ganda folder penyimpanan media dan unduhan, disatukan menjadi 1 kartu terpadu untuk folder `\download`.
+  - Tombol pemilihan folder otomatis menyinkronkan jalur pustaka offline dan jalur folder unduhan secara serentak.
+- **Urutan Tab Navigasi Beranda**:
+  - Mengatur ulang urutan tab menjadi: **Beranda**, **Anime & Donghua**, **Film & Series**, **Unduhan**, **Pengaturan**.
+- **Proporsi Gambar Poster Donghua**:
+  - Memperbaiki rasio aspek poster donghua menjadi vertikal 9:16 yang proporsional serta menyempurnakan resolusi URL gambar dari Ani-Chin.
+- **Tampilan Bersih Detail Judul**:
+  - Menghilangkan bilah filter subnavigasi dan header banner yang tidak diperlukan saat pengguna membuka tampilan detail film, anime, atau donghua.
+
+---
+
 ## [2.0.0] - 2026-10-25
 
 ### Ditambahkan (Added)

@@ -365,11 +365,34 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (window.electronAPI.onUpdateCheckResult && settingsUpdateFeedback) {
       window.electronAPI.onUpdateCheckResult((res) => {
-        settingsUpdateFeedback.textContent = res.message;
-        settingsUpdateFeedback.className = res.status === 'up-to-date'
-          ? 'update-feedback-msg feedback-success'
-          : 'update-feedback-msg feedback-error';
-        settingsUpdateFeedback.classList.remove('hidden');
+        if (res.status === 'ready-to-install') {
+          settingsUpdateFeedback.innerHTML = `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <span style="color:#23a55a; font-weight:600;">✓ Pembaruan v${res.newVersion || ''} telah selesai diunduh dan siap dipasang!</span>
+              <button id="btnSettingsRestartNow" class="btn-primary btn-update-ready" style="padding:6px 14px;">Restart &amp; Pasang Sekarang</button>
+            </div>
+          `;
+          settingsUpdateFeedback.className = 'update-feedback-msg feedback-success';
+          settingsUpdateFeedback.classList.remove('hidden');
+          const btnRestart = document.getElementById('btnSettingsRestartNow');
+          if (btnRestart) {
+            btnRestart.addEventListener('click', () => {
+              if (window.electronAPI && window.electronAPI.installUpdateAndRestart) {
+                window.electronAPI.installUpdateAndRestart();
+              }
+            });
+          }
+          const btnTitlebarUpdate = document.getElementById('btnTitlebarUpdateReady');
+          if (btnTitlebarUpdate) {
+            btnTitlebarUpdate.classList.remove('hidden');
+          }
+        } else {
+          settingsUpdateFeedback.textContent = res.message;
+          settingsUpdateFeedback.className = (res.status === 'up-to-date' || res.status === 'download-started')
+            ? 'update-feedback-msg feedback-success'
+            : 'update-feedback-msg feedback-error';
+          settingsUpdateFeedback.classList.remove('hidden');
+        }
       });
     }
   }
@@ -457,13 +480,74 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateModal.classList.remove('hidden');
   }
 
+  const btnTitlebarUpdateReady = document.getElementById('btnTitlebarUpdateReady');
+
+  function showUpdateReadyPrompt(version, changelog) {
+    if (!updateModal) return;
+    isForceUpdateActive = false;
+    isDownloadFinished = true;
+    targetUpdateVersion = version || targetUpdateVersion || 'latest';
+
+    if (lblCurrentVer) {
+      lblCurrentVer.textContent = 'v' + (window.electronAPI?.appVersion || '2.0.0');
+    }
+    if (lblTargetVer) lblTargetVer.textContent = 'v' + targetUpdateVersion;
+    if (updateChangelogContent && changelog) {
+      updateChangelogContent.textContent = changelog;
+    }
+
+    if (updateTypeBadge) {
+      updateTypeBadge.textContent = 'Pembaruan Siap Dipasang';
+      updateTypeBadge.className = 'update-badge badge-ready';
+    }
+    if (updateModalTitle) {
+      updateModalTitle.textContent = `KEIOL v${targetUpdateVersion}`;
+    }
+    if (forceUpdateAlertBox) forceUpdateAlertBox.classList.add('hidden');
+    if (btnUpdateLater) {
+      btnUpdateLater.classList.remove('hidden');
+      btnUpdateLater.textContent = 'Nanti Saja';
+    }
+    if (btnSkipVersion) btnSkipVersion.classList.add('hidden');
+    if (btnUpdateCloseX) btnUpdateCloseX.classList.remove('hidden');
+
+    if (updateProgressContainer) {
+      updateProgressContainer.classList.remove('hidden');
+    }
+    if (updateProgressBar) updateProgressBar.style.width = '100%';
+    if (updateProgressPercent) updateProgressPercent.textContent = '100%';
+    if (updateProgressStatusText) {
+      updateProgressStatusText.textContent = 'Pembaruan telah berhasil diunduh secara hening di latar belakang. Klik tombol di bawah untuk langsung me-restart aplikasi dan memasang pembaruan otomatis tanpa setup manual yang rumit.';
+    }
+
+    if (btnUpdateNow) {
+      btnUpdateNow.disabled = false;
+      btnUpdateNow.textContent = 'Restart & Pasang Sekarang';
+      btnUpdateNow.className = 'btn-primary btn-update-ready';
+    }
+
+    updateModal.classList.remove('hidden');
+  }
+
+  if (btnTitlebarUpdateReady) {
+    btnTitlebarUpdateReady.addEventListener('click', () => {
+      showUpdateReadyPrompt(targetUpdateVersion);
+    });
+  }
+
   if (window.electronAPI) {
-    // Normal update available event
+    // Normal update available event (silent in background by default, like Discord)
     if (window.electronAPI.onUpdateAvailable) {
       window.electronAPI.onUpdateAvailable((data) => {
+        targetUpdateVersion = data.newVersion || 'latest';
         const skippedVer = localStorage.getItem('keiol_skipped_version');
         if (!data.manual && skippedVer && skippedVer === data.newVersion) {
           return; // Skipped by user previously
+        }
+        // In silent mode (Discord style), do NOT pop up modal unprompted
+        if (data.silent) {
+          console.log('[Updater] Mode silent aktif: Mengunduh pembaruan v' + data.newVersion + ' di latar belakang...');
+          return;
         }
         showUpdateModal(data, false);
       });
@@ -499,21 +583,58 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
 
-    // Update complete
+    // Update complete (Silent download done, show button beside minimize)
     if (window.electronAPI.onUpdateComplete) {
       window.electronAPI.onUpdateComplete((info) => {
         isDownloadFinished = true;
-        if (updateProgressContainer) updateProgressContainer.classList.remove('hidden');
-        if (updateProgressBar) updateProgressBar.style.width = '100%';
-        if (updateProgressPercent) updateProgressPercent.textContent = '100%';
-        if (updateProgressStatusText) {
-          updateProgressStatusText.textContent = info.external
-            ? 'Unduhan rilis dibuka di browser Anda.'
-            : 'Pembaruan berhasil diunduh dan siap dipasang!';
+        targetUpdateVersion = info.version || targetUpdateVersion;
+
+        // Tampilkan tombol unduh di samping tombol minimize (seperti Discord)
+        if (btnTitlebarUpdateReady) {
+          btnTitlebarUpdateReady.classList.remove('hidden');
+          btnTitlebarUpdateReady.title = `Pembaruan KEIOL v${targetUpdateVersion || ''} Siap! Klik untuk me-restart dan memasang pembaruan.`;
         }
-        if (btnUpdateNow) {
-          btnUpdateNow.disabled = false;
-          btnUpdateNow.textContent = info.external ? 'Buka Folder Rilis' : 'Pasang Sekarang & Restart';
+
+        // Tampilkan notifikasi toast hening
+        if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+          window.controlsManager.showToast(`Pembaruan v${targetUpdateVersion || ''} selesai diunduh. Klik tombol Update di samping minimize untuk me-restart.`);
+        }
+
+        // Jika modal sedang terbuka, perbarui tampilannya ke siap pasang
+        if (updateModal && !updateModal.classList.contains('hidden')) {
+          if (updateProgressContainer) updateProgressContainer.classList.remove('hidden');
+          if (updateProgressBar) updateProgressBar.style.width = '100%';
+          if (updateProgressPercent) updateProgressPercent.textContent = '100%';
+          if (updateProgressStatusText) {
+            updateProgressStatusText.textContent = info.external
+              ? 'Unduhan rilis dibuka di browser Anda.'
+              : 'Pembaruan berhasil diunduh dan siap dipasang!';
+          }
+          if (btnUpdateNow) {
+            btnUpdateNow.disabled = false;
+            btnUpdateNow.textContent = info.external ? 'Buka Folder Rilis' : 'Restart & Pasang Sekarang';
+            btnUpdateNow.className = 'btn-primary btn-update-ready';
+          }
+        }
+
+        // Perbarui feedback di tab pengaturan jika ada
+        if (settingsUpdateFeedback) {
+          settingsUpdateFeedback.innerHTML = `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <span style="color:#23a55a; font-weight:600;">✓ Pembaruan v${targetUpdateVersion || ''} telah selesai diunduh dan siap dipasang!</span>
+              <button id="btnSettingsRestartNow" class="btn-primary btn-update-ready" style="padding:6px 14px;">Restart &amp; Pasang Sekarang</button>
+            </div>
+          `;
+          settingsUpdateFeedback.className = 'update-feedback-msg feedback-success';
+          settingsUpdateFeedback.classList.remove('hidden');
+          const btnRestart = document.getElementById('btnSettingsRestartNow');
+          if (btnRestart) {
+            btnRestart.addEventListener('click', () => {
+              if (window.electronAPI && window.electronAPI.installUpdateAndRestart) {
+                window.electronAPI.installUpdateAndRestart();
+              }
+            });
+          }
         }
 
         // Jika pembaruan wajib (force update), pasang otomatis setelah 3 detik
@@ -533,6 +654,20 @@ document.addEventListener('DOMContentLoaded', async () => {
           }, 1000);
         }
       });
+    }
+
+    // Cek status unduhan pembaruan saat startup jika sudah tersedia
+    if (typeof window.electronAPI.getUpdateStatus === 'function') {
+      window.electronAPI.getUpdateStatus().then((status) => {
+        if (status && status.ready) {
+          isDownloadFinished = true;
+          targetUpdateVersion = status.targetVersion || 'latest';
+          if (btnTitlebarUpdateReady) {
+            btnTitlebarUpdateReady.classList.remove('hidden');
+            btnTitlebarUpdateReady.title = `Pembaruan KEIOL v${targetUpdateVersion || ''} Siap! Klik untuk me-restart dan memasang pembaruan.`;
+          }
+        }
+      }).catch(() => {});
     }
   }
 

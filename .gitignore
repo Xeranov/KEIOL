@@ -17,6 +17,7 @@ build/latest*.yml
 
 # Local Media & Personal User Data
 anime/
+download/
 downloads/
 test-media/
 watch_history.json
@@ -28,6 +29,12 @@ image.png
 *.mov
 *.ts
 *.webm
+
+# Package Manager Lockfiles & Scratch Files
+pnpm-lock.yaml
+pnpm-workspace.yaml
+src/test/temp_*.json
+temp_*.json
 
 # Logs
 *.log

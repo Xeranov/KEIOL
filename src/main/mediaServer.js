@@ -195,7 +195,7 @@ class MediaServer {
           '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
           '-headers', 'Referer: https://odvidhide.com/\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n'
         );
-      } else if (filePath.includes('majorplay.net') || filePath.includes('idlixku.com') || filePath.includes('akademivo') || filePath.includes('aspireheightsacademy') || filePath.includes('edubambu')) {
+      } else if (filePath.includes('majorplay.net') || filePath.includes('idlixku.com') || filePath.includes('/v/z') || filePath.includes('.majorplay.') || filePath.includes('akademivo') || filePath.includes('aspireheightsacademy') || filePath.includes('edubambu')) {
         args.push(
           '-referer', 'https://z2.idlixku.com/',
           '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -506,15 +506,18 @@ class MediaServer {
       const playlistText = await this.fetchRemoteText(fullUrl);
 
       const rewritten = playlistText.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
         if (line.startsWith('#EXT-X-MAP:URI="')) {
           return line.replace(/URI="([^"]+)"/, (m, uri) => {
-            const s = uri.includes('?') ? '&' : '?';
-            return `URI="${uri}${s}${token}"`;
+            const abs = new URL(uri, subUrl).href;
+            const s = abs.includes('?') ? '&' : '?';
+            return `URI="${abs}${token ? s + token : ''}"`;
           });
         }
-        if (line.startsWith('http://') || line.startsWith('https://')) {
-          const s = line.includes('?') ? '&' : '?';
-          return `${line}${s}${token}`;
+        if (trimmed && !trimmed.startsWith('#')) {
+          const abs = new URL(trimmed, subUrl).href;
+          const s = abs.includes('?') ? '&' : '?';
+          return `${abs}${token ? s + token : ''}`;
         }
         return line;
       }).join('\n');

@@ -276,7 +276,7 @@ class OtakudesuManager {
     if (window.electronAPI && typeof window.electronAPI.getOnlineHistory === 'function') {
       try {
         const rawHistory = await window.electronAPI.getOnlineHistory() || {};
-        // Strictly filter for anime history only: exclude idlix movies and series
+        // Strictly filter for anime and donghua history only: exclude idlix movies and series
         const animeHistory = {};
         for (const [k, v] of Object.entries(rawHistory)) {
           if (!v) continue;
@@ -286,9 +286,78 @@ class OtakudesuManager {
           animeHistory[k] = v;
         }
         this.onlineHistory = animeHistory;
+        await this.renderContinueWatchingRow();
       } catch (e) {
         console.warn('Gagal memuat online history:', e);
       }
+    }
+  }
+
+  async renderContinueWatchingRow() {
+    const isAnimeItem = (h) => {
+      if (!h || !h.animeTitle) return false;
+      if (h.source === 'idlix') return false;
+      if (h.lastEpisodeUrl && h.lastEpisodeUrl.startsWith('idlix://')) return false;
+      if (h.episodes && Object.keys(h.episodes).some(u => u.startsWith('idlix://'))) return false;
+      return true;
+    };
+
+    const historyList = Object.values(this.onlineHistory || {})
+      .filter(isAnimeItem)
+      .sort((a, b) => (b.lastWatched || b.updatedAt || 0) - (a.lastWatched || a.updatedAt || 0));
+
+    let existingSection = document.getElementById('webContinueWatchingSection');
+
+    if (historyList.length === 0) {
+      if (existingSection) existingSection.remove();
+      return;
+    }
+
+    let cardsHtml = '';
+    historyList.forEach(hist => {
+      cardsHtml += this.renderContinueCard(hist);
+    });
+
+    if (existingSection) {
+      const slider = existingSection.querySelector('#sliderWebContinue');
+      const countEl = existingSection.querySelector('.web-section-count');
+      if (countEl) countEl.textContent = `${historyList.length} Anime & Donghua Terakhir Ditonton`;
+      if (slider) {
+        slider.innerHTML = cardsHtml;
+        this.bindSliderArrows(existingSection);
+        this.bindCardClicks(existingSection);
+        return;
+      }
+    }
+
+    // Jika section belum ada di DOM dan kita sedang di sub-tab 'ongoing', buat dan masukkan di paling atas
+    if (this.webDynamicContainer && this.activeSub === 'ongoing') {
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = `
+        <div class="web-slider-section" id="webContinueWatchingSection" style="margin-bottom: 16px;">
+          <div class="web-grid-header">
+            <div>
+              <h2 class="web-section-heading">Lanjutkan Menonton</h2>
+              <span class="web-section-count">${historyList.length} Anime & Donghua Terakhir Ditonton</span>
+            </div>
+          </div>
+          <div class="web-slider-wrapper">
+            <button class="btn-slider-arrow btn-slider-left" data-target="sliderWebContinue" aria-label="Geser ke Kiri">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            </button>
+            <div class="web-horizontal-slider" id="sliderWebContinue">
+              ${cardsHtml}
+            </div>
+            <button class="btn-slider-arrow btn-slider-right" data-target="sliderWebContinue" aria-label="Geser ke Kanan">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            </button>
+          </div>
+        </div>
+      `;
+      const newSection = tempDiv.firstElementChild;
+      this.webDynamicContainer.insertBefore(newSection, this.webDynamicContainer.firstChild);
+      this.bindSliderArrows(newSection);
+      this.bindCardClicks(newSection);
     }
   }
 
@@ -640,9 +709,9 @@ class OtakudesuManager {
         return;
       }
 
-      // Render Billboard with 1st anime
-      const hero = (hasOtaku ? data.animeList[0] : anichinData.animeList[0]);
-      this.renderBillboard(hero);
+      // Render Billboard with hero from Otakudesu Anime
+      const otakuHero = hasOtaku ? data.animeList[0] : null;
+      this.renderBillboard(otakuHero);
 
       let contentHtml = '';
 
@@ -750,6 +819,7 @@ class OtakudesuManager {
       // 3. Row: Donghua Sedang Tayang (Ani-Chin)
       if (hasAnichin) {
         const isDonghuaGrid = this.donghuaOngoingViewMode === 'grid';
+
         contentHtml += `
           <div class="web-slider-section" id="webAnichinSection" style="margin-top: 24px;">
             <div class="web-grid-header">
@@ -770,9 +840,9 @@ class OtakudesuManager {
         `;
 
         if (isDonghuaGrid) {
-          contentHtml += `<div class="netflix-poster-grid">`;
+          contentHtml += `<div class="donghua-banner-grid">`;
           anichinData.animeList.forEach(anime => {
-            contentHtml += this.renderAnimeCard(anime);
+            contentHtml += this.renderDonghuaBannerCard(anime);
           });
           contentHtml += `</div>`;
         } else {
@@ -781,11 +851,11 @@ class OtakudesuManager {
               <button class="btn-slider-arrow btn-slider-left" data-target="sliderWebDonghua" aria-label="Geser ke Kiri">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
               </button>
-              <div class="web-horizontal-slider" id="sliderWebDonghua">
+              <div class="web-horizontal-slider donghua-banner-slider" id="sliderWebDonghua">
           `;
 
           anichinData.animeList.forEach(anime => {
-            contentHtml += this.renderAnimeCard(anime);
+            contentHtml += this.renderDonghuaBannerCard(anime);
           });
 
           contentHtml += `
@@ -852,32 +922,39 @@ class OtakudesuManager {
   }
 
   renderBillboard(anime) {
-    if (!this.webBillboard || !anime) return;
+    if (!this.webBillboard) return;
+    if (anime) this.billboardAnime = anime;
+
+    const currentHero = this.billboardAnime;
+    if (!currentHero) return;
+
     this.webBillboard.classList.remove('hidden');
 
+    // Remove any category switcher buttons
+    const switcher = this.webBillboard.querySelector('.billboard-category-switcher');
+    if (switcher) switcher.remove();
+
     if (this.webBillboardBackdrop) {
-      this.webBillboardBackdrop.style.backgroundImage = `url("${anime.poster}")`;
+      this.webBillboardBackdrop.style.backgroundImage = `url("${currentHero.poster}")`;
     }
 
     if (this.webBillboardTitle) {
-      this.webBillboardTitle.textContent = anime.title;
+      this.webBillboardTitle.textContent = currentHero.title;
     }
 
     if (this.webBillboardDesc) {
-      this.webBillboardDesc.textContent = `${anime.episode || anime.latestEpisode || 'Episode Terbaru'} • ${anime.source === 'anichin' ? 'Donghua' : (anime.day ? `Tayang setiap hari ${anime.day}` : 'Anime')}`;
+      this.webBillboardDesc.textContent = `${currentHero.episode || currentHero.latestEpisode || 'Episode Terbaru'} • ${currentHero.day ? `Tayang setiap hari ${currentHero.day}` : 'Anime Populer'}`;
     }
 
     if (this.btnWebBillboardStream) {
       this.btnWebBillboardStream.onclick = () => {
-        if (anime.source === 'anichin') this.openAnichinDetail(anime.url || anime.slug);
-        else this.openAnimeDetail(anime.url);
+        this.openAnimeDetail(currentHero.url || currentHero.slug);
       };
     }
 
     if (this.btnWebBillboardDetail) {
       this.btnWebBillboardDetail.onclick = () => {
-        if (anime.source === 'anichin') this.openAnichinDetail(anime.url || anime.slug);
-        else this.openAnimeDetail(anime.url);
+        this.openAnimeDetail(currentHero.url || currentHero.slug);
       };
     }
   }
@@ -2170,12 +2247,78 @@ class OtakudesuManager {
   }
 
   /**
+   * Helper: Merender satu kartu banner untuk tiap series Donghua (16:9 banner card)
+   */
+  renderDonghuaBannerCard(anime) {
+    const slug = anime.slug;
+    const historyEntry = this.onlineHistory ? this.onlineHistory[slug] : null;
+    let progressPercent = 0;
+    let watchedBadgeText = '';
+
+    if (historyEntry) {
+      if (historyEntry.lastEpisodeTitle) {
+        watchedBadgeText = `Ditonton: ${historyEntry.lastEpisodeTitle}`;
+      }
+      if (historyEntry.duration > 0 && historyEntry.currentTime > 0) {
+        progressPercent = Math.min(100, Math.round((historyEntry.currentTime / historyEntry.duration) * 100));
+      }
+    }
+
+    const latestEp = anime.latestEpisode || anime.episode || 'Episode Baru';
+    const tagText = anime.type || 'Donghua 3D';
+    const dayText = anime.day ? `Tayang setiap ${anime.day}` : 'Sedang Tayang';
+
+    return `
+      <div class="donghua-banner-card otakudesu-card card-source-anichin" data-url="${anime.url || ''}" data-slug="${slug}" data-source="anichin" tabindex="0" role="article" aria-label="${anime.title}">
+        <div class="donghua-banner-media">
+          ${anime.poster ? `
+            <img class="donghua-banner-img" src="${anime.poster}" alt="${anime.title}" loading="lazy" referrerpolicy="no-referrer">
+          ` : `
+            <div class="poster-placeholder"><span>${(anime.title || 'D').charAt(0)}</span></div>
+          `}
+          <div class="donghua-banner-overlay"></div>
+          <div class="donghua-banner-top-badges">
+            <span class="donghua-badge-tag"><span class="donghua-tag-icon">🐉</span> ${tagText}</span>
+            <span class="donghua-badge-ep">${latestEp}</span>
+          </div>
+          ${progressPercent > 0 ? `
+            <div class="card-progress-bar-bg">
+              <div class="card-progress-bar-fill" style="width: ${progressPercent}%;"></div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="donghua-banner-info">
+          <div class="donghua-banner-title" title="${anime.title}">${anime.title}</div>
+          <div class="donghua-banner-meta">
+            ${watchedBadgeText ? `<span class="donghua-meta-watched">${watchedBadgeText}</span>` : `<span>${dayText}</span>`}
+          </div>
+        </div>
+        <div class="donghua-banner-hover-panel">
+          <div class="hover-action-row">
+            <div class="hover-action-left">
+              <button class="btn-card-action btn-card-play btn-card-quick-anichin" data-url="${anime.url || ''}" data-slug="${slug}" data-source="anichin" title="Buka Detail Episode Donghua" aria-label="Buka Donghua">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </button>
+              <button class="btn-card-action btn-card-secondary btn-card-quick-info" data-url="${anime.url || ''}" data-slug="${slug}" data-source="anichin" title="Lihat Detail & Episode" aria-label="Detail Donghua">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
    * Helper: Merender satu kartu poster anime dengan 2:3 aspect ratio dan hover panel
    */
   renderAnimeCard(anime) {
+    const isAnichin = anime.source === 'anichin' || anime.isDonghua;
+    if (isAnichin) {
+      return this.renderDonghuaBannerCard(anime);
+    }
     const slug = anime.slug;
     const isKusonime = anime.source === 'kusonime' || anime.isBatchOnly;
-    const isAnichin = anime.source === 'anichin' || anime.isDonghua;
     const historyEntry = (!isKusonime && !isAnichin) ? this.onlineHistory[slug] : null;
     let progressPercent = 0;
     let watchedBadgeText = '';
@@ -2268,19 +2411,22 @@ class OtakudesuManager {
    */
   renderContinueCard(hist) {
     const slug = hist.animeSlug;
+    const isAnichin = hist.source === 'anichin' || hist.isAnichin ||
+                      (hist.lastEpisodeUrl && hist.lastEpisodeUrl.includes('anichin')) ||
+                      (slug && slug.includes('anichin'));
     const dur = hist.duration || 0;
     const cur = hist.currentTime || 0;
     const progressPercent = dur > 0 ? Math.min(100, Math.round((cur / dur) * 100)) : 0;
     const epTitle = hist.lastEpisodeTitle || 'Lanjutkan Episode';
-    const animeUrl = slug ? `https://otakudesu.blog/anime/${slug}/` : (hist.lastEpisodeUrl || '');
+    const animeUrl = isAnichin ? (hist.lastEpisodeUrl || slug || '') : (slug ? `https://otakudesu.blog/anime/${slug}/` : (hist.lastEpisodeUrl || ''));
 
     return `
-      <div class="netflix-card otakudesu-card continue-watching-card" data-url="${animeUrl}" data-slug="${slug || ''}" tabindex="0" role="article" aria-label="${hist.animeTitle}">
+      <div class="netflix-card otakudesu-card continue-watching-card" data-url="${animeUrl}" data-slug="${slug || ''}" data-source="${isAnichin ? 'anichin' : 'anime'}" tabindex="0" role="article" aria-label="${hist.animeTitle}">
         <button class="btn-remove-continue" data-slug="${slug || ''}" title="Hapus dari Lanjutkan Menonton" aria-label="Hapus">&times;</button>
         <div class="netflix-card-poster-wrap">
           ${hist.poster ? `<img class="netflix-card-poster" src="${hist.poster}" alt="${hist.animeTitle}" loading="lazy">` : `<div class="poster-placeholder"><span>${(hist.animeTitle || 'A').charAt(0)}</span></div>`}
           <div class="poster-gradient-overlay"></div>
-          <span class="card-badge-top badge-red">▶ Lanjutkan</span>
+          <span class="card-badge-top badge-red">${isAnichin ? '🐉 Donghua' : '▶ Lanjutkan'}</span>
           <span class="card-badge-bottom">${progressPercent}%</span>
           <div class="card-progress-bar-bg">
             <div class="card-progress-bar-fill" style="width: ${progressPercent}%;"></div>
@@ -2293,10 +2439,10 @@ class OtakudesuManager {
         <div class="netflix-card-hover-panel">
           <div class="hover-action-row">
             <div class="hover-action-left">
-              <button class="btn-card-action btn-card-play btn-continue-play" data-episode-url="${hist.lastEpisodeUrl || ''}" data-episode-title="${hist.lastEpisodeTitle || ''}" data-anime-title="${hist.animeTitle || ''}" data-anime-slug="${slug || ''}" data-poster="${hist.poster || ''}" title="Lanjutkan Pemutaran" aria-label="Lanjutkan">
+              <button class="btn-card-action btn-card-play btn-continue-play" data-episode-url="${hist.lastEpisodeUrl || ''}" data-episode-title="${hist.lastEpisodeTitle || ''}" data-anime-title="${hist.animeTitle || ''}" data-anime-slug="${slug || ''}" data-poster="${hist.poster || ''}" data-source="${isAnichin ? 'anichin' : 'anime'}" title="Lanjutkan Pemutaran" aria-label="Lanjutkan">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
               </button>
-              <button class="btn-card-action btn-card-secondary btn-card-quick-info" data-url="${animeUrl}" data-slug="${slug || ''}" title="Semua Episode" aria-label="Daftar Episode">
+              <button class="btn-card-action btn-card-secondary btn-card-quick-info" data-url="${animeUrl}" data-slug="${slug || ''}" data-source="${isAnichin ? 'anichin' : 'anime'}" title="Semua Episode" aria-label="Daftar Episode">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
               </button>
             </div>
@@ -2304,7 +2450,7 @@ class OtakudesuManager {
           <div class="hover-card-title">${hist.animeTitle}</div>
           <div class="hover-meta-row">
             <span class="hover-match-score">${progressPercent}% ditonton</span>
-            <span class="hover-badge-outline">HD</span>
+            <span class="hover-badge-outline">${isAnichin ? 'Donghua' : 'HD'}</span>
           </div>
           <div class="hover-tags-row">
             <span>${epTitle}</span>
@@ -2368,16 +2514,45 @@ class OtakudesuManager {
         const animeTitle = btn.dataset.animeTitle;
         const animeSlug = btn.dataset.animeSlug;
         const poster = btn.dataset.poster;
+        const isAnichin = btn.dataset.source === 'anichin' || (epUrl && epUrl.includes('anichin')) || (animeSlug && animeSlug.includes('anichin'));
 
         if (epUrl) {
-          this.streamEpisode(
-            { url: epUrl, title: epTitle || 'Lanjutkan Episode' },
-            { title: animeTitle || 'Anime', slug: animeSlug, poster },
-            btn
-          );
+          if (isAnichin) {
+            this.playAnichinEpisode(
+              { url: epUrl, title: epTitle || 'Lanjutkan Episode' },
+              { title: animeTitle || 'Donghua', slug: animeSlug, poster },
+              btn
+            );
+          } else {
+            this.streamEpisode(
+              { url: epUrl, title: epTitle || 'Lanjutkan Episode' },
+              { title: animeTitle || 'Anime', slug: animeSlug, poster },
+              btn
+            );
+          }
         } else if (animeSlug) {
-          this.openAnimeDetail(animeSlug);
+          if (isAnichin) {
+            this.openAnichinDetail(animeSlug);
+          } else {
+            this.openAnimeDetail(animeSlug);
+          }
         }
+      });
+    });
+
+    // Donghua Highlight Hero Banner button handlers
+    container.querySelectorAll('.btn-donghua-hero-stream').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const slug = btn.dataset.slug;
+        if (slug) this.openAnichinDetail(slug);
+      });
+    });
+    container.querySelectorAll('.btn-donghua-hero-detail').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const slug = btn.dataset.slug;
+        if (slug) this.openAnichinDetail(slug);
       });
     });
 
@@ -2554,8 +2729,9 @@ class OtakudesuManager {
       if (t) t.classList.remove('active');
     });
 
-    // Sembunyikan billboard & container katalog
+    // Sembunyikan billboard, subnav bar & container katalog
     if (this.webBillboard) this.webBillboard.classList.add('hidden');
+    if (this.webSubnavBar) this.webSubnavBar.classList.add('hidden');
     if (this.webDynamicContainer) this.webDynamicContainer.classList.add('hidden');
 
     // Tampilkan container series detail dengan spinner loading
@@ -3305,7 +3481,7 @@ class OtakudesuManager {
     this.renderUnifiedEpisodesGrid(animeDetail, true);
   }
 
-  async playAnichinEpisode(ep, animeDetail, triggeringElement = null) {
+  async playAnichinEpisode(ep, animeDetail, triggeringElement = null, customStartTime = null) {
     if (triggeringElement) {
       triggeringElement.classList.add('btn-loading-pulse', 'is-loading');
     }
@@ -3314,6 +3490,20 @@ class OtakudesuManager {
     this.showDownloadToastNotification(`Menghubungkan stream Donghua ${ep.title}...`);
 
     try {
+      // Pastikan detail episode donghua lengkap jika dipanggil dari riwayat / playlist
+      if ((!animeDetail.episodes || animeDetail.episodes.length === 0) && (animeDetail.slug || animeDetail.url)) {
+        try {
+          if (window.electronAPI && typeof window.electronAPI.anichinGetDetail === 'function') {
+            const fullDetail = await window.electronAPI.anichinGetDetail(animeDetail.slug || animeDetail.url);
+            if (fullDetail && Array.isArray(fullDetail.episodes)) {
+              animeDetail = { ...fullDetail, ...animeDetail, episodes: fullDetail.episodes };
+            }
+          }
+        } catch (e) {
+          console.warn('Gagal memuat detail episode donghua:', e);
+        }
+      }
+
       let streamData = this.streamCache?.get(ep.url);
       if (!streamData && window.electronAPI && typeof window.electronAPI.anichinGetEpisodeStream === 'function') {
         streamData = await window.electronAPI.anichinGetEpisodeStream(ep.url);
@@ -3351,9 +3541,23 @@ class OtakudesuManager {
             animeTitle: animeDetail.title,
             episodeUrl: ep.url,
             episodeTitle: ep.title,
-            poster: animeDetail.poster
+            poster: animeDetail.poster,
+            isAnichin: true,
+            source: 'anichin'
           };
           this.library.showPlayerView();
+        }
+
+        // Hitung resumeTime jika ada
+        let resumeTime = typeof customStartTime === 'number' ? customStartTime : 0;
+        if (!resumeTime) {
+          const historyEntry = this.onlineHistory[animeDetail.slug];
+          if (historyEntry && historyEntry.episodes && historyEntry.episodes[ep.url]) {
+            const epHist = historyEntry.episodes[ep.url];
+            if (!epHist.completed && epHist.currentTime > 5) {
+              resumeTime = epHist.currentTime;
+            }
+          }
         }
 
         await this.player.loadRemoteStream(streamData.streamUrl, {
@@ -3363,7 +3567,7 @@ class OtakudesuManager {
           episodeUrl: ep.url,
           episodeTitle: ep.title,
           poster: animeDetail.poster,
-          startTime: 0,
+          startTime: resumeTime,
           currentQuality: 'HD'
         });
 
@@ -3714,9 +3918,42 @@ class OtakudesuManager {
   }
 
   /**
+   * Resume streaming directly from Playlist / Watch History tab
+   */
+  async resumeFromPlaylist(item) {
+    if (!item) return;
+    const epUrl = item.episodeUrl || item.rawEntry?.lastEpisodeUrl || item.rawEntry?.episodeUrl;
+    const isAnichin = item.isAnichin || item.source === 'anichin' ||
+      (epUrl && epUrl.includes('anichin')) ||
+      (item.id && item.id.includes('anichin')) ||
+      (item.rawEntry?.source === 'anichin') ||
+      (item.rawEntry?.isAnichin);
+
+    const animeDetail = {
+      slug: item.id || item.animeSlug || item.rawEntry?.animeSlug,
+      title: item.title || item.rawEntry?.animeTitle,
+      poster: item.poster || item.rawEntry?.poster,
+      isAnichin: isAnichin,
+      source: isAnichin ? 'anichin' : 'anime'
+    };
+    const ep = {
+      title: item.episodeTitle || item.rawEntry?.lastEpisodeTitle || 'Episode',
+      url: epUrl
+    };
+
+    const targetStartTime = typeof item.currentTime === 'number' ? item.currentTime : null;
+
+    if (isAnichin && typeof this.playAnichinEpisode === 'function') {
+      await this.playAnichinEpisode(ep, animeDetail, null, targetStartTime);
+    } else {
+      await this.streamEpisode(ep, animeDetail, null, targetStartTime);
+    }
+  }
+
+  /**
    * 8. Streaming Episode Langsung di YouTube-Style Player
    */
-  async streamEpisode(ep, animeDetail, triggeringElement = null) {
+  async streamEpisode(ep, animeDetail, triggeringElement = null, customStartTime = null) {
     if (triggeringElement) {
       triggeringElement.classList.add('btn-loading-pulse', 'is-loading');
     }
@@ -3782,12 +4019,14 @@ class OtakudesuManager {
       }
 
       // Check saved resume time
-      let resumeTime = 0;
-      const historyEntry = this.onlineHistory[animeDetail.slug];
-      if (historyEntry && historyEntry.episodes && historyEntry.episodes[ep.url]) {
-        const epHist = historyEntry.episodes[ep.url];
-        if (!epHist.completed && epHist.currentTime > 5) {
-          resumeTime = epHist.currentTime;
+      let resumeTime = typeof customStartTime === 'number' ? customStartTime : 0;
+      if (!resumeTime) {
+        const historyEntry = this.onlineHistory[animeDetail.slug];
+        if (historyEntry && historyEntry.episodes && historyEntry.episodes[ep.url]) {
+          const epHist = historyEntry.episodes[ep.url];
+          if (!epHist.completed && epHist.currentTime > 5) {
+            resumeTime = epHist.currentTime;
+          }
         }
       }
 

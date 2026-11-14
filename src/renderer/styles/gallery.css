@@ -389,6 +389,645 @@ body.is-fullscreen .view-panel {
   margin-top: 6px;
 }
 
+/* Billboard Category Switcher (Anime / Donghua Hero Tabs) */
+.billboard-category-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 4px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 6px;
+  width: fit-content;
+}
+
+.billboard-cat-btn {
+  background: transparent;
+  border: none;
+  color: #a3a3a3;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.billboard-cat-btn:hover {
+  color: #ffffff;
+}
+
+.billboard-cat-btn.active {
+  background: #E50914;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(229, 9, 20, 0.4);
+}
+
+/* Dedicated Donghua Section Highlight Banner */
+/* Donghua Series Banner Cards */
+.donghua-banner-slider {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 6px 2px 14px;
+}
+
+.donghua-banner-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.donghua-banner-card {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #181818;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.donghua-banner-slider .donghua-banner-card {
+  flex: 0 0 170px;
+  width: 170px;
+}
+
+.donghua-banner-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(229, 9, 20, 0.6);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+}
+
+.donghua-banner-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  background: #111;
+  overflow: hidden;
+}
+
+.donghua-banner-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.donghua-banner-card:hover .donghua-banner-img {
+  transform: scale(1.06);
+}
+
+.donghua-banner-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.85) 100%);
+  pointer-events: none;
+}
+
+.donghua-banner-top-badges {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.donghua-badge-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(229, 9, 20, 0.9);
+  padding: 3px 8px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.donghua-badge-ep {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(4px);
+}
+
+.donghua-banner-info {
+  padding: 10px 14px 12px;
+  background: #181818;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.donghua-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.donghua-banner-meta {
+  font-size: 11.5px;
+  color: #888888;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.donghua-meta-watched {
+  color: #e50914;
+  font-weight: 600;
+}
+
+.donghua-banner-hover-panel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 10px 14px;
+  background: linear-gradient(0deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.7) 80%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+}
+
+.donghua-banner-card:hover .donghua-banner-hover-panel {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Playlist / Watchlist & History Styles */
+.playlist-subnav-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.playlist-main-tabs {
+  display: flex;
+  gap: 10px;
+}
+
+.playlist-main-tab {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #aaa;
+  border-radius: 20px;
+  padding: 8px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.playlist-main-tab:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.playlist-main-tab.active {
+  background: #E50914;
+  border-color: #E50914;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(229, 9, 20, 0.4);
+}
+
+.playlist-tab-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.playlist-view-mode-toggle {
+  display: flex;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 4px;
+}
+
+.btn-mode-toggle {
+  background: transparent;
+  border: none;
+  color: #888;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+
+.btn-mode-toggle:hover {
+  color: #fff;
+}
+
+.btn-mode-toggle.active {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+/* Unique 1-Column Wishlist Row Card Layout */
+.playlist-grid.mode-wishlist-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.wishlist-row-card {
+  background: rgba(26, 26, 26, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(10px);
+  min-height: 175px;
+  position: relative;
+}
+
+.wishlist-row-card:hover {
+  border-color: rgba(229, 9, 20, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+
+.wishlist-card-media {
+  width: 135px;
+  min-width: 135px;
+  position: relative;
+  overflow: hidden;
+  background: #111;
+  cursor: pointer;
+}
+
+.wishlist-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+}
+
+.wishlist-row-card:hover .wishlist-card-img {
+  transform: scale(1.05);
+}
+
+.wishlist-media-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.8) 100%);
+  pointer-events: none;
+}
+
+.wishlist-badge-source {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  color: #fff;
+  letter-spacing: 0.5px;
+}
+
+.wishlist-card-content {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.wishlist-card-title {
+  font-size: 17.5px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wishlist-card-meta {
+  font-size: 12px;
+  color: #aaa;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wishlist-card-synopsis {
+  font-size: 12.5px;
+  color: #888;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+
+.wishlist-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 12px;
+  padding: 3px 10px;
+  width: fit-content;
+  margin-top: 3px;
+}
+
+.status-in-progress {
+  background: rgba(229, 9, 20, 0.15);
+  color: #e50914;
+  border: 1px solid rgba(229, 9, 20, 0.3);
+}
+
+.status-bookmarked {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.status-completed {
+  background: rgba(34, 197, 94, 0.15);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.wishlist-card-aside {
+  width: 290px;
+  min-width: 290px;
+  background: rgba(18, 18, 18, 0.75);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 0 12px 12px 0;
+}
+
+.wishlist-ep-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wishlist-ep-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.wishlist-ep-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wishlist-ep-time {
+  font-size: 11.5px;
+  color: #888;
+}
+
+.wishlist-progress-bar {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 3px;
+}
+
+.wishlist-progress-fill {
+  height: 100%;
+  background: #E50914;
+  border-radius: 2px;
+}
+
+.wishlist-ep-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-wishlist-resume {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #ffffff;
+  color: #000000;
+  border: none;
+  padding: 9px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-wishlist-resume:hover {
+  background: #E50914;
+  color: #ffffff;
+}
+
+.btn-wishlist-remove {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #aaa;
+  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-wishlist-remove:hover {
+  background: rgba(229, 9, 20, 0.2);
+  color: #E50914;
+  border-color: #E50914;
+}
+
+/* Compact Mode List */
+.playlist-grid.mode-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.compact-row-card {
+  background: rgba(24, 24, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transition: all 0.2s ease;
+}
+
+.compact-row-card:hover {
+  background: rgba(32, 32, 32, 0.95);
+  border-color: rgba(255, 255, 255, 0.18);
+  transform: translateX(2px);
+}
+
+.compact-thumb {
+  width: 60px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: #111;
+  flex-shrink: 0;
+}
+
+.compact-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compact-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compact-sub {
+  font-size: 11.5px;
+  color: #888;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  gap: 8px;
+}
+
+.compact-progress-wrap {
+  width: 140px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-compact-resume {
+  background: #E50914;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.2s ease;
+}
+
+.btn-compact-resume:hover {
+  background: #f40612;
+}
+
+.btn-compact-remove {
+  background: transparent;
+  border: none;
+  color: #666;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: color 0.2s ease;
+}
+
+.btn-compact-remove:hover {
+  color: #E50914;
+}
+
 .btn-netflix-play {
   display: inline-flex;
   align-items: center;
@@ -1571,6 +2210,8 @@ body.is-fullscreen .view-panel {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  width: 100%;
   gap: 14px;
   padding: 64px 20px;
   color: var(--text-secondary, #B3B3B3);
@@ -3335,8 +3976,9 @@ body.is-fullscreen .view-panel {
 }
 
 /* ==========================================================================
-   Dedicated Tabs: Unduhan & Pengaturan
+   Dedicated Tabs: Daftar Putar, Unduhan & Pengaturan
    ========================================================================== */
+.playlist-section,
 .downloads-section,
 .settings-section {
   flex: 1;
@@ -3345,6 +3987,275 @@ body.is-fullscreen .view-panel {
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+/* Playlist Filter Bar & Chips */
+.playlist-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+
+.playlist-filter-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #d1d5db;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.playlist-filter-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+.playlist-filter-btn.active {
+  background: #e50914;
+  border-color: #e50914;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(229, 9, 20, 0.4);
+}
+
+/* Playlist Cards Grid */
+.playlist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+.playlist-card {
+  background: #181818;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s, border-color 0.2s;
+  position: relative;
+}
+
+.playlist-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.playlist-card-thumb-wrapper {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0f172a;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.playlist-card-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.playlist-card:hover .playlist-card-poster {
+  transform: scale(1.05);
+}
+
+.playlist-card-poster-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1a1a1a;
+}
+
+.playlist-card-badges {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 2;
+}
+
+.playlist-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.playlist-badge.badge-anime {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.playlist-badge.badge-movie {
+  background: #e50914;
+  color: #ffffff;
+}
+
+.playlist-badge.badge-series {
+  background: #8b5cf6;
+  color: #ffffff;
+}
+
+.playlist-badge.badge-local {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.playlist-badge.badge-completed {
+  background: rgba(0, 0, 0, 0.75);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.playlist-card-play-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 3;
+}
+
+.playlist-card:hover .playlist-card-play-overlay {
+  opacity: 1;
+}
+
+.playlist-play-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #e50914;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(229, 9, 20, 0.6);
+  transform: scale(0.85);
+  transition: transform 0.2s ease;
+}
+
+.playlist-card:hover .playlist-play-icon {
+  transform: scale(1);
+}
+
+.playlist-card-progress-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  z-index: 4;
+}
+
+.playlist-card-progress-fill {
+  height: 100%;
+  background: #e50914;
+  border-radius: 0 2px 2px 0;
+  transition: width 0.3s ease;
+}
+
+.playlist-card-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.playlist-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+
+.playlist-card-subtitle {
+  font-size: 12px;
+  color: #a3a3a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #737373;
+  margin-top: 2px;
+}
+
+.playlist-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-playlist-resume {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-playlist-resume:hover {
+  background: #e50914;
+  border-color: #e50914;
+  box-shadow: 0 2px 8px rgba(229, 9, 20, 0.4);
+}
+
+.btn-playlist-remove {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  color: #9ca3af;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-playlist-remove:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 .dedicated-tab-header {
@@ -5514,15 +6425,7 @@ body.app-loading-state *,
 }
 
 .idlix-quick-spinner {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(4px);
-  z-index: 10000;
-  animation: fadeIn 0.15s ease-out;
+  display: none !important;
 }
 
 .idlix-account-pill {
@@ -6093,6 +6996,245 @@ body.app-loading-state *,
   font-size: 11px;
   color: #a3a3a3;
 }
+
+/* Eraser Section Styles */
+.eraser-card {
+  border-left: 3px solid #e50914 !important;
+}
+
+.eraser-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.eraser-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.eraser-item.danger-item {
+  background: rgba(229, 9, 20, 0.06);
+  border-color: rgba(229, 9, 20, 0.3);
+  grid-column: 1 / -1;
+}
+
+.eraser-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eraser-item-info strong {
+  font-size: 13px;
+  color: #ffffff;
+}
+
+.eraser-item-info span {
+  font-size: 11.5px;
+  color: #888888;
+  line-height: 1.4;
+}
+
+.btn-eraser {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+}
+
+.btn-eraser-warning {
+  background: rgba(255, 170, 0, 0.12);
+  color: #ffaa00;
+  border-color: rgba(255, 170, 0, 0.3);
+}
+
+.btn-eraser-warning:hover {
+  background: #ffaa00;
+  color: #000000;
+  border-color: #ffaa00;
+}
+
+.btn-eraser-danger {
+  background: rgba(229, 9, 20, 0.15);
+  color: #ff4d4d;
+  border-color: rgba(229, 9, 20, 0.4);
+}
+
+.btn-eraser-danger:hover {
+  background: #e50914;
+  color: #ffffff;
+  border-color: #e50914;
+}
+
+/* Subtitle Settings Preview */
+.sub-settings-preview-wrap {
+  width: 100%;
+  background: #000000;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 20px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 70px;
+}
+
+.sub-settings-preview-box {
+  display: inline-block;
+  text-align: center;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 16px;
+  line-height: 1.4;
+  transition: all 0.2s ease;
+}
+
+/* Skip Intro Preset Buttons */
+.setting-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-presets-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 2px;
+}
+
+.setting-preset-label {
+  font-size: 11.5px;
+  color: #888888;
+}
+
+.btn-preset-skip {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e5e5e5;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-preset-skip:hover,
+.btn-preset-skip.active {
+  background: #e50914;
+  border-color: #e50914;
+  color: #ffffff;
+}
+
+/* Shortcuts & Customizable Hotkeys Table */
+.hotkeys-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 6px;
+}
+
+.hotkeys-table th {
+  font-size: 11.5px;
+  color: #888888;
+  font-weight: 600;
+  text-align: left;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hotkeys-row {
+  background: rgba(255, 255, 255, 0.03);
+  transition: background 0.2s ease;
+}
+
+.hotkeys-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hotkeys-row td {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: #e5e5e5;
+}
+
+.hotkeys-row td:first-child {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+
+.hotkeys-row td:last-child {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+  text-align: right;
+}
+
+.btn-remap-hotkey {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-remap-hotkey:hover {
+  background: #e50914;
+  border-color: #e50914;
+  color: #ffffff;
+}
+
+/* Key Remap Modal */
+.key-remap-card {
+  width: 420px;
+  background: #1f1f1f;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.key-remap-press-box {
+  width: 100%;
+  height: 90px;
+  background: #111111;
+  border: 2px dashed rgba(229, 9, 20, 0.6);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 10px 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 1px;
+}
+
 
 
 

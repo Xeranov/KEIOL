@@ -134,7 +134,21 @@ class UpdateService {
       // Continue to fallback
     }
 
-    // 3. Fallback standard electron-builder naming convention
+    // 3. Fallback: Query GitHub Releases latest endpoint
+    try {
+      const latestEndpoint = `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases/latest`;
+      const latestData = await this.fetchJson(latestEndpoint);
+      if (latestData && latestData.assets && Array.isArray(latestData.assets)) {
+        const exeAsset = latestData.assets.find(a =>
+          typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
+        );
+        if (exeAsset && exeAsset.browser_download_url) {
+          return exeAsset.browser_download_url;
+        }
+      }
+    } catch (e) {}
+
+    // 4. Fallback standard electron-builder naming convention
     return `https://github.com/${this.repoOwner}/${this.repoName}/releases/download/v${version}/KEIOL-Setup-${version}.exe`;
   }
 
@@ -307,10 +321,50 @@ class UpdateService {
             downloadUrl: manifest.downloadUrl || `https://github.com/${this.repoOwner}/${this.repoName}/releases/latest`
           });
         }
+        // Juga mulai unduh otomatis untuk force update
+        this.startDownload().catch(e => console.warn('[UpdateService] Force download error:', e.message));
         return;
       }
 
-      // Pembaruan normal
+      // 1. Jika installer sudah selesai diunduh sebelumnya
+      if (this.isUpdateReady()) {
+        if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+          this.mainWindow.webContents.send('update:download-complete', {
+            version: remoteVer,
+            installerPath: this.downloadedInstallerPath,
+            external: false
+          });
+          if (manual) {
+            this.mainWindow.webContents.send('update:check-result', {
+              status: 'ready-to-install',
+              currentVersion: this.currentVersion,
+              newVersion: remoteVer,
+              message: `Pembaruan v${remoteVer} sudah selesai diunduh dan siap dipasang!`
+            });
+          }
+        }
+        return;
+      }
+
+      // 2. Jika unduhan sedang berlangsung di latar belakang
+      if (this.isDownloading) {
+        if (manual && this.mainWindow && !this.mainWindow.isDestroyed()) {
+          this.mainWindow.webContents.send('update:check-result', {
+            status: 'downloading',
+            currentVersion: this.currentVersion,
+            newVersion: remoteVer,
+            message: `Pembaruan v${remoteVer} sedang diunduh di latar belakang secara hening...`
+          });
+        }
+        return;
+      }
+
+      // 3. Discord-Style Silent Update: Mulai unduh di latar belakang tanpa popup mengganggu
+      console.log(`[UpdateService] Pembaruan v${remoteVer} tersedia. Memulai silent download di latar belakang...`);
+      this.startDownload().catch(err => {
+        console.warn('[UpdateService] Silent background download gagal:', err.message);
+      });
+
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send('update:available', {
           currentVersion: this.currentVersion,
@@ -318,16 +372,17 @@ class UpdateService {
           changelog: manifest.changelog || 'Pembaruan versi terbaru KEIOL tersedia.',
           downloadUrl: manifest.downloadUrl || `https://github.com/${this.repoOwner}/${this.repoName}/releases/latest`,
           releaseDate: manifest.releaseDate || '',
-          manual: manual
+          manual: manual,
+          silent: !manual // Jika otomatis, mode silent aktif (tanpa modal popup)
         });
       }
 
       if (manual && this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send('update:check-result', {
-          status: 'update-available',
+          status: 'download-started',
           currentVersion: this.currentVersion,
           newVersion: remoteVer,
-          message: `Tersedia pembaruan baru: v${remoteVer}!`
+          message: `Tersedia pembaruan baru v${remoteVer}! Sedang mengunduh di latar belakang secara hening...`
         });
       }
     } catch (e) {
@@ -421,6 +476,40 @@ class UpdateService {
     }
   }
 
+  isUpdateReady() {
+    return Boolean(
+      this.downloadComplete &&
+      this.downloadedInstallerPath &&
+      fs.existsSync(this.downloadedInstallerPath)
+    );
+  }
+
+  getUpdateInfo() {
+    return {
+      ready: this.isUpdateReady(),
+      isDownloading: this.isDownloading,
+      currentVersion: this.currentVersion,
+      targetVersion: this.targetVersion || (this.cachedManifest ? this.cachedManifest.version : null),
+      installerPath: this.downloadedInstallerPath,
+      changelog: this.cachedManifest ? this.cachedManifest.changelog : ''
+    };
+  }
+
+  installOnQuit() {
+    if (this.isUpdateReady()) {
+      console.log('[UpdateService] Menjalankan silent update pada saat aplikasi ditutup:', this.downloadedInstallerPath);
+      try {
+        const child = spawn(this.downloadedInstallerPath, ['/S', '--updated'], {
+          detached: true,
+          stdio: 'ignore'
+        });
+        child.unref();
+      } catch (e) {
+        console.warn('[UpdateService] Gagal menjalankan installer pada exit:', e);
+      }
+    }
+  }
+
   /**
    * Execute downloaded installer and restart KEIOL automatically
    */
@@ -431,11 +520,11 @@ class UpdateService {
       console.log('[UpdateService] Menjalankan installer otomatis:', installerPath);
 
       // Launch installer detached
+      // /S: silent installation (NSIS) ke folder yang sudah terpasang
       // --updated: flag penanda auto-update
-      // /S: silent installation ke folder yang sudah terpasang
       // --force-run: jalankan kembali KEIOL setelah instalasi selesai
       try {
-        const child = spawn(installerPath, ['--updated', '/S', '--force-run'], {
+        const child = spawn(installerPath, ['/S', '--updated', '--force-run'], {
           detached: true,
           stdio: 'ignore'
         });
