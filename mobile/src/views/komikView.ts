@@ -179,7 +179,7 @@ function renderSearchBar(container: HTMLElement): void {
   const searchWrap = document.createElement('div');
   searchWrap.className = 'comic-search-bar-wrap';
   searchWrap.style.cssText = `
-    padding: calc(var(--top-bar-height) + var(--safe-top) + 10px) 16px 6px 16px;
+    padding: calc(var(--top-bar-height) + var(--safe-top) + 10px) max(20px, calc(var(--safe-left) + 20px)) 6px max(20px, calc(var(--safe-right) + 20px));
     display: flex;
     align-items: center;
     gap: 8px;
@@ -297,7 +297,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
 
 function renderLoadingSkeleton(container: HTMLElement): void {
   container.innerHTML = `
-    <div style="padding: 12px 16px;">
+    <div style="padding: 12px 20px;">
       <!-- Continue Reading Skeleton -->
       <div style="height: 18px; width: 140px; margin-bottom: 12px;" class="skeleton"></div>
       <div style="display: flex; gap: 12px; overflow-x: hidden; margin-bottom: 24px;">
@@ -390,7 +390,7 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
   container.innerHTML = '';
 
   const wrap = document.createElement('div');
-  wrap.style.padding = '8px 16px 24px 16px';
+  wrap.style.padding = '8px 20px 24px 20px';
 
   // 1. Continue Reading Shelf (jika ada riwayat komik)
   const recentComics = historyStorage.getRecentComicList(3);

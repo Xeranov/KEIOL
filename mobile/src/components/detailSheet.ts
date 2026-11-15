@@ -1,12 +1,17 @@
 /**
  * KEIOL Mobile - Netflix-Style Detail Bottom Sheet Modal
+ * Terhubung langsung ke live detail API anime, serial, film, dan komik
  */
 
-import { MediaItem } from '../types/media';
+import { animeDonghuaService } from '../services/animeDonghuaService';
+import { filmSeriesService } from '../services/filmSeriesService';
+import { komikService } from '../services/komikService';
+import { MediaItem } from '../types';
 import { showToast } from './toast';
 
 let activeMediaItem: MediaItem | null = null;
 let currentDetailTab: 'episodes' | 'about' = 'episodes';
+let isFetchingDetails = false;
 
 export function initDetailSheet(): void {
   const backdrop = document.getElementById('detail-sheet-backdrop');
@@ -50,9 +55,16 @@ export function initDetailSheet(): void {
       }
     });
   }
+
+  // Listen for global open detail event
+  window.addEventListener('keiol-open-detail', ((e: CustomEvent) => {
+    if (e.detail) {
+      openDetailSheet(e.detail);
+    }
+  }) as EventListener);
 }
 
-export function openDetailSheet(item: MediaItem): void {
+export async function openDetailSheet(item: MediaItem): Promise<void> {
   activeMediaItem = item;
   currentDetailTab = 'episodes';
 
@@ -62,16 +74,19 @@ export function openDetailSheet(item: MediaItem): void {
 
   if (!backdrop || !sheet || !content) return;
 
+  // Render initial sheet shell
   renderSheetContent(content, item);
 
   backdrop.classList.remove('hidden');
   sheet.classList.remove('hidden');
 
-  // Trigger smooth enter transition
   requestAnimationFrame(() => {
     backdrop.style.opacity = '1';
     sheet.style.transform = 'translateY(0)';
   });
+
+  // Fetch live full details & episode list asynchronously
+  await fetchLiveDetails(item, content);
 }
 
 export function closeDetailSheet(): void {
@@ -90,15 +105,94 @@ export function closeDetailSheet(): void {
   }, 260);
 }
 
-function renderSheetContent(container: HTMLElement, item: MediaItem): void {
-  const bannerImg = item.backdropUrl || item.posterUrl;
-  const episodes = item.episodes || generateDefaultEpisodes(item);
+async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promise<void> {
+  if (isFetchingDetails) return;
+  isFetchingDetails = true;
 
+  try {
+    const slug = item.slug || item.id;
+    const url = item.url || slug;
+
+    if (item.type === 'anime' || item.type === 'donghua') {
+      const details: any = await animeDonghuaService.getDetail(url);
+      if (details) {
+        item.synopsis = details.synopsis || item.synopsis;
+        item.genres = details.genres || item.genres;
+        item.status = details.status || item.status;
+        item.rating = details.score || item.rating;
+        const rawEpisodes = details.episodeList || details.episodes || [];
+        item.episodes = rawEpisodes.map((ep: any, idx: number) => ({
+          id: ep.url || `${item.id}-ep${idx + 1}`,
+          number: idx + 1,
+          title: ep.title,
+          url: ep.url,
+          streamUrl: ep.url,
+          duration: '24m',
+          thumbnail: item.backdrop || item.poster
+        }));
+
+        renderSheetContent(container, item);
+      }
+    } else if (item.type === 'movie' || item.type === 'series') {
+      if (item.type === 'series') {
+        const episodesRes: any = await filmSeriesService.getSeasonEpisodes(slug, 1);
+        const epList = episodesRes ? (episodesRes.episodes || episodesRes.data || []) : [];
+        if (Array.isArray(epList)) {
+          item.episodes = epList.map((ep: any) => ({
+            id: ep._id || ep.id,
+            number: ep.episode_number || 1,
+            title: ep.title || `Episode ${ep.episode_number || 1}`,
+            duration: ep.duration ? `${ep.duration}m` : '45m',
+            overview: ep.overview || '',
+            thumbnail: ep.thumbnail || item.backdrop || item.poster,
+            streamUrl: ep.url || `/watch/series/${slug}/${ep.episode_number || 1}`
+          }));
+          renderSheetContent(container, item);
+        }
+      } else {
+        // Movie: single main full video episode
+        item.episodes = [{
+          id: item.id || slug,
+          number: 1,
+          title: item.title,
+          duration: item.duration || 'Full Movie',
+          overview: item.synopsis || (item as any).overview || '',
+          thumbnail: item.backdrop || item.poster,
+          streamUrl: `/watch/movie/${slug}`
+        }];
+        renderSheetContent(container, item);
+      }
+    } else if ((item as any).source === 'comic' || item.type === ('comic' as any)) {
+      const comicDetail: any = await komikService.getDetail(url);
+      if (comicDetail) {
+        item.synopsis = comicDetail.synopsis || item.synopsis;
+        item.status = comicDetail.status || item.status;
+        item.episodes = (comicDetail.chapters || []).map((ch: any) => ({
+          id: ch.url || ch.slug,
+          number: parseFloat(ch.number) || 1,
+          title: ch.title,
+          url: ch.url,
+          duration: ch.releaseDate || 'Chapter',
+          thumbnail: item.poster
+        }));
+        renderSheetContent(container, item);
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal memuat detail live:', err);
+  } finally {
+    isFetchingDetails = false;
+  }
+}
+
+function renderSheetContent(container: HTMLElement, item: MediaItem): void {
+  const bannerImg = item.backdrop || item.poster || (item as any).posterUrl || '';
+  const episodes = item.episodes || [];
   const isBookmarked = getBookmarkStatus(item.id);
 
   container.innerHTML = `
     <div class="sheet-header-close">
-      <button id="btn-sheet-close-x" class="btn-sheet-close" aria-label="Tutup Detail">
+      <button id="btn-sheet-close" class="btn-sheet-close" aria-label="Tutup">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -106,58 +200,50 @@ function renderSheetContent(container: HTMLElement, item: MediaItem): void {
       </button>
     </div>
 
-    <!-- Preview Media Banner -->
+    <!-- Preview Banner / Artwork -->
     <div class="sheet-preview-banner">
       <img class="sheet-preview-img" src="${escapeHtml(bannerImg)}" alt="${escapeHtml(item.title)}" loading="lazy" />
-      <div class="continue-play-overlay">
-        <div class="continue-play-circle">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
-            <polygon points="5 3 19 12 5 21 5 3"></polygon>
-          </svg>
-        </div>
+      <div style="position: absolute; bottom: 10px; left: 14px; background: rgba(0,0,0,0.7); padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #E50914;">
+        ${escapeHtml(item.typeName || (item.type === 'anime' ? 'Anime' : item.type === 'donghua' ? 'Donghua' : 'Film'))}
       </div>
     </div>
 
-    <!-- Title and Metadata -->
-    <h2 class="sheet-meta-title">${escapeHtml(item.title)}</h2>
+    <!-- Title and Metadata Row -->
+    <div class="sheet-meta-title">${escapeHtml(item.title)}</div>
     <div class="sheet-meta-row">
-      <span class="sheet-badge-score">⭐ ${escapeHtml(item.rating)}</span>
-      <span>${escapeHtml(item.year)}</span>
+      ${item.rating ? `<span class="sheet-badge-score">★ ${escapeHtml(item.rating)} Skor</span>` : ''}
+      ${item.year ? `<span>${escapeHtml(item.year)}</span>` : ''}
       <span class="billboard-meta-tag quality">${escapeHtml(item.quality || 'HD')}</span>
       <span>${escapeHtml(item.status || 'Ongoing')}</span>
-      ${item.ageRating ? `<span class="billboard-meta-tag quality">${escapeHtml(item.ageRating)}</span>` : ''}
+      ${item.genres && item.genres.length > 0 ? `<span style="color: #999;">• ${escapeHtml(item.genres.slice(0, 2).join(', '))}</span>` : ''}
     </div>
 
-    <!-- Main Play Button -->
-    <button id="btn-sheet-play-now" class="sheet-primary-play-btn" aria-label="Putar sekarang">
+    <!-- Main Play Action Button -->
+    <button id="btn-sheet-play-now" class="action-btn primary sheet-primary-play-btn">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
         <polygon points="5 3 19 12 5 21 5 3"></polygon>
       </svg>
-      <span>Putar Sekarang</span>
+      Putar Sekarang
     </button>
 
-    <!-- Quick Action Icons Row -->
-    <div class="sheet-action-row">
-      <button id="btn-sheet-toggle-list" class="sheet-action-btn ${isBookmarked ? 'active' : ''}" aria-label="Simpan ke Daftar Saya">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="${isBookmarked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
-          ${isBookmarked
-            ? '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>'
-            : '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>'}
+    <!-- Secondary Actions Row -->
+    <div class="sheet-actions-row">
+      <button id="btn-sheet-toggle-list" class="sheet-action-item ${isBookmarked ? 'active' : ''}">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          ${isBookmarked ? '<polyline points="20 6 9 17 4 12"></polyline>' : '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>'}
         </svg>
         <span>${isBookmarked ? 'Tersimpan' : 'Daftar Saya'}</span>
       </button>
-
-      <button id="btn-sheet-download" class="sheet-action-btn" aria-label="Unduh video">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+      <button id="btn-sheet-download" class="sheet-action-item">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="7 10 12 15 17 10"></polyline>
           <line x1="12" y1="15" x2="12" y2="3"></line>
         </svg>
         <span>Unduh</span>
       </button>
-
-      <button id="btn-sheet-share" class="sheet-action-btn" aria-label="Bagikan">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+      <button id="btn-sheet-share" class="sheet-action-item">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="18" cy="5" r="3"></circle>
           <circle cx="6" cy="12" r="3"></circle>
           <circle cx="18" cy="19" r="3"></circle>
@@ -169,84 +255,92 @@ function renderSheetContent(container: HTMLElement, item: MediaItem): void {
     </div>
 
     <!-- Synopsis -->
-    <p class="sheet-overview">${escapeHtml(item.overview)}</p>
-
-    <!-- Tab Bar: Episode & Rincian -->
-    <div class="sheet-tabs-nav">
-      <button id="tab-btn-episodes" class="sheet-tab-button ${currentDetailTab === 'episodes' ? 'active' : ''}">Episode</button>
-      <button id="tab-btn-about" class="sheet-tab-button ${currentDetailTab === 'about' ? 'active' : ''}">Rincian</button>
+    <div class="sheet-synopsis" style="font-size: 13px; color: #CCC; line-height: 1.5; margin-bottom: 20px;">
+      ${escapeHtml(item.synopsis || (item as any).overview || 'Sinopsis belum tersedia untuk judul ini.')}
     </div>
 
-    <!-- Dynamic Tab Content -->
-    <div id="sheet-tab-content-area"></div>
+    <!-- Segmented Tab: Episodes vs Details -->
+    <div class="sheet-tabs-header">
+      <button id="tab-btn-episodes" class="sheet-tab-btn ${currentDetailTab === 'episodes' ? 'active' : ''}">
+        ${(item as any).source === 'comic' || item.type === ('comic' as any) ? 'Daftar Chapter' : 'Episode'}
+      </button>
+      <button id="tab-btn-about" class="sheet-tab-btn ${currentDetailTab === 'about' ? 'active' : ''}">
+        Tentang
+      </button>
+    </div>
+
+    <!-- Tab Dynamic Content -->
+    <div id="sheet-tab-content-area" class="sheet-tab-content-area">
+      ${renderTabContentHtml(item, episodes)}
+    </div>
   `;
 
-  renderTabContent(container, item, episodes);
-  attachSheetListeners(container, item);
+  attachEventHandlers(container, item, episodes);
 }
 
-function renderTabContent(container: HTMLElement, item: MediaItem, episodes: ReturnType<typeof generateDefaultEpisodes>): void {
-  const contentArea = container.querySelector('#sheet-tab-content-area');
-  if (!contentArea) return;
-
-  if (currentDetailTab === 'episodes') {
-    contentArea.innerHTML = `
-      <div class="episodes-list">
-        ${episodes.map(ep => `
-          <div class="episode-item-row" data-episode-id="${ep.id}">
-            <div class="episode-thumb-box">
-              <img class="episode-thumb-img" src="${escapeHtml(ep.thumbnail || item.backdropUrl || item.posterUrl)}" alt="${escapeHtml(ep.title)}" loading="lazy" />
-              <div class="continue-play-overlay">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="#FFFFFF">
-                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                </svg>
-              </div>
-            </div>
-            <div class="episode-info-box">
-              <div class="episode-title-line">Eps ${ep.number}: ${escapeHtml(ep.title)}</div>
-              <div class="episode-duration-line">${escapeHtml(ep.duration)}</div>
-            </div>
-            <button class="episode-action-btn" aria-label="Unduh Episode ${ep.number}">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-            </button>
-          </div>
-        `).join('')}
-      </div>
-    `;
-
-    // Listen to episode clicks
-    contentArea.querySelectorAll('.episode-item-row').forEach(row => {
-      row.addEventListener('click', () => {
-        const epId = row.getAttribute('data-episode-id');
-        showToast(`Memulai pemutaran episode...`, 'success');
-        dispatchPlayEvent(item, epId);
-      });
-    });
-  } else {
-    contentArea.innerHTML = `
-      <div style="padding: 10px 0; color: #b3b3b3; font-size: 13px; line-height: 1.6;">
-        <p style="margin-bottom: 8px;"><strong style="color: #fff;">Genre:</strong> ${escapeHtml(item.genres.join(', '))}</p>
-        <p style="margin-bottom: 8px;"><strong style="color: #fff;">Tahun Rilis:</strong> ${escapeHtml(item.year)}</p>
-        <p style="margin-bottom: 8px;"><strong style="color: #fff;">Status Penayangan:</strong> ${escapeHtml(item.status || 'Ongoing')}</p>
-        <p style="margin-bottom: 8px;"><strong style="color: #fff;">Kualitas Streaming:</strong> Ultra HD / FHD Adaptive HLS</p>
-        <p style="margin-bottom: 8px;"><strong style="color: #fff;">Fitur:</strong> AniSkip Intro, 2x Hold Speed, Subtitle Indonesia</p>
+function renderTabContentHtml(item: MediaItem, episodes: any[]): string {
+  if (currentDetailTab === 'about') {
+    return `
+      <div class="sheet-about-panel" style="font-size: 13px; color: #AAA; display: flex; flex-direction: column; gap: 8px; padding-top: 10px;">
+        <div><strong style="color: #FFF;">Kategori:</strong> ${escapeHtml(item.typeName || item.type)}</div>
+        <div><strong style="color: #FFF;">Genre:</strong> ${item.genres?.join(', ') || 'N/A'}</div>
+        <div><strong style="color: #FFF;">Status Penayangan:</strong> ${escapeHtml(item.status || 'Ongoing')}</div>
+        <div><strong style="color: #FFF;">Rating:</strong> ★ ${escapeHtml(item.rating || 'N/A')}</div>
+        ${item.year ? `<div><strong style="color: #FFF;">Tahun Rilis:</strong> ${escapeHtml(item.year)}</div>` : ''}
       </div>
     `;
   }
+
+  // Episodes List
+  if (episodes.length === 0) {
+    return `
+      <div style="padding: 24px 0; text-align: center; color: #888;">
+        <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
+        <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
+        <div style="font-size: 13px; color: #999; margin-top: 12px;">Memuat daftar episode resmi...</div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="sheet-episodes-list">
+      ${episodes.map((ep, idx) => `
+        <div class="sheet-episode-row" data-ep-id="${escapeHtml(ep.id || String(idx))}" data-ep-url="${escapeHtml(ep.url || ep.streamUrl || '')}">
+          <div class="sheet-ep-thumb-wrap">
+            <img class="sheet-ep-thumb" src="${escapeHtml(ep.thumbnail || item.backdrop || item.poster || '')}" alt="${escapeHtml(ep.title)}" loading="lazy" />
+            <div class="sheet-ep-play-btn">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+            </div>
+          </div>
+          <div class="sheet-ep-info">
+            <div class="sheet-ep-title">${escapeHtml(ep.title || `Episode ${ep.number || idx + 1}`)}</div>
+            <div class="sheet-ep-duration">${escapeHtml(ep.duration || '24m')}</div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
-function attachSheetListeners(container: HTMLElement, item: MediaItem): void {
+function attachEventHandlers(container: HTMLElement, item: MediaItem, episodes: any[]): void {
   // Close button
-  container.querySelector('#btn-sheet-close-x')?.addEventListener('click', closeDetailSheet);
+  container.querySelector('#btn-sheet-close')?.addEventListener('click', closeDetailSheet);
 
-  // Play Now
+  // Primary play button
   container.querySelector('#btn-sheet-play-now')?.addEventListener('click', () => {
-    showToast(`Memulai pemutaran ${item.title}...`, 'success');
-    dispatchPlayEvent(item);
+    closeDetailSheet();
+    dispatchPlayEvent(item, episodes[0]?.id);
+  });
+
+  // Episode row click
+  container.querySelectorAll('.sheet-episode-row').forEach(row => {
+    row.addEventListener('click', () => {
+      const epId = row.getAttribute('data-ep-id');
+      closeDetailSheet();
+      dispatchPlayEvent(item, epId);
+    });
   });
 
   // Bookmark toggle
@@ -274,7 +368,7 @@ function attachSheetListeners(container: HTMLElement, item: MediaItem): void {
     if (navigator.share) {
       navigator.share({
         title: item.title,
-        text: item.overview,
+        text: item.synopsis || '',
         url: window.location.href
       }).catch(() => {});
     } else {
@@ -282,22 +376,38 @@ function attachSheetListeners(container: HTMLElement, item: MediaItem): void {
     }
   });
 
-  // Tabs
+  // Tab switching
   const tabEpisodes = container.querySelector('#tab-btn-episodes');
   const tabAbout = container.querySelector('#tab-btn-about');
+  const contentArea = container.querySelector('#sheet-tab-content-area');
 
   tabEpisodes?.addEventListener('click', () => {
     currentDetailTab = 'episodes';
     tabEpisodes.classList.add('active');
     tabAbout?.classList.remove('active');
-    renderTabContent(container, item, item.episodes || generateDefaultEpisodes(item));
+    if (contentArea) {
+      contentArea.innerHTML = renderTabContentHtml(item, episodes);
+      attachEpisodeRowListeners(contentArea, item);
+    }
   });
 
   tabAbout?.addEventListener('click', () => {
     currentDetailTab = 'about';
     tabAbout.classList.add('active');
     tabEpisodes?.classList.remove('active');
-    renderTabContent(container, item, item.episodes || generateDefaultEpisodes(item));
+    if (contentArea) {
+      contentArea.innerHTML = renderTabContentHtml(item, episodes);
+    }
+  });
+}
+
+function attachEpisodeRowListeners(container: Element, item: MediaItem): void {
+  container.querySelectorAll('.sheet-episode-row').forEach(row => {
+    row.addEventListener('click', () => {
+      const epId = row.getAttribute('data-ep-id');
+      closeDetailSheet();
+      dispatchPlayEvent(item, epId);
+    });
   });
 }
 
@@ -335,24 +445,9 @@ function toggleBookmark(id: string): boolean {
   }
 }
 
-function generateDefaultEpisodes(item: MediaItem) {
-  const count = item.episodesCount || 12;
-  const list = [];
-  for (let i = 1; i <= Math.min(count, 12); i++) {
-    list.push({
-      id: `${item.id}-ep${i}`,
-      number: i,
-      title: `Episode ${i}`,
-      duration: '24m',
-      overview: `Penayangan episode ke-${i} dari serial ${item.title}.`,
-      thumbnail: item.backdropUrl || item.posterUrl
-    });
-  }
-  return list;
-}
-
-function escapeHtml(str: string): string {
+function escapeHtml(str: any): string {
+  if (str === null || str === undefined) return '';
   const div = document.createElement('div');
-  div.textContent = str;
+  div.textContent = String(str);
   return div.innerHTML;
 }

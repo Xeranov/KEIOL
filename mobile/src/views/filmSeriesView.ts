@@ -1,9 +1,11 @@
 /**
  * KEIOL Mobile - View 2: Film & Serial
+ * Menghubungkan langsung ke live streaming API film dan serial TV
  */
 
-import { mockFilmSeriesData } from '../data/mockData';
-import { MediaItem } from '../types/media';
+import { filmSeriesService } from '../services/filmSeriesService';
+import { historyStorage } from '../storage/historyStorage';
+import { FilmSeriesCatalogItem, MediaItem } from '../types';
 import { renderHeroBillboard } from '../components/heroBillboard';
 import { renderCarouselRow, renderCarouselSkeleton } from '../components/carouselRow';
 import { showToast } from '../components/toast';
@@ -12,7 +14,12 @@ type FilmSubFilter = 'all' | 'film' | 'series' | 'kdrama' | 'trending';
 
 let currentFilter: FilmSubFilter = 'all';
 
-export function renderFilmSeriesView(container: HTMLElement): void {
+let cachedTrending: FilmSeriesCatalogItem[] = [];
+let cachedMovies: FilmSeriesCatalogItem[] = [];
+let cachedSeries: FilmSeriesCatalogItem[] = [];
+let isFetching = false;
+
+export async function renderFilmSeriesView(container: HTMLElement): Promise<void> {
   container.innerHTML = '';
 
   // Render Sub-Filter Pills Bar
@@ -23,12 +30,12 @@ export function renderFilmSeriesView(container: HTMLElement): void {
   contentArea.className = 'view-content-area';
   container.appendChild(contentArea);
 
-  // Loading skeleton placeholder
-  renderLoadingSkeleton(contentArea);
-
-  setTimeout(() => {
+  if (cachedTrending.length > 0 || cachedMovies.length > 0) {
     renderFilteredContent(contentArea, currentFilter);
-  }, 180);
+  } else {
+    renderLoadingSkeleton(contentArea);
+    await fetchLiveFilmData(contentArea);
+  }
 }
 
 function renderFilterPillsBar(container: HTMLElement): void {
@@ -50,7 +57,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
   `).join('');
 
   pillsBar.querySelectorAll('.filter-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const selected = btn.getAttribute('data-filter') as FilmSubFilter;
       if (selected && selected !== currentFilter) {
         currentFilter = selected;
@@ -59,7 +66,12 @@ function renderFilterPillsBar(container: HTMLElement): void {
 
         const contentArea = container.querySelector('.view-content-area') as HTMLElement;
         if (contentArea) {
-          renderFilteredContent(contentArea, currentFilter);
+          if (cachedTrending.length === 0 && cachedMovies.length === 0) {
+            renderLoadingSkeleton(contentArea);
+            await fetchLiveFilmData(contentArea);
+          } else {
+            renderFilteredContent(contentArea, currentFilter);
+          }
         }
       }
     });
@@ -70,93 +82,181 @@ function renderFilterPillsBar(container: HTMLElement): void {
 
 function renderLoadingSkeleton(container: HTMLElement): void {
   container.innerHTML = `
-    <div style="height: 50vh; width: 100%;" class="skeleton"></div>
+    <div style="height: 54vh; width: 100%; border-radius: 0 0 16px 16px;" class="skeleton"></div>
   `;
-  renderCarouselSkeleton(container, 'Memuat Data...', 'continue', 3);
-  renderCarouselSkeleton(container, 'Memuat Data...', 'poster', 4);
+  renderCarouselSkeleton(container, 'Sedang Populer & Trending', 'poster', 4);
+  renderCarouselSkeleton(container, 'Film Layar Lebar Terbaru', 'poster', 4);
+}
+
+async function fetchLiveFilmData(container: HTMLElement): Promise<void> {
+  if (isFetching) return;
+  isFetching = true;
+
+  try {
+    const [trendRes, movieRes, seriesRes] = await Promise.allSettled([
+      filmSeriesService.getTrending({ page: 1, limit: 20 }),
+      filmSeriesService.getMovies({ page: 1, limit: 20, sort: 'views' }),
+      filmSeriesService.getSeries({ page: 1, limit: 20, sort: 'views' })
+    ]);
+
+    if (trendRes.status === 'fulfilled' && trendRes.value.data) {
+      cachedTrending = trendRes.value.data;
+    }
+    if (movieRes.status === 'fulfilled' && movieRes.value.data) {
+      cachedMovies = movieRes.value.data;
+    }
+    if (seriesRes.status === 'fulfilled' && seriesRes.value.data) {
+      cachedSeries = seriesRes.value.data;
+    }
+
+    renderFilteredContent(container, currentFilter);
+  } catch (err) {
+    console.warn('Gagal memuat katalog film live:', err);
+    renderErrorState(container);
+  } finally {
+    isFetching = false;
+  }
+}
+
+function mapCatalogToMediaItem(item: FilmSeriesCatalogItem, defaultType: 'movie' | 'series' = 'movie'): MediaItem {
+  const isMovie = item.type === 'movie' || (!item.type && defaultType === 'movie');
+  return {
+    id: item._id || item.id || item.slug,
+    title: item.title,
+    url: isMovie ? `/movie/${item.slug}` : `/series/${item.slug}`,
+    slug: item.slug,
+    poster: item.poster || item.thumbnail || '',
+    backdrop: item.backdrop || item.poster || '',
+    type: isMovie ? 'movie' : 'series',
+    typeName: isMovie ? 'Film' : 'Serial TV',
+    status: item.status || 'Rilis',
+    rating: item.rating ? String(item.rating) : '8.2',
+    year: item.year ? String(item.year) : '2024',
+    quality: item.quality || 'HD',
+    synopsis: item.overview || item.synopsis || '',
+    genres: Array.isArray(item.genres)
+      ? item.genres.map(g => (typeof g === 'string' ? g : g.name || ''))
+      : [],
+    source: 'film'
+  };
 }
 
 function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): void {
   container.innerHTML = '';
 
-  let data = mockFilmSeriesData;
-  if (filter === 'film') {
-    data = mockFilmSeriesData.filter(i => i.type === 'film');
+  let list: FilmSeriesCatalogItem[] = [];
+  if (filter === 'trending') {
+    list = [...cachedTrending];
+  } else if (filter === 'film') {
+    list = [...cachedMovies];
   } else if (filter === 'series') {
-    data = mockFilmSeriesData.filter(i => i.type === 'series');
+    list = [...cachedSeries];
   } else if (filter === 'kdrama') {
-    data = mockFilmSeriesData.filter(i => i.genres.includes('Romansa') || i.title.includes('Queen'));
-  } else if (filter === 'trending') {
-    data = [...mockFilmSeriesData].sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating));
+    list = [...cachedSeries].filter(s =>
+      (s.country && s.country.toLowerCase().includes('korea')) ||
+      (s.genres && s.genres.some((g: any) => (typeof g === 'string' ? g : g.name || '').toLowerCase().includes('drama')))
+    );
+  } else {
+    // All
+    list = cachedTrending.length > 0 ? cachedTrending : [...cachedMovies, ...cachedSeries];
   }
 
-  if (data.length === 0) {
+  if (list.length === 0) {
     renderEmptyState(container);
     return;
   }
 
-  // 1. Hero Billboard (Featured Film)
-  const featuredItem = data[0];
-  renderHeroBillboard(container, featuredItem);
+  const mediaItems = list.map(item => mapCatalogToMediaItem(item));
 
-  // 2. Continue Watching (16:9 cards)
-  const continueItems = data.filter(i => (i.progress || 0) > 0);
+  // 1. Hero Billboard
+  const featured = mediaItems[0];
+  renderHeroBillboard(container, featured);
+
+  // 2. Continue Watching (Film/Series from history)
+  const historyItems = historyStorage.getAll();
+  const continueItems = historyItems
+    .filter(h => (h.type === 'movie' || h.type === 'series') && (h.currentTime || 0) > 0)
+    .map(h => ({
+      id: h.id,
+      title: h.title,
+      url: h.url || '',
+      slug: h.id,
+      poster: h.poster || '',
+      type: h.type || 'movie',
+      status: 'Tersimpan',
+      rating: '8.4',
+      progress: Math.min(100, Math.round(((h.currentTime || 0) / (h.duration || 1)) * 100)),
+      lastEpisode: h.episodeTitle || 'Film Lengkap',
+      genres: ['Lanjutkan Menonton']
+    } as any));
+
   if (continueItems.length > 0) {
     renderCarouselRow(container, {
-      id: 'film-continue-watching',
-      title: 'Lanjutkan Menonton Film & Serial',
+      id: 'continue-watching-film',
+      title: 'Lanjutkan Menonton',
       cardType: 'continue',
       items: continueItems
     });
   }
 
-  // 3. Film Populer Hari Ini
-  const filmsOnly = mockFilmSeriesData.filter(i => i.type === 'film');
-  renderCarouselRow(container, {
-    id: 'film-popular',
-    title: 'Film Layar Lebar Populer Hari Ini',
-    cardType: 'poster',
-    seeAllAction: 'film',
-    items: filmsOnly
-  });
+  // 3. Trending Row
+  if (cachedTrending.length > 0) {
+    renderCarouselRow(container, {
+      id: 'trending-row',
+      title: 'Sedang Trending Minggu Ini',
+      cardType: 'poster',
+      items: cachedTrending.map(i => mapCatalogToMediaItem(i))
+    });
+  }
 
-  // 4. Serial TV Paling Populer
-  const seriesOnly = mockFilmSeriesData.filter(i => i.type === 'series');
-  renderCarouselRow(container, {
-    id: 'series-popular',
-    title: 'Serial TV & K-Drama Pilihan',
-    cardType: 'poster',
-    items: seriesOnly
-  });
+  // 4. Movies Row
+  if (filter === 'all' || filter === 'film') {
+    if (cachedMovies.length > 0) {
+      renderCarouselRow(container, {
+        id: 'movies-row',
+        title: 'Film Layar Lebar Terpopuler',
+        cardType: 'poster',
+        items: cachedMovies.map(i => mapCatalogToMediaItem(i, 'movie'))
+      });
+    }
+  }
 
-  // 5. Top Box Office & Rekomendasi
-  const topRated = [...mockFilmSeriesData].sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating));
-  renderCarouselRow(container, {
-    id: 'film-top-box-office',
-    title: 'Rekomendasi Terbaik Minggu Ini',
-    cardType: 'poster',
-    items: topRated
-  });
+  // 5. TV Series Row
+  if (filter === 'all' || filter === 'series') {
+    if (cachedSeries.length > 0) {
+      renderCarouselRow(container, {
+        id: 'series-row',
+        title: 'Serial TV Paling Banyak Ditonton',
+        cardType: 'poster',
+        items: cachedSeries.map(i => mapCatalogToMediaItem(i, 'series'))
+      });
+    }
+  }
 }
 
 function renderEmptyState(container: HTMLElement): void {
   container.innerHTML = `
     <div class="empty-state">
-      <div class="fallback-icon">
-        <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="8" y1="12" x2="16" y2="12"></line>
-        </svg>
-      </div>
-      <div class="fallback-title">Konten Tidak Ditemukan</div>
-      <div class="fallback-desc">Tidak ada film atau serial untuk kategori ini.</div>
-      <button class="action-btn secondary" id="btn-retry-film">Muat Ulang</button>
+      <div class="fallback-title">Koleksi Sedang Disiapkan</div>
+      <div class="fallback-desc">Server sedang memperbarui data film dan serial TV terbaru.</div>
+      <button class="action-btn primary" id="btn-refresh-film">Muat Ulang</button>
     </div>
   `;
+  container.querySelector('#btn-refresh-film')?.addEventListener('click', () => {
+    fetchLiveFilmData(container);
+  });
+}
 
+function renderErrorState(container: HTMLElement): void {
+  container.innerHTML = `
+    <div class="error-state">
+      <div class="fallback-title">Gagal Memuat Film</div>
+      <div class="fallback-desc">Terjadi kendala saat menghubungkan ke server film. Silakan periksa koneksi internet Anda.</div>
+      <button class="action-btn primary" id="btn-retry-film">Coba Lagi</button>
+    </div>
+  `;
   container.querySelector('#btn-retry-film')?.addEventListener('click', () => {
-    currentFilter = 'all';
-    showToast('Memperbarui daftar film...', 'info');
-    renderFilteredContent(container, 'all');
+    renderLoadingSkeleton(container);
+    fetchLiveFilmData(container);
   });
 }

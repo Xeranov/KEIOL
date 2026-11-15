@@ -4,6 +4,8 @@
  * Offline Downloads, Watch History, and Skip Timers.
  */
 
+import type { MediaItem as BaseMediaItem, EpisodeItem, CarouselSection } from './media';
+
 export type MediaType = 'anime' | 'donghua' | 'film' | 'series' | 'comic';
 
 export interface Genre {
@@ -12,36 +14,8 @@ export interface Genre {
   value?: string;
 }
 
-export interface MediaItem {
-  id?: string;
-  title: string;
-  url: string;
-  slug: string;
-  poster: string;
-  banner?: string;
-  rating?: string;
-  score?: string;
-  genres?: Genre[] | string[];
-  synopsis?: string;
-  status?: string;
-  releaseDate?: string;
-  totalEpisodes?: string;
-  type?: string;
-  typeName?: string;
-  source?: string;
-  isDonghua?: boolean;
-  is18Plus?: boolean;
-  latestEpisode?: string;
-  episode?: string;
-  day?: string;
-  date?: string;
-  studio?: string;
-  producer?: string;
-  duration?: string;
-  japaneseTitle?: string;
-  episodes?: Episode[];
-  batch?: BatchDownload | null;
-}
+export interface MediaItem extends BaseMediaItem {}
+export type { EpisodeItem, CarouselSection };
 
 export interface Episode {
   id?: string;
@@ -229,12 +203,15 @@ export interface AlphabetGroup {
 }
 
 export interface FilmSeriesCatalogItem {
-  id: string;
+  id?: string;
+  _id?: string;
   title: string;
   slug: string;
   posterPath?: string;
   poster?: string;
+  thumbnail?: string;
   backdropPath?: string;
+  backdrop?: string;
   banner?: string;
   rating?: number | string;
   voteAverage?: number;
@@ -243,8 +220,11 @@ export interface FilmSeriesCatalogItem {
   quality?: string;
   overview?: string;
   synopsis?: string;
-  genres?: string[] | Genre[];
-  contentType?: 'movie' | 'tv_series';
+  genres?: string[] | any[];
+  contentType?: 'movie' | 'tv_series' | string;
+  type?: string;
+  status?: string;
+  country?: string;
   totalSeasons?: number;
 }
 

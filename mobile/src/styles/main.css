@@ -258,8 +258,8 @@ button {
   right: 0;
   height: calc(var(--top-bar-height) + var(--safe-top));
   padding-top: var(--safe-top);
-  padding-left: max(16px, var(--safe-left));
-  padding-right: max(16px, var(--safe-right));
+  padding-left: max(20px, calc(var(--safe-left) + 20px));
+  padding-right: max(20px, calc(var(--safe-right) + 20px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -310,8 +310,8 @@ button {
   z-index: 150;
   background-color: var(--bg-primary);
   padding-top: var(--safe-top);
-  padding-left: max(16px, var(--safe-left));
-  padding-right: max(16px, var(--safe-right));
+  padding-left: max(20px, calc(var(--safe-left) + 20px));
+  padding-right: max(20px, calc(var(--safe-right) + 20px));
   display: flex;
   flex-direction: column;
   animation: fadeIn 0.2s ease-out;

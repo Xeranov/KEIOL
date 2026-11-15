@@ -7,6 +7,10 @@
 import { historyStorage as serviceHistoryStorage } from '../services/historyStorage';
 
 export interface HistoryItem {
+  id?: string;
+  title?: string;
+  type?: string;
+  url?: string;
   episodeUrl: string;
   animeSlug: string;
   animeTitle: string;
@@ -218,6 +222,13 @@ class HistoryStorage {
     }
 
     return latest;
+  }
+
+  /**
+   * Dapatkan seluruh riwayat tontonan sebagai array
+   */
+  public getAll(): HistoryItem[] {
+    return Object.values(this.load());
   }
 
   /**

@@ -122,9 +122,34 @@ class HttpClient {
   }
 
   /**
+   * Resolves URL with proxy support for browser dev server
+   */
+  public resolveProxyUrl(rawUrl: string): string {
+    if (this.isNative()) {
+      return rawUrl;
+    }
+    // Browser environment: route third-party origins through Vite dev server proxy
+    if (rawUrl.startsWith('https://otakudesu.blog')) {
+      return rawUrl.replace('https://otakudesu.blog', '/proxy-anime');
+    }
+    if (rawUrl.startsWith('https://anichin.ro')) {
+      return rawUrl.replace('https://anichin.ro', '/proxy-donghua');
+    }
+    if (rawUrl.startsWith('https://z2.idlixku.com')) {
+      return rawUrl.replace('https://z2.idlixku.com', '/proxy-film');
+    }
+    if (rawUrl.startsWith('https://bacakomik.my')) {
+      return rawUrl.replace('https://bacakomik.my', '/proxy-komik');
+    }
+    return rawUrl;
+  }
+
+  /**
    * Main request method
    */
   public async request<T = any>(url: string, options: RequestOptions = {}): Promise<ClientResponse<T>> {
+    const isNative = this.isNative();
+    const targetUrl = isNative ? url : this.resolveProxyUrl(url);
     const method = options.method || 'GET';
     const timeoutMs = options.timeout || 15000;
     const responseType = options.responseType || (method === 'HEAD' ? 'text' : 'json');
@@ -140,39 +165,44 @@ class HttpClient {
       if (cookieStr) headers['Cookie'] = cookieStr;
     }
 
-    // Try native CapacitorHttp first
-    try {
-      const capOptions: HttpOptions = {
-        url,
-        method,
-        headers,
-        params: options.params,
-        data: options.data,
-        readTimeout: timeoutMs,
-        connectTimeout: timeoutMs,
-        responseType: responseType === 'text' ? 'text' : (responseType === 'json' ? 'json' : 'text')
-      };
+    // Try native CapacitorHttp first on native devices
+    if (isNative) {
+      try {
+        const capOptions: HttpOptions = {
+          url: targetUrl,
+          method,
+          headers,
+          params: options.params,
+          data: options.data,
+          readTimeout: timeoutMs,
+          connectTimeout: timeoutMs,
+          responseType: responseType === 'text' ? 'text' : (responseType === 'json' ? 'json' : 'text')
+        };
 
-      const res: HttpResponse = await CapacitorHttp.request(capOptions);
-      this.captureResponseCookies(res.headers as Record<string, string>);
+        const res: HttpResponse = await CapacitorHttp.request(capOptions);
+        this.captureResponseCookies(res.headers as Record<string, string>);
 
-      let data = res.data;
-      if (responseType === 'json' && typeof data === 'string') {
-        try {
-          data = JSON.parse(data);
-        } catch (_) {}
+        let data = res.data;
+        if (responseType === 'json' && typeof data === 'string') {
+          try {
+            data = JSON.parse(data);
+          } catch (_) {}
+        }
+
+        return {
+          data: data as T,
+          status: res.status,
+          headers: (res.headers || {}) as Record<string, string>,
+          url: res.url || targetUrl
+        };
+      } catch (capErr: any) {
+        // Fallback to fetch if CapacitorHttp throws on hybrid
+        return await this.fallbackFetch<T>(targetUrl, method, headers, options, responseType, timeoutMs);
       }
-
-      return {
-        data: data as T,
-        status: res.status,
-        headers: (res.headers || {}) as Record<string, string>,
-        url: res.url || url
-      };
-    } catch (capErr: any) {
-      // In web browser environment or if CapacitorHttp throws, fallback to window.fetch
-      return await this.fallbackFetch<T>(url, method, headers, options, responseType, timeoutMs);
     }
+
+    // Web browser environment: use fallbackFetch with resolved proxy URL
+    return await this.fallbackFetch<T>(targetUrl, method, headers, options, responseType, timeoutMs);
   }
 
   private async fallbackFetch<T>(

@@ -14,8 +14,11 @@ export function renderHeroBillboard(
   const billboardEl = document.createElement('section');
   billboardEl.className = 'hero-billboard';
 
-  const backdropSrc = item.backdropUrl || item.posterUrl;
-  const isBookmarked = checkIsBookmarked(item.id);
+  const backdropSrc = item.backdrop || item.backdropUrl || item.poster || item.posterUrl || '';
+  const isBookmarked = checkIsBookmarked(item.id || item.slug || '');
+  const genresList = Array.isArray(item.genres)
+    ? item.genres.map(g => (typeof g === 'string' ? g : g.name || '')).filter(Boolean)
+    : [];
 
   billboardEl.innerHTML = `
     <img class="billboard-backdrop" src="${escapeHtml(backdropSrc)}" alt="${escapeHtml(item.title)}" loading="eager" />
@@ -32,10 +35,10 @@ export function renderHeroBillboard(
       <h1 class="billboard-title">${escapeHtml(item.title)}</h1>
 
       <div class="billboard-meta">
-        <span class="billboard-meta-tag rating">★ ${escapeHtml(item.rating)}</span>
-        <span class="billboard-meta-tag">${escapeHtml(item.year)}</span>
+        ${item.rating ? `<span class="billboard-meta-tag rating">★ ${escapeHtml(item.rating)}</span>` : ''}
+        ${item.year ? `<span class="billboard-meta-tag">${escapeHtml(item.year)}</span>` : ''}
         <span class="billboard-meta-tag quality">${escapeHtml(item.quality || 'HD')}</span>
-        <span class="billboard-meta-tag">${escapeHtml(item.genres.slice(0, 2).join(' • '))}</span>
+        ${genresList.length > 0 ? `<span class="billboard-meta-tag">${escapeHtml(genresList.slice(0, 2).join(' • '))}</span>` : ''}
       </div>
 
       <div class="billboard-actions">
@@ -135,8 +138,8 @@ function toggleBookmark(id: string): boolean {
   }
 }
 
-function escapeHtml(str: string): string {
+function escapeHtml(str: any): string {
   const div = document.createElement('div');
-  div.textContent = str;
+  div.textContent = String(str ?? '');
   return div.innerHTML;
 }

@@ -153,23 +153,23 @@ function renderCardHtml(item: MediaItem, cardType: 'poster' | 'backdrop' | 'cont
   return `
     <div class="media-card-poster" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
       <div class="poster-thumb-wrapper">
-        <img class="poster-thumb-img" src="${escapeHtml(item.posterUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" />
-        <span class="card-badge-top">★ ${escapeHtml(item.rating)}</span>
+        <img class="poster-thumb-img" src="${escapeHtml(item.poster || item.posterUrl || '')}" alt="${escapeHtml(item.title)}" loading="lazy" />
+        <span class="card-badge-top">★ ${escapeHtml(item.rating || '8.0')}</span>
         <span class="card-badge-quality">${escapeHtml(item.quality || 'HD')}</span>
       </div>
       <div class="poster-card-info">
         <div class="poster-card-title">${escapeHtml(item.title)}</div>
         <div class="poster-card-sub">
-          <span>${escapeHtml(item.year)}</span>
-          <span>${escapeHtml(item.status || 'Ongoing')}</span>
+          <span>${escapeHtml(item.year || '2024')}</span>
+          <span>${escapeHtml(item.status || item.episode || 'Ongoing')}</span>
         </div>
       </div>
     </div>
   `;
 }
 
-function escapeHtml(str: string): string {
+function escapeHtml(str: any): string {
   const div = document.createElement('div');
-  div.textContent = str;
+  div.textContent = String(str ?? '');
   return div.innerHTML;
 }

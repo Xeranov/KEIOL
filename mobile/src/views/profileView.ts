@@ -21,8 +21,8 @@ export async function renderProfileView(container: HTMLElement): Promise<void> {
   wrap.className = 'profile-view-wrapper';
   wrap.style.cssText = `
     padding-top: calc(var(--top-bar-height) + var(--safe-top) + 12px);
-    padding-left: 16px;
-    padding-right: 16px;
+    padding-left: max(20px, calc(var(--safe-left) + 20px));
+    padding-right: max(20px, calc(var(--safe-right) + 20px));
     padding-bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 32px);
     display: flex;
     flex-direction: column;
@@ -61,7 +61,7 @@ function renderUserProfileHeader(container: HTMLElement): void {
     background: linear-gradient(135deg, #1c1c1c 0%, #252525 100%);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 14px;
-    padding: 18px 16px;
+    padding: 20px;
     display: flex;
     align-items: center;
     gap: 16px;

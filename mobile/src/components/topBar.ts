@@ -1,10 +1,15 @@
 /**
  * KEIOL Mobile - Top Bar and Search Overlay Component
+ * Terhubung langsung ke pencarian live anime, serial, film, dan komik
  */
 
-import { mockAnimeDonghuaData, mockFilmSeriesData } from '../data/mockData';
-import { MediaItem } from '../types/media';
+import { animeDonghuaService } from '../services/animeDonghuaService';
+import { filmSeriesService } from '../services/filmSeriesService';
+import { komikService } from '../services/komikService';
+import { MediaItem } from '../types';
 import { openDetailSheet } from './detailSheet';
+
+let currentSearchResults: MediaItem[] = [];
 
 export function initTopBar(): void {
   const topBar = document.getElementById('top-bar');
@@ -28,7 +33,9 @@ export function initTopBar(): void {
     if (!searchOverlay) return;
     searchOverlay.classList.remove('hidden');
     searchInput?.focus();
-    renderSearchResults('', searchResults);
+    if (!searchInput?.value) {
+      renderSearchSuggestions(searchResults);
+    }
   });
 
   // Close Search
@@ -40,10 +47,25 @@ export function initTopBar(): void {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   searchInput?.addEventListener('input', () => {
     if (debounceTimer) clearTimeout(debounceTimer);
+    const query = (searchInput.value || '').trim();
+    if (!query) {
+      renderSearchSuggestions(searchResults);
+      return;
+    }
+
+    if (searchResults) {
+      searchResults.innerHTML = `
+        <div style="padding: 24px 16px; text-align: center; color: #888;">
+          <div class="skeleton" style="height: 48px; width: 100%; margin-bottom: 12px; border-radius: 8px;"></div>
+          <div class="skeleton" style="height: 48px; width: 100%; margin-bottom: 12px; border-radius: 8px;"></div>
+          <div class="skeleton" style="height: 48px; width: 100%; border-radius: 8px;"></div>
+        </div>
+      `;
+    }
+
     debounceTimer = setTimeout(() => {
-      const query = (searchInput.value || '').trim().toLowerCase();
-      renderSearchResults(query, searchResults);
-    }, 200);
+      executeLiveSearch(query, searchResults);
+    }, 400);
   });
 }
 
@@ -65,60 +87,170 @@ function closeSearchOverlay(): void {
   }
 }
 
-function renderSearchResults(query: string, container: HTMLElement | null): void {
+async function renderSearchSuggestions(container: HTMLElement | null): Promise<void> {
   if (!container) return;
 
-  const allItems: MediaItem[] = [...mockAnimeDonghuaData, ...mockFilmSeriesData];
+  container.innerHTML = `
+    <div style="padding: 14px 4px 10px 4px; font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase;">
+      Pencarian Populer & Rekomendasi
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
+      ${['One Piece', 'Solo Leveling', 'Frieren', 'Jujutsu Kaisen', 'Renegade Immortal', 'Spiderman', 'Avatar'].map(keyword => `
+        <button class="suggestion-tag" data-kw="${keyword}" style="
+          background: #242424;
+          border: 1px solid rgba(255,255,255,0.12);
+          border-radius: 16px;
+          padding: 6px 14px;
+          font-size: 12px;
+          color: #E0E0E0;
+          cursor: pointer;
+        ">
+          ${keyword}
+        </button>
+      `).join('')}
+    </div>
+  `;
 
-  if (!query) {
-    // Show quick suggestions or trending
-    container.innerHTML = `
-      <div style="padding: 10px 4px 6px 4px; font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase;">
-        Pencarian Populer
-      </div>
-      ${allItems.slice(0, 5).map(item => renderSearchResultItemHtml(item)).join('')}
-    `;
-    attachSearchResultListeners(container, allItems);
-    return;
-  }
+  container.querySelectorAll('.suggestion-tag').forEach(tag => {
+    tag.addEventListener('click', () => {
+      const kw = tag.getAttribute('data-kw');
+      const input = document.getElementById('global-search-input') as HTMLInputElement | null;
+      if (kw && input) {
+        input.value = kw;
+        executeLiveSearch(kw, container);
+      }
+    });
+  });
+}
 
-  const filtered = allItems.filter(item =>
-    item.title.toLowerCase().includes(query) ||
-    (item.originalTitle && item.originalTitle.toLowerCase().includes(query)) ||
-    item.genres.some(g => g.toLowerCase().includes(query))
-  );
+async function executeLiveSearch(query: string, container: HTMLElement | null): Promise<void> {
+  if (!container) return;
 
-  if (filtered.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <div class="fallback-icon">
-          <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
+  try {
+    const [animeRes, filmRes, komikRes] = await Promise.allSettled([
+      animeDonghuaService.search(query),
+      filmSeriesService.search(query),
+      komikService.search(query)
+    ]);
+
+    const results: MediaItem[] = [];
+
+    if (animeRes.status === 'fulfilled' && Array.isArray(animeRes.value)) {
+      results.push(...animeRes.value);
+    }
+
+    if (filmRes.status === 'fulfilled' && filmRes.value) {
+      const filmItems = filmRes.value.results || (filmRes.value as any).data || [];
+      if (Array.isArray(filmItems)) {
+        filmItems.forEach((item: any) => {
+          results.push({
+            id: item._id || item.id || item.slug,
+            title: item.title,
+            url: `/movie/${item.slug}`,
+            slug: item.slug,
+            poster: item.poster || item.thumbnail || '',
+            type: item.type || 'movie',
+            typeName: item.type === 'series' ? 'Serial TV' : 'Film',
+            rating: item.rating ? String(item.rating) : '8.0',
+            year: item.year ? String(item.year) : '2024',
+            quality: item.quality || 'HD',
+            synopsis: item.overview || '',
+            genres: Array.isArray(item.genres) ? item.genres : [],
+            source: 'film'
+          });
+        });
+      }
+    }
+
+    if (komikRes.status === 'fulfilled' && komikRes.value && Array.isArray(komikRes.value.items)) {
+      komikRes.value.items.forEach((c: any) => {
+        results.push({
+          id: c.slug || c.id,
+          title: c.title,
+          url: c.url,
+          slug: c.slug,
+          poster: c.poster || '',
+          type: 'comic' as any,
+          typeName: c.type || 'Komik',
+          rating: c.rating || '9.0',
+          synopsis: c.synopsis || '',
+          genres: c.genres || [],
+          source: 'comic' as any
+        });
+      });
+    }
+
+    currentSearchResults = results;
+
+    if (results.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="fallback-icon">
+            <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </div>
+          <div class="fallback-title">Tidak ada hasil</div>
+          <div class="fallback-desc">Kata kunci "${escapeHtml(query)}" tidak ditemukan. Coba gunakan judul lain.</div>
         </div>
-        <div class="fallback-title">Tidak ada hasil</div>
-        <div class="fallback-desc">Kata kunci "${escapeHtml(query)}" tidak ditemukan. Coba gunakan judul lain.</div>
+      `;
+      return;
+    }
+
+    container.innerHTML = `
+      <div style="padding: 10px 4px 8px 4px; font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase;">
+        Ditemukan ${results.length} Judul
+      </div>
+      ${results.map(item => renderSearchResultItemHtml(item)).join('')}
+    `;
+
+    attachSearchResultListeners(container, results);
+  } catch (err) {
+    console.warn('Gagal melakukan pencarian live:', err);
+    container.innerHTML = `
+      <div class="error-state">
+        <div class="fallback-title">Gagal Mencari</div>
+        <div class="fallback-desc">Terjadi kendala jaringan saat mencari data. Silakan coba lagi.</div>
       </div>
     `;
-    return;
   }
-
-  container.innerHTML = filtered.map(item => renderSearchResultItemHtml(item)).join('');
-  attachSearchResultListeners(container, allItems);
 }
 
 function renderSearchResultItemHtml(item: MediaItem): string {
+  const thumb = item.poster || (item as any).posterUrl || '';
+  const typeBadge = item.typeName || (item.type === 'anime' ? 'Anime' : item.type === 'donghua' ? 'Donghua' : 'Film');
+
   return `
-    <div class="search-result-item" data-id="${escapeHtml(item.id)}" role="button" tabindex="0">
-      <img class="search-result-thumb" src="${escapeHtml(item.posterUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" />
-      <div class="search-result-info">
-        <div class="search-result-title">${escapeHtml(item.title)}</div>
-        <div class="search-result-meta">
-          <span style="color: #FFD700; font-weight: 700;">★ ${escapeHtml(item.rating)}</span>
-          <span>${escapeHtml(item.year)}</span>
-          <span class="billboard-meta-tag quality" style="font-size: 9px;">${escapeHtml(item.quality || 'HD')}</span>
-          <span>${escapeHtml(item.genres[0] || '')}</span>
+    <div class="search-result-item" data-id="${escapeHtml(item.slug || item.id)}" role="button" tabindex="0" style="
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      cursor: pointer;
+    ">
+      <img class="search-result-thumb" src="${escapeHtml(thumb)}" alt="${escapeHtml(item.title)}" loading="lazy" style="
+        width: 48px;
+        height: 68px;
+        object-fit: cover;
+        border-radius: 6px;
+        background: #242424;
+      " />
+      <div class="search-result-info" style="flex: 1; min-width: 0;">
+        <div class="search-result-title" style="
+          font-size: 14px;
+          font-weight: 700;
+          color: #FFFFFF;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          margin-bottom: 4px;
+        ">${escapeHtml(item.title)}</div>
+        <div class="search-result-meta" style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #999;">
+          <span style="background: rgba(229,9,20,0.18); color: #E50914; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 10px;">${escapeHtml(typeBadge)}</span>
+          ${item.rating ? `<span style="color: #FFD700; font-weight: 700;">★ ${escapeHtml(item.rating)}</span>` : ''}
+          ${item.episode || (item as any).latestEpisode ? `<span>${escapeHtml(item.episode || (item as any).latestEpisode)}</span>` : ''}
         </div>
       </div>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#7A7A7A" stroke-width="2">
@@ -133,7 +265,7 @@ function attachSearchResultListeners(container: HTMLElement, allItems: MediaItem
   resultRows.forEach(row => {
     row.addEventListener('click', () => {
       const id = row.getAttribute('data-id');
-      const item = allItems.find(i => i.id === id);
+      const item = allItems.find(i => (i.slug || i.id) === id);
       if (item) {
         closeSearchOverlay();
         openDetailSheet(item);
@@ -143,6 +275,7 @@ function attachSearchResultListeners(container: HTMLElement, allItems: MediaItem
 }
 
 function escapeHtml(str: string): string {
+  if (!str) return '';
   const div = document.createElement('div');
   div.textContent = str;
   return div.innerHTML;
