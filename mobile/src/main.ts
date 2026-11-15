@@ -11,6 +11,9 @@ import { renderKomikView } from './views/komikView';
 import { renderProfileView } from './views/profileView';
 import { comicReader } from './reader/comicReader';
 import { mobilePlayer } from './player/mobilePlayer';
+import { animeDonghuaService } from './services/animeDonghuaService';
+import { filmSeriesService } from './services/filmSeriesService';
+import { showToast } from './components/toast';
 
 document.addEventListener('DOMContentLoaded', () => {
   // Initialize Global UI Components
@@ -56,22 +59,83 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Global media play event listener
-  window.addEventListener('keiol-play-media', ((e: CustomEvent) => {
+  // Global media play event listener (Real live streaming data, zero mock)
+  window.addEventListener('keiol-play-media', (async (e: CustomEvent) => {
     const detail = e.detail;
-    if (detail && detail.media) {
-      const media = detail.media;
-      const episode = media.episodes?.find((ep: any) => ep.id === detail.episodeId || ep.slug === detail.episodeId) || media.episodes?.[0];
-      const videoUrl = episode?.streamUrl || media.streamUrl || 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
-      mobilePlayer.open({
-        videoUrl,
-        title: media.title,
-        subtitle: episode ? (episode.title || `Episode ${episode.number || 1}`) : (media.type === 'movie' ? 'Film Lengkap' : 'Episode 1'),
-        animeSlug: media.slug || media.id,
-        episodeUrl: episode?.url || episode?.id || media.url || media.id,
-        poster: media.poster,
-        source: media.source,
-      });
+    if (!detail || !detail.media) return;
+
+    const media = detail.media;
+    let videoUrl = detail.streamUrl || '';
+    let subtitleText = '';
+    let episodeUrl = '';
+
+    const episode = media.episodes?.find((ep: any) => ep.id === detail.episodeId || ep.slug === detail.episodeId) || media.episodes?.[0];
+    if (episode) {
+      videoUrl = episode.streamUrl || '';
+      subtitleText = episode.title || `Episode ${episode.number || 1}`;
+      episodeUrl = episode.url || episode.id || '';
+    } else {
+      subtitleText = media.type === 'movie' ? 'Film Lengkap' : 'Episode Terbaru';
+      episodeUrl = media.url || media.id || '';
     }
+
+    // Resolusi siaran live asli jika belum ada stream URL langsung
+    if (!videoUrl || videoUrl.includes('test-streams.mux.dev')) {
+      showToast('Menghubungkan ke siaran langsung...', 'info');
+
+      try {
+        if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
+          const contentType = media.type === 'movie' ? 'movie' : 'tv_series';
+          const contentId = media.id || media.slug;
+          const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId);
+          if (streamRes && streamRes.streamUrl) {
+            videoUrl = streamRes.streamUrl;
+          }
+        } else {
+          // Anime atau Donghua
+          let epTargetUrl = episode?.url;
+          if (!epTargetUrl) {
+            // Ambil detail live untuk mengambil episode pertama/terbaru
+            const fullDetail = await animeDonghuaService.getDetail(media.url || media.slug);
+            if (fullDetail && fullDetail.episodes && fullDetail.episodes.length > 0) {
+              const ep = fullDetail.episodes[0];
+              epTargetUrl = ep.url;
+              subtitleText = ep.title || `Episode ${ep.number || 1}`;
+              episodeUrl = ep.url;
+            }
+          }
+
+          if (epTargetUrl) {
+            const streamSource = await animeDonghuaService.getEpisodeStream(
+              epTargetUrl,
+              media.source === 'donghua' ? 'donghua' : 'anime'
+            );
+            if (streamSource && streamSource.streamUrl) {
+              videoUrl = streamSource.streamUrl;
+            }
+          }
+        }
+      } catch (err: any) {
+        console.warn('Gagal memuat siaran live:', err);
+        showToast('Gagal memuat siaran langsung: ' + (err.message || 'Server sibuk'), 'error');
+        return;
+      }
+    }
+
+    if (!videoUrl) {
+      showToast('Siaran langsung belum tersedia untuk judul ini', 'error');
+      return;
+    }
+
+    mobilePlayer.open({
+      videoUrl,
+      title: media.title,
+      subtitle: subtitleText,
+      animeSlug: media.slug || media.id,
+      episodeUrl: episodeUrl || media.url || media.id,
+      poster: media.poster || media.backdrop,
+      source: media.source,
+      episodeNumber: episode?.number ? Number(episode.number) : 1
+    });
   }) as EventListener);
 });

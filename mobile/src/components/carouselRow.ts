@@ -43,7 +43,7 @@ export function renderCarouselRow(
     const cardElements = sectionEl.querySelectorAll('.media-card-poster, .media-card-continue');
     cardElements.forEach(cardEl => {
       const mediaId = cardEl.getAttribute('data-id');
-      const foundItem = section.items.find(i => i.id === mediaId);
+      const foundItem = section.items.find(i => (i.id || i.slug || i.url) === mediaId);
 
       if (foundItem) {
         cardEl.addEventListener('click', (e: Event) => {
@@ -150,8 +150,9 @@ function renderCardHtml(item: MediaItem, cardType: 'poster' | 'backdrop' | 'cont
   }
 
   // Default Poster Card (Ratio 2:3)
+  const cardId = item.id || item.slug || item.url || '';
   return `
-    <div class="media-card-poster" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
+    <div class="media-card-poster" data-id="${escapeHtml(cardId)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
       <div class="poster-thumb-wrapper">
         <img class="poster-thumb-img" src="${escapeHtml(item.poster || item.posterUrl || '')}" alt="${escapeHtml(item.title)}" loading="lazy" />
         <span class="card-badge-top">★ ${escapeHtml(item.rating || '8.0')}</span>

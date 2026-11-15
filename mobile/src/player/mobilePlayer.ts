@@ -65,6 +65,7 @@ export class MobilePlayer {
   private titleEl: HTMLElement | null = null;
   private subtitleEl: HTMLElement | null = null;
   private screenLockBtnEl: HTMLElement | null = null;
+  private subtitlesBtnEl: HTMLElement | null = null;
   private settingsBtnEl: HTMLElement | null = null;
 
   // Center Controls
@@ -72,9 +73,12 @@ export class MobilePlayer {
   private playIconEl: HTMLElement | null = null;
   private pauseIconEl: HTMLElement | null = null;
   private seekBackwardBtnEl: HTMLElement | null = null;
+  private seekBackward5BtnEl: HTMLElement | null = null;
+  private seekForward5BtnEl: HTMLElement | null = null;
   private seekForwardBtnEl: HTMLElement | null = null;
   private prevEpBtnEl: HTMLElement | null = null;
   private nextEpBtnEl: HTMLElement | null = null;
+  private unlockHideTimeout: number | null = null;
 
   // AniSkip Button
   private aniskipBtnEl: HTMLElement | null = null;
@@ -129,12 +133,15 @@ export class MobilePlayer {
     this.titleEl = document.getElementById('player-title');
     this.subtitleEl = document.getElementById('player-subtitle');
     this.screenLockBtnEl = document.getElementById('btn-screen-lock');
+    this.subtitlesBtnEl = document.getElementById('btn-player-subtitles');
     this.settingsBtnEl = document.getElementById('btn-player-settings');
 
     this.playPauseBtnEl = document.getElementById('btn-play-pause');
     this.playIconEl = document.getElementById('icon-play');
     this.pauseIconEl = document.getElementById('icon-pause');
     this.seekBackwardBtnEl = document.getElementById('btn-seek-backward');
+    this.seekBackward5BtnEl = document.getElementById('btn-seek-backward-5');
+    this.seekForward5BtnEl = document.getElementById('btn-seek-forward-5');
     this.seekForwardBtnEl = document.getElementById('btn-seek-forward');
     this.prevEpBtnEl = document.getElementById('btn-prev-ep');
     this.nextEpBtnEl = document.getElementById('btn-next-ep');
@@ -177,6 +184,7 @@ export class MobilePlayer {
         onBrightnessChange: (brightness) => this.setBrightness(brightness),
         onVolumeChange: (volume) => this.setVolume(volume),
         onPinchZoom: (mode) => this.setAspectRatio(mode),
+        onLockedTap: () => this.showUnlockButtonTemporarily(),
         getCurrentBrightness: () => this.currentBrightness,
         getCurrentVolume: () => this.videoEl?.volume ?? 1.0,
       },
@@ -217,9 +225,10 @@ export class MobilePlayer {
     // Tombol Tutup / Kembali
     this.backBtnEl?.addEventListener('click', () => this.close());
 
-    // Tombol Kunci Layar
+    // Tombol Kunci Layar & Subtitle
     this.screenLockBtnEl?.addEventListener('click', () => this.lockScreen());
     this.unlockBtnEl?.addEventListener('click', () => this.unlockScreen());
+    this.subtitlesBtnEl?.addEventListener('click', () => this.toggleSubtitlesQuick());
 
     // Tombol Pengaturan Cepat
     this.settingsBtnEl?.addEventListener('click', () => {
@@ -227,9 +236,11 @@ export class MobilePlayer {
       this.hideControls();
     });
 
-    // Kontrol Pemutaran Tengah
+    // Kontrol Pemutaran Tengah (YouTube Premium Style: -10s, -5s, Play, +5s, +10s)
     this.playPauseBtnEl?.addEventListener('click', () => this.togglePlayPause());
     this.seekBackwardBtnEl?.addEventListener('click', () => this.seekBy(-10));
+    this.seekBackward5BtnEl?.addEventListener('click', () => this.seekBy(-5));
+    this.seekForward5BtnEl?.addEventListener('click', () => this.seekBy(5));
     this.seekForwardBtnEl?.addEventListener('click', () => this.seekBy(10));
 
     this.prevEpBtnEl?.addEventListener('click', () => {
@@ -571,19 +582,57 @@ export class MobilePlayer {
 
   /**
    * Kunci Layar (Screen Lock)
+   * Hanya menampilkan icon gembok minimalis transparan yang auto-hide jika layar tidak disentuh
    */
   public lockScreen(): void {
     this.isScreenLocked = true;
     this.hideControls();
-    this.unlockBtnEl?.classList.remove('hidden');
+    this.showUnlockButtonTemporarily();
     this.showToast('Layar Terkunci');
   }
 
   public unlockScreen(): void {
     this.isScreenLocked = false;
+    if (this.unlockHideTimeout !== null) {
+      clearTimeout(this.unlockHideTimeout);
+      this.unlockHideTimeout = null;
+    }
     this.unlockBtnEl?.classList.add('hidden');
+    this.unlockBtnEl?.classList.remove('faded-out');
     this.showControls();
     this.showToast('Layar Terbuka');
+  }
+
+  public showUnlockButtonTemporarily(): void {
+    if (!this.unlockBtnEl) return;
+    this.unlockBtnEl.classList.remove('hidden');
+    this.unlockBtnEl.classList.remove('faded-out');
+
+    if (this.unlockHideTimeout !== null) {
+      clearTimeout(this.unlockHideTimeout);
+    }
+
+    this.unlockHideTimeout = window.setTimeout(() => {
+      if (this.isScreenLocked && this.unlockBtnEl) {
+        this.unlockBtnEl.classList.add('faded-out');
+      }
+    }, 3000);
+  }
+
+  public toggleSubtitlesQuick(): void {
+    if (this.activeSubtitleTrackId !== 'off') {
+      this.setSubtitleTrack('off');
+      this.showToast('Subtitle Dimatikan');
+    } else {
+      const available = this.getAvailableSubtitleTracks();
+      const target = available.find(t => t.id !== 'off');
+      if (target) {
+        this.setSubtitleTrack(target.id);
+        this.showToast(`Subtitle: ${target.label}`);
+      } else {
+        this.showToast('Tidak ada track subtitle');
+      }
+    }
   }
 
   // ==========================================

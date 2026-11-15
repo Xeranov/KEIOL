@@ -12,6 +12,7 @@ export interface GestureCallbacks {
   onBrightnessChange: (brightness: number) => void; // 0.2 - 1.5
   onVolumeChange: (volume: number) => void;         // 0.0 - 1.0
   onPinchZoom: (mode: 'fit' | 'fill') => void;
+  onLockedTap?: () => void;
   getCurrentBrightness: () => number;
   getCurrentVolume: () => number;
 }
@@ -163,6 +164,7 @@ export class PlayerGestures {
 
   private onTouchStart(e: TouchEvent): void {
     if (this.isLocked()) {
+      this.callbacks.onLockedTap?.();
       return;
     }
 
@@ -415,15 +417,11 @@ export class PlayerGestures {
   }
 
   /**
-   * Memicu mode 2X Speed Boost
+   * Memicu mode 2X Speed Boost (Popup disembunyikan agar tidak mengganggu)
    */
   private triggerBoostStart(): void {
     this.isBoosting = true;
     this.callbacks.onBoostStart();
-
-    if (this.boostIndicator) {
-      this.boostIndicator.classList.remove('hidden');
-    }
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {

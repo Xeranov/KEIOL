@@ -162,6 +162,7 @@ class AnimeDonghuaService {
         }
 
         animeList.push({
+          id: itemSlug || linkMatch[1],
           title: titleMatch ? titleMatch[1].trim() : '',
           url: linkMatch[1],
           slug: itemSlug,
@@ -205,6 +206,7 @@ class AnimeDonghuaService {
       const resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : this.cleanText(rawTitle);
 
       items.push({
+        id: this.extractSlug(rawUrl, this.donghuaBaseUrl) || rawUrl,
         title: resolvedTitle,
         url: this.resolveUrl(rawUrl, this.donghuaBaseUrl),
         slug: this.extractSlug(rawUrl, this.donghuaBaseUrl),
@@ -314,6 +316,7 @@ class AnimeDonghuaService {
         const poster = this.ongoingPosterMap.get(slug) || '';
 
         animeItems.push({
+          id: slug || itemUrl,
           title,
           url: itemUrl,
           slug,
@@ -368,6 +371,7 @@ class AnimeDonghuaService {
         const epMatch = m[0].match(/<span[^>]*class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
 
         animeList.push({
+          id: this.extractSlug(itemUrl, this.donghuaBaseUrl) || itemUrl,
           title,
           url: this.resolveUrl(itemUrl, this.donghuaBaseUrl),
           slug: this.extractSlug(itemUrl, this.donghuaBaseUrl),
@@ -434,10 +438,12 @@ class AnimeDonghuaService {
       const synopsisMatch = block.match(/<div class=['"]col-synopsis['"][^>]*>([\s\S]*?)<\/div>/i);
 
       if (titleMatch) {
+        const aSlug = this.extractSlug(titleMatch[1]);
         animeList.push({
+          id: aSlug || titleMatch[1],
           title: titleMatch[2].trim(),
           url: titleMatch[1],
-          slug: this.extractSlug(titleMatch[1]),
+          slug: aSlug,
           poster: imgMatch ? imgMatch[1] : '',
           studio: studioMatch ? studioMatch[1].trim() : '',
           totalEpisodes: epsMatch ? epsMatch[1].trim() : '',
@@ -479,10 +485,12 @@ class AnimeDonghuaService {
         const itemUrl = lMatch[1];
         const rawTitle = lMatch[2].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#8211;/g, '-').trim();
         if (rawTitle) {
+          const aSlug = this.extractSlug(itemUrl);
           items.push({
+            id: aSlug || itemUrl,
             title: rawTitle,
             url: itemUrl,
-            slug: this.extractSlug(itemUrl),
+            slug: aSlug,
             poster: '',
             type: 'anime',
             source: 'anime'
@@ -545,10 +553,12 @@ class AnimeDonghuaService {
         const ratingMatch = block.match(/<b>Rating<\/b>\s*:\s*([^<]+)/i);
 
         if (titleMatch) {
+          const aSlug = this.extractSlug(titleMatch[1]);
           results.push({
+            id: aSlug || titleMatch[1],
             title: titleMatch[2].trim(),
             url: titleMatch[1],
-            slug: this.extractSlug(titleMatch[1]),
+            slug: aSlug,
             poster: imgMatch ? imgMatch[1] : '',
             status: statusMatch ? statusMatch[1].trim() : '',
             rating: ratingMatch ? ratingMatch[1].trim() : '',
@@ -580,6 +590,7 @@ class AnimeDonghuaService {
       const resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : this.cleanText(rawTitle);
 
       results.push({
+        id: this.extractSlug(rawUrl, this.donghuaBaseUrl) || rawUrl,
         title: resolvedTitle,
         url: this.resolveUrl(rawUrl, this.donghuaBaseUrl),
         slug: this.extractSlug(rawUrl, this.donghuaBaseUrl),

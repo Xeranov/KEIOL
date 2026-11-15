@@ -586,6 +586,7 @@ function renderWatchAndReadingHistorySection(container: HTMLElement): void {
                 genres: ['Streaming'],
                 episodes: [{
                   id: item.episodeUrl,
+                  url: item.episodeUrl,
                   number: 1,
                   title: item.episodeTitle,
                   duration: '24m',

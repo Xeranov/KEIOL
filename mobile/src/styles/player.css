@@ -155,30 +155,10 @@
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
 }
 
-/* Hold 2X Speed Booster Floating Pill */
+/* Hold 2X Speed Booster Floating Pill (Hidden per user request) */
 .boost-indicator {
-  position: absolute;
-  top: max(20px, calc(env(safe-area-inset-top, 20px) + 8px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 35;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 18px;
-  border-radius: 9999px;
-  background: rgba(18, 18, 18, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+  display: none !important;
   pointer-events: none;
-  animation: pulse-boost 1.2s infinite ease-in-out;
 }
 
 .boost-indicator .boost-icon {
@@ -256,36 +236,42 @@
   transition: height 0.05s ease-out;
 }
 
-/* Screen Locked Button */
+/* Screen Locked Button (Translucent, Icon-only, Auto-hides on idle) */
 .btn-unlock-screen {
   position: absolute;
-  bottom: max(28px, calc(env(safe-area-inset-bottom, 28px) + 12px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 70;
+  top: max(22px, calc(env(safe-area-inset-top, 22px) + 12px));
+  left: max(22px, calc(env(safe-area-inset-left, 22px) + 12px));
+  z-index: 80;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
   min-height: 48px;
   min-width: 48px;
-  padding: 12px 24px;
-  background: rgba(24, 24, 24, 0.94);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 9999px;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.18s ease;
   outline: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .btn-unlock-screen:active {
-  transform: translateX(-50%) scale(0.96);
-  background: rgba(45, 45, 45, 0.98);
+  transform: scale(0.92);
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.btn-unlock-screen.faded-out {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Auto-Hiding Controls Overlay */
@@ -357,8 +343,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 10px;
   pointer-events: auto;
+  max-width: 98%;
 }
 
 .icon-btn {
@@ -402,11 +389,22 @@
 }
 
 .center-seek-btn {
-  width: 52px;
-  height: 52px;
-  min-width: 52px;
-  min-height: 52px;
+  width: 50px;
+  height: 50px;
+  min-width: 44px;
+  min-height: 44px;
   position: relative;
+}
+
+.center-seek-btn.seek-5s {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.center-seek-btn.seek-5s .seek-label {
+  font-size: 10px;
 }
 
 .center-seek-btn .seek-label {
@@ -574,7 +572,8 @@
 }
 
 /* Quick Settings Bottom Sheet Modal */
-.sheet-backdrop {
+#player-settings-sheet-backdrop.sheet-backdrop,
+.player-sheet-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.68);

@@ -2,7 +2,7 @@
  * KEIOL Mobile - Floating Toast Notifications
  */
 
-export type ToastType = 'info' | 'success' | 'warning';
+export type ToastType = 'info' | 'success' | 'warning' | 'error';
 
 export function showToast(message: string, type: ToastType = 'info', durationMs: number = 2500): void {
   const container = document.getElementById('toast-container');

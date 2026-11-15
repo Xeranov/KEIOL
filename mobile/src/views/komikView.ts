@@ -258,7 +258,9 @@ function renderSearchBar(container: HTMLElement): void {
 function renderFilterPillsBar(container: HTMLElement): void {
   const pillsBar = document.createElement('div');
   pillsBar.className = 'filter-pills-bar';
-  pillsBar.style.marginTop = '0px';
+  pillsBar.style.marginTop = '10px';
+  pillsBar.style.marginBottom = '14px';
+  pillsBar.style.padding = '6px max(20px, calc(var(--safe-left) + 20px)) 12px max(20px, calc(var(--safe-right) + 20px))';
 
   const filterOptions: { id: ComicFilterType; label: string }[] = [
     { id: 'all', label: 'Semua' },

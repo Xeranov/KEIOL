@@ -41,6 +41,9 @@ export async function renderFilmSeriesView(container: HTMLElement): Promise<void
 function renderFilterPillsBar(container: HTMLElement): void {
   const pillsBar = document.createElement('div');
   pillsBar.className = 'filter-pills-bar';
+  pillsBar.style.marginTop = 'calc(var(--top-bar-height) + var(--safe-top) + 12px)';
+  pillsBar.style.marginBottom = '14px';
+  pillsBar.style.padding = '4px max(20px, calc(var(--safe-left) + 20px))';
 
   const filterOptions: { id: FilmSubFilter; label: string }[] = [
     { id: 'all', label: 'Semua' },
@@ -119,19 +122,41 @@ async function fetchLiveFilmData(container: HTMLElement): Promise<void> {
 }
 
 function mapCatalogToMediaItem(item: FilmSeriesCatalogItem, defaultType: 'movie' | 'series' = 'movie'): MediaItem {
-  const isMovie = item.type === 'movie' || (!item.type && defaultType === 'movie');
+  const isMovie = item.contentType === 'movie' || item.type === 'movie' || (!item.contentType && defaultType === 'movie');
+
+  let poster = item.poster || item.thumbnail || '';
+  if (!poster && item.posterPath) {
+    poster = item.posterPath.startsWith('http')
+      ? item.posterPath
+      : `https://image.tmdb.org/t/p/w500${item.posterPath}`;
+  }
+
+  let backdrop = item.backdrop || '';
+  if (!backdrop && item.backdropPath) {
+    backdrop = item.backdropPath.startsWith('http')
+      ? item.backdropPath
+      : `https://image.tmdb.org/t/p/w1280${item.backdropPath}`;
+  } else if (!backdrop) {
+    backdrop = poster;
+  }
+
+  const rawRating = item.rating || item.voteAverage;
+  const ratingStr = rawRating ? String(rawRating) : '8.2';
+
+  const rawYear = item.year || (item.releaseDate ? String(item.releaseDate).slice(0, 4) : '2024');
+
   return {
     id: item._id || item.id || item.slug,
     title: item.title,
     url: isMovie ? `/movie/${item.slug}` : `/series/${item.slug}`,
     slug: item.slug,
-    poster: item.poster || item.thumbnail || '',
-    backdrop: item.backdrop || item.poster || '',
+    poster,
+    backdrop,
     type: isMovie ? 'movie' : 'series',
     typeName: isMovie ? 'Film' : 'Serial TV',
     status: item.status || 'Rilis',
-    rating: item.rating ? String(item.rating) : '8.2',
-    year: item.year ? String(item.year) : '2024',
+    rating: ratingStr,
+    year: String(rawYear),
     quality: item.quality || 'HD',
     synopsis: item.overview || item.synopsis || '',
     genres: Array.isArray(item.genres)
