@@ -9,6 +9,7 @@ import { QuickSettingsSheet, type QualityLevel, type AudioTrackItem, type Subtit
 import { parseSubtitleText, getActiveSubtitleText, type SubtitleCue } from './subtitleParser';
 import { historyStorage } from '../storage/historyStorage';
 import { aniSkipService } from '../services/aniSkipService';
+import { httpClient } from '../services/httpClient';
 
 export interface AniSkipInterval {
   type: 'op' | 'ed';
@@ -393,6 +394,8 @@ export class MobilePlayer {
       (!options.videoUrl.includes('.m3u8') && !options.videoUrl.includes('.mp4') &&
        (options.videoUrl.includes('embed') || options.videoUrl.includes('desustream') || options.videoUrl.includes('/beta/')));
 
+    const effectiveUrl = httpClient.resolveMediaUrl(options.videoUrl, isIframe);
+
     if (isIframe) {
       if (this.videoEl) {
         this.videoEl.pause();
@@ -402,7 +405,7 @@ export class MobilePlayer {
       }
       if (this.iframeEl) {
         this.iframeEl.classList.remove('hidden');
-        this.iframeEl.src = options.videoUrl;
+        this.iframeEl.src = effectiveUrl;
       }
       setTimeout(() => this.hideLoading(), 1500);
     } else {
@@ -413,7 +416,7 @@ export class MobilePlayer {
       if (this.videoEl) {
         this.videoEl.classList.remove('hidden');
       }
-      await this.initStream(options.videoUrl);
+      await this.initStream(effectiveUrl);
     }
 
     // Mulai timer penyimpanan history tontonan setiap 5 detik

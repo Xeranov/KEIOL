@@ -67,10 +67,132 @@ function curlFilmProxyPlugin(): Plugin {
   };
 }
 
+function mediaStreamProxyPlugin(): Plugin {
+  return {
+    name: 'media-stream-proxy',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url) return next();
+
+        if (req.url.startsWith('/proxy-embed')) {
+          const parsed = new URL(req.url, 'http://localhost');
+          const targetUrl = parsed.searchParams.get('url');
+          if (!targetUrl) return next();
+
+          try {
+            const referer = targetUrl.includes('yourupload') ? 'https://www.yourupload.com/' :
+              targetUrl.includes('vidhide') ? 'https://odvidhide.com/' :
+              targetUrl.includes('otakudesu') ? 'https://otakudesu.blog/' :
+              targetUrl.includes('idlix') ? 'https://z2.idlixku.com/' : '';
+
+            const upstream = await fetch(targetUrl, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                ...(referer ? { 'Referer': referer } : {})
+              }
+            });
+
+            const html = await upstream.text();
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.end(html);
+          } catch (err: any) {
+            res.statusCode = 502;
+            res.end(`Embed Proxy Error: ${err.message}`);
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/proxy-media')) {
+          const parsed = new URL(req.url, 'http://localhost');
+          const targetUrl = parsed.searchParams.get('url');
+          if (!targetUrl) return next();
+
+          try {
+            const referer = (targetUrl.includes('majorplay') || targetUrl.includes('idlixku') || targetUrl.includes('/v/z')) ? 'https://z2.idlixku.com/' :
+              (targetUrl.includes('yourupload') || targetUrl.includes('vidcache')) ? 'https://www.yourupload.com/' :
+              (targetUrl.includes('vidhide') || targetUrl.includes('dramiyos')) ? 'https://odvidhide.com/' :
+              targetUrl.includes('desustream') ? 'https://otakudesu.blog/' : '';
+
+            const reqHeaders: Record<string, string> = {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+            };
+            if (referer) {
+              reqHeaders['Referer'] = referer;
+              reqHeaders['Origin'] = referer.replace(/\/+$/, '');
+            }
+            if (req.headers.range) {
+              reqHeaders['Range'] = req.headers.range as string;
+            }
+
+            const upstream = await fetch(targetUrl, {
+              headers: reqHeaders
+            });
+
+            res.statusCode = upstream.status;
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Headers', '*');
+            res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+
+            const contentType = upstream.headers.get('content-type');
+            if (contentType) res.setHeader('Content-Type', contentType);
+            const contentRange = upstream.headers.get('content-range');
+            if (contentRange) res.setHeader('Content-Range', contentRange);
+            const acceptRanges = upstream.headers.get('accept-ranges');
+            if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+            const contentLength = upstream.headers.get('content-length');
+            if (contentLength) res.setHeader('Content-Length', contentLength);
+
+            // Jika m3u8 playlist, tulis ulang chunk link ke proxy-media agar request chunk tidak kena 403
+            if (contentType && (contentType.includes('mpegurl') || targetUrl.includes('.m3u8'))) {
+              const text = await upstream.text();
+              const baseUrlObj = new URL(targetUrl);
+              const lines = text.split('\n');
+              const rewritten = lines.map(line => {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed.startsWith('#')) return line;
+                const absoluteChunkUrl = new URL(trimmed, baseUrlObj.href).href;
+                return `/proxy-media?url=${encodeURIComponent(absoluteChunkUrl)}`;
+              }).join('\n');
+              res.end(rewritten);
+              return;
+            }
+
+            if (upstream.body) {
+              const reader = upstream.body.getReader();
+              const pump = async () => {
+                const { done, value } = await reader.read();
+                if (done) {
+                  res.end();
+                  return;
+                }
+                res.write(Buffer.from(value));
+                await pump();
+              };
+              await pump();
+            } else {
+              res.end();
+            }
+          } catch (err: any) {
+            if (!res.headersSent) {
+              res.statusCode = 502;
+              res.end(`Media Proxy Error: ${err.message}`);
+            }
+          }
+          return;
+        }
+
+        next();
+      });
+    }
+  };
+}
+
 export default defineConfig({
   root: './',
   base: './',
-  plugins: [curlFilmProxyPlugin()],
+  plugins: [curlFilmProxyPlugin(), mediaStreamProxyPlugin()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -145,6 +145,17 @@ class HttpClient {
   }
 
   /**
+   * Resolves video and embed URLs through dev media proxy when testing in browser
+   */
+  public resolveMediaUrl(rawUrl: string, isEmbed = false): string {
+    if (this.isNative() || !rawUrl || !rawUrl.startsWith('http')) {
+      return rawUrl;
+    }
+    const endpoint = isEmbed ? '/proxy-embed' : '/proxy-media';
+    return `${endpoint}?url=${encodeURIComponent(rawUrl)}`;
+  }
+
+  /**
    * Main request method
    */
   public async request<T = any>(url: string, options: RequestOptions = {}): Promise<ClientResponse<T>> {
