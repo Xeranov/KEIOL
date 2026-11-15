@@ -36,6 +36,8 @@ class LibraryManager {
     this.tabHistory = document.getElementById('tabHistory');
     this.tabWeb = document.getElementById('tabWeb');
     this.tabIdlix = document.getElementById('tabIdlix');
+    this.tabComic = document.getElementById('tabComic');
+    this.comicSection = document.getElementById('comicSection');
     this.tabDownloads = document.getElementById('tabDownloads');
     this.tabSettings = document.getElementById('tabSettings');
     this.tabDownloadsBadge = document.getElementById('tabDownloadsBadge');
@@ -274,6 +276,9 @@ class LibraryManager {
     }
     if (this.tabDownloads) {
       this.tabDownloads.addEventListener('click', () => this.switchNavTab('downloads'));
+    }
+    if (this.tabComic) {
+      this.tabComic.addEventListener('click', () => this.switchNavTab('comic'));
     }
     if (this.tabSettings) {
       this.tabSettings.addEventListener('click', () => this.switchNavTab('settings'));
@@ -908,6 +913,7 @@ class LibraryManager {
     if (tab === 'idlix') return this.idlixSection;
     if (tab === 'playlist' || tab === 'history') return this.playlistSection;
     if (tab === 'downloads') return this.downloadsSection;
+    if (tab === 'comic') return this.comicSection;
     if (tab === 'settings') return this.settingsSection;
     if (tab === 'search') return this.searchSection;
     return document.getElementById('appMainViewport') || this.galleryView;
@@ -943,6 +949,7 @@ class LibraryManager {
     if (this.tabHistory) this.tabHistory.classList.toggle('active', tabName === 'history');
     if (this.tabWeb) this.tabWeb.classList.toggle('active', tabName === 'web');
     if (this.tabIdlix) this.tabIdlix.classList.toggle('active', tabName === 'idlix');
+    if (this.tabComic) this.tabComic.classList.toggle('active', tabName === 'comic');
     if (this.tabDownloads) this.tabDownloads.classList.toggle('active', tabName === 'downloads');
     if (this.tabSettings) this.tabSettings.classList.toggle('active', tabName === 'settings');
     const btnNavPlaylist = document.getElementById('btnNavPlaylist');
@@ -983,6 +990,7 @@ class LibraryManager {
     if (this.playlistSection) this.playlistSection.classList.add('hidden');
     if (this.webSection) this.webSection.classList.add('hidden');
     if (this.idlixSection) this.idlixSection.classList.add('hidden');
+    if (this.comicSection) this.comicSection.classList.add('hidden');
     if (this.downloadsSection) this.downloadsSection.classList.add('hidden');
     if (this.settingsSection) this.settingsSection.classList.add('hidden');
     if (this.searchSection) this.searchSection.classList.add('hidden');
@@ -991,6 +999,11 @@ class LibraryManager {
     // Sembunyikan search box di tab Pengaturan dan Unduhan (Item 6)
     if (this.netflixSearchBox) {
       this.netflixSearchBox.classList.toggle('hidden', tabName === 'downloads' || tabName === 'settings');
+    }
+
+    // Reset status unlock Komiktap jika keluar dari tab Komik
+    if (tabName !== 'comic' && window.comicManager && typeof window.comicManager.onTabDeactivated === 'function') {
+      window.comicManager.onTabDeactivated();
     }
 
     if (tabName === 'home') {
@@ -1036,6 +1049,13 @@ class LibraryManager {
       if (window.otakudesuManager) {
         window.otakudesuManager.onTabDeactivated();
         window.otakudesuManager.renderDedicatedDownloadsTab();
+      }
+    } else if (tabName === 'comic') {
+      if (this.comicSection) this.comicSection.classList.remove('hidden');
+      if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
+      if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.comicManager) {
+        window.comicManager.loadCatalog();
       }
     } else if (tabName === 'settings') {
       if (this.settingsSection) this.settingsSection.classList.remove('hidden');
@@ -1927,6 +1947,7 @@ class LibraryManager {
     this.searchBlockDonghua = document.getElementById('searchBlockDonghua');
     this.searchBlockMovies = document.getElementById('searchBlockMovies');
     this.searchBlockSeries = document.getElementById('searchBlockSeries');
+    this.searchBlockComic = document.getElementById('searchBlockComic');
 
     // Badges
     this.countLocalSearch = document.getElementById('countSearchLocal') || document.getElementById('searchCountLocal');
@@ -1934,6 +1955,7 @@ class LibraryManager {
     this.countDonghuaSearch = document.getElementById('countSearchDonghua') || document.getElementById('searchCountDonghua');
     this.countMoviesSearch = document.getElementById('countSearchMovies') || document.getElementById('searchCountMovies');
     this.countSeriesSearch = document.getElementById('countSearchSeries') || document.getElementById('searchCountSeries');
+    this.countComicSearch = document.getElementById('countSearchComic');
     this.countAllSearch = document.getElementById('countSearchAll');
     this.searchTotalBadge = document.getElementById('searchTotalCountBadge');
 
@@ -1943,6 +1965,7 @@ class LibraryManager {
     this.gridDonghuaSearch = document.getElementById('searchGridDonghua') || document.getElementById('gridDonghuaSearch');
     this.gridMoviesSearch = document.getElementById('searchGridMovies') || document.getElementById('gridMoviesSearch');
     this.gridSeriesSearch = document.getElementById('searchGridSeries') || document.getElementById('gridSeriesSearch');
+    this.gridComicSearch = document.getElementById('searchGridComic');
 
     // Filter Chips
     this.searchFilterChips = document.getElementById('searchFilterBar') || document.getElementById('searchFilterChips');
@@ -2007,6 +2030,7 @@ class LibraryManager {
     if (this.searchBlockDonghua) this.searchBlockDonghua.style.display = (filter === 'all' || filter === 'donghua') ? '' : 'none';
     if (this.searchBlockMovies) this.searchBlockMovies.style.display = (filter === 'all' || filter === 'movies') ? '' : 'none';
     if (this.searchBlockSeries) this.searchBlockSeries.style.display = (filter === 'all' || filter === 'series') ? '' : 'none';
+    if (this.searchBlockComic) this.searchBlockComic.style.display = (filter === 'all' || filter === 'comic') ? '' : 'none';
   }
 
   async executeGlobalSearch(query) {
@@ -2021,8 +2045,9 @@ class LibraryManager {
     if (this.gridDonghuaSearch) this.gridDonghuaSearch.innerHTML = '';
     if (this.gridMoviesSearch) this.gridMoviesSearch.innerHTML = '';
     if (this.gridSeriesSearch) this.gridSeriesSearch.innerHTML = '';
+    if (this.gridComicSearch) this.gridComicSearch.innerHTML = '';
 
-    // Parallel fetch across Local, Anime, Donghua, Movies, Series
+    // Parallel fetch across Local, Anime, Donghua, Movies, Series, Komik
     const pLocal = (async () => {
       const q = query.toLowerCase();
       const results = [];
@@ -2078,7 +2103,19 @@ class LibraryManager {
       return [];
     })();
 
-    const [localRes, animeRes, donghuaRes, idlixRes] = await Promise.all([pLocal, pAnime, pDonghua, pIdlix]);
+    const pComic = (async () => {
+      try {
+        if (window.electronAPI && typeof window.electronAPI.bacakomikSearch === 'function') {
+          const res = await window.electronAPI.bacakomikSearch(query);
+          return Array.isArray(res) ? res : (res?.items || []);
+        }
+      } catch (e) {
+        console.warn('BacaKomik search error:', e);
+      }
+      return [];
+    })();
+
+    const [localRes, animeRes, donghuaRes, idlixRes, comicRes] = await Promise.all([pLocal, pAnime, pDonghua, pIdlix, pComic]);
 
     const moviesRes = idlixRes.filter(i => i.type === 'movie' || (!i.type && !i.isSeries));
     const seriesRes = idlixRes.filter(i => i.type === 'tv' || i.type === 'series' || i.isSeries);
@@ -2089,25 +2126,29 @@ class LibraryManager {
     if (this.countDonghuaSearch) this.countDonghuaSearch.textContent = `${donghuaRes.length}`;
     if (this.countMoviesSearch) this.countMoviesSearch.textContent = `${moviesRes.length}`;
     if (this.countSeriesSearch) this.countSeriesSearch.textContent = `${seriesRes.length}`;
+    if (this.countComicSearch) this.countComicSearch.textContent = `${comicRes.length}`;
 
     const hdrLocal = document.getElementById('searchCountLocal');
     const hdrAnime = document.getElementById('searchCountAnime');
     const hdrDonghua = document.getElementById('searchCountDonghua');
     const hdrMovies = document.getElementById('searchCountMovies');
     const hdrSeries = document.getElementById('searchCountSeries');
+    const hdrComic = document.getElementById('searchCountComic');
     if (hdrLocal) hdrLocal.textContent = `${localRes.length} hasil`;
     if (hdrAnime) hdrAnime.textContent = `${animeRes.length} hasil`;
     if (hdrDonghua) hdrDonghua.textContent = `${donghuaRes.length} hasil`;
     if (hdrMovies) hdrMovies.textContent = `${moviesRes.length} hasil`;
     if (hdrSeries) hdrSeries.textContent = `${seriesRes.length} hasil`;
+    if (hdrComic) hdrComic.textContent = `${comicRes.length} hasil`;
 
     if (this.searchBlockLocal) this.searchBlockLocal.classList.toggle('hidden', localRes.length === 0);
     if (this.searchBlockAnime) this.searchBlockAnime.classList.toggle('hidden', animeRes.length === 0);
     if (this.searchBlockDonghua) this.searchBlockDonghua.classList.toggle('hidden', donghuaRes.length === 0);
     if (this.searchBlockMovies) this.searchBlockMovies.classList.toggle('hidden', moviesRes.length === 0);
     if (this.searchBlockSeries) this.searchBlockSeries.classList.toggle('hidden', seriesRes.length === 0);
+    if (this.searchBlockComic) this.searchBlockComic.classList.toggle('hidden', comicRes.length === 0);
 
-    const totalCount = localRes.length + animeRes.length + donghuaRes.length + moviesRes.length + seriesRes.length;
+    const totalCount = localRes.length + animeRes.length + donghuaRes.length + moviesRes.length + seriesRes.length + comicRes.length;
     if (this.countAllSearch) this.countAllSearch.textContent = `${totalCount}`;
     if (this.searchTotalBadge) this.searchTotalBadge.textContent = `${totalCount} Judul Ditemukan`;
     if (this.searchStatusText) {
@@ -2264,6 +2305,16 @@ class LibraryManager {
           });
         });
       }
+    }
+
+    if (this.gridComicSearch && comicRes.length > 0) {
+      this.gridComicSearch.innerHTML = '';
+      comicRes.forEach(item => {
+        if (window.comicManager && typeof window.comicManager.createComicCard === 'function') {
+          const card = window.comicManager.createComicCard(item);
+          this.gridComicSearch.appendChild(card);
+        }
+      });
     }
 
     // Bind slider arrows and expand buttons in search results
@@ -2781,6 +2832,9 @@ class LibraryManager {
     this.playerView.classList.remove('hidden');
     if (this.btnBackToGallery) this.btnBackToGallery.classList.remove('hidden');
     if (this.btnPlayerBack) this.btnPlayerBack.classList.remove('hidden');
+    if (window.controlsManager && typeof window.controlsManager.showControls === 'function') {
+      window.controlsManager.showControls();
+    }
   }
 
   setOnlinePlaylist(data) {

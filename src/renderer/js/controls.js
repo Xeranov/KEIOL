@@ -98,6 +98,19 @@ class ControlsManager {
     this.volumeHudText = document.getElementById('volumeHudText');
     this.volumeHudIcon = document.getElementById('volumeHudIcon');
 
+    // Brightness HUD & Settings
+    this.brightnessHud = document.getElementById('brightnessHud');
+    this.brightnessHudFill = document.getElementById('brightnessHudFill');
+    this.brightnessHudText = document.getElementById('brightnessHudText');
+    this.brightnessHudTimer = null;
+    this.btnSettingsBrightness = document.getElementById('btnSettingsBrightness');
+    this.settingsBrightnessView = document.getElementById('settingsBrightnessView');
+    this.btnBackFromBrightness = document.getElementById('btnBackFromBrightness');
+    this.settingsCurrentBrightnessText = document.getElementById('settingsCurrentBrightnessText');
+    this.brightnessOptionsList = document.getElementById('brightnessOptionsList');
+    this.customBrightnessSlider = document.getElementById('customBrightnessSlider');
+    this.customBrightnessValueText = document.getElementById('customBrightnessValueText');
+
     // Lock Feature
     this.btnLockPlayer = document.getElementById('btnLockPlayer');
     this.iconLockOpen = document.getElementById('iconLockOpen');
@@ -140,6 +153,7 @@ class ControlsManager {
     this.initSettingsMenu();
     this.initSpeedOptions();
     this.initSeekOptions();
+    this.initBrightnessControls();
     this.initAutoplayToggle();
     this.initAutoSkipIntro();
     this.updateSkipIntroDuration(this.skipIntroDuration);
@@ -301,11 +315,17 @@ class ControlsManager {
 
   updateFullscreenIcon(isFull) {
     if (isFull) {
-      this.iconEnterFullscreen.classList.add('hidden');
-      this.iconExitFullscreen.classList.remove('hidden');
+      if (this.iconEnterFullscreen) this.iconEnterFullscreen.classList.add('hidden');
+      if (this.iconExitFullscreen) this.iconExitFullscreen.classList.remove('hidden');
+      if (this.btnFullscreen) this.btnFullscreen.title = 'Keluar dari Layar Penuh (f)';
     } else {
-      this.iconEnterFullscreen.classList.remove('hidden');
-      this.iconExitFullscreen.classList.add('hidden');
+      if (this.iconEnterFullscreen) this.iconEnterFullscreen.classList.remove('hidden');
+      if (this.iconExitFullscreen) this.iconExitFullscreen.classList.add('hidden');
+      if (this.btnFullscreen) this.btnFullscreen.title = 'Layar Penuh (f)';
+    }
+    this.isHoveringControls = false;
+    if (typeof this.resetTimer === 'function') {
+      this.resetTimer();
     }
   }
 
@@ -322,11 +342,21 @@ class ControlsManager {
       this.player.setVolume(parseFloat(e.target.value));
     });
 
-    // Scroll wheel on volume container or video adjusts volume
+    // Scroll wheel on volume container or video adjusts volume (or brightness with Shift)
     this.videoWrapper.addEventListener('wheel', (e) => {
       if (this.isLocked) return;
       if (e.target.closest('#settingsMenu') || e.target.closest('#shortcutsModal')) return;
       e.preventDefault();
+
+      if (e.shiftKey) {
+        // Shift + Wheel adjusts Brightness
+        const delta = e.deltaY < 0 ? 0.05 : -0.05;
+        const newBright = this.player.adjustBrightness(delta);
+        this.showBrightnessHud(newBright);
+        return;
+      }
+
+      // Normal wheel adjusts Volume
       const delta = e.deltaY < 0 ? 0.05 : -0.05;
       const newVol = this.player.adjustVolume(delta);
       this.showVolumeHud(newVol);
@@ -353,8 +383,15 @@ class ControlsManager {
 
   showVolumeHud(vol) {
     const pct = Math.round(vol * 100);
-    this.volumeHudText.textContent = `${pct}%`;
-    this.volumeHudFill.style.width = `${pct}%`;
+    this.volumeHudText.textContent = pct > 100 ? `${pct}% (Boost)` : `${pct}%`;
+    const fillPercent = Math.min(100, Math.round((vol / 2.0) * 100));
+    this.volumeHudFill.style.width = `${fillPercent}%`;
+
+    if (pct > 100) {
+      this.volumeHud.classList.add('is-boosted');
+    } else {
+      this.volumeHud.classList.remove('is-boosted');
+    }
 
     const iconSvg = vol === 0
       ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm4.13-9L19.36 4.27l-9 9L4.27 3 3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73 4.27 3z"/></svg>'
@@ -542,6 +579,19 @@ class ControlsManager {
       this.showSubView(this.settingsMainView);
     });
 
+    if (this.btnSettingsBrightness) {
+      this.btnSettingsBrightness.addEventListener('click', () => {
+        this.renderBrightnessOptions();
+        this.showSubView(this.settingsBrightnessView);
+      });
+    }
+
+    if (this.btnBackFromBrightness) {
+      this.btnBackFromBrightness.addEventListener('click', () => {
+        this.showSubView(this.settingsMainView);
+      });
+    }
+
     this.btnSettingsStats.addEventListener('click', () => {
       this.toggleStats();
     });
@@ -637,6 +687,105 @@ class ControlsManager {
     }
   }
 
+  /* ==========================================================================
+     Brightness Controls (50% to 200%)
+     ========================================================================== */
+  initBrightnessControls() {
+    if (this.customBrightnessSlider) {
+      this.customBrightnessSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        this.player.setBrightness(val);
+        this.updateBrightnessUI(val);
+      });
+    }
+
+    this.renderBrightnessOptions();
+    this.updateBrightnessUI(this.player.getBrightness ? this.player.getBrightness() : 1.0);
+  }
+
+  renderBrightnessOptions() {
+    if (!this.brightnessOptionsList) return;
+    const presets = [
+      { label: '50% (Meredup)', value: 0.5 },
+      { label: '75%', value: 0.75 },
+      { label: '100% (Normal)', value: 1.0 },
+      { label: '125% (Booster)', value: 1.25 },
+      { label: '150% (Booster)', value: 1.5 },
+      { label: '175% (Booster)', value: 1.75 },
+      { label: '200% (Maksimal Boost)', value: 2.0 }
+    ];
+
+    this.brightnessOptionsList.innerHTML = '';
+    const current = this.player.getBrightness ? this.player.getBrightness() : 1.0;
+
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'speed-option-btn';
+      btn.dataset.brightness = p.value;
+      const isMatch = Math.abs(current - p.value) < 0.02;
+      btn.innerHTML = `
+        <span>${p.label}</span>
+        <span class="speed-check-icon ${isMatch ? '' : 'hidden'}">✓</span>
+      `;
+
+      btn.addEventListener('click', () => {
+        this.player.setBrightness(p.value);
+        this.updateBrightnessUI(p.value);
+        this.showToast(`Kecerahan: ${Math.round(p.value * 100)}%`);
+      });
+
+      this.brightnessOptionsList.appendChild(btn);
+    });
+  }
+
+  updateBrightnessUI(val) {
+    const pct = Math.round(val * 100);
+    const text = pct === 100 ? '100% (Normal)' : (pct > 100 ? `${pct}% (Boost)` : `${pct}%`);
+    if (this.settingsCurrentBrightnessText) {
+      this.settingsCurrentBrightnessText.textContent = text;
+    }
+    if (this.customBrightnessValueText) {
+      this.customBrightnessValueText.textContent = `${pct}%`;
+    }
+    if (this.customBrightnessSlider) {
+      this.customBrightnessSlider.value = val;
+    }
+
+    if (this.brightnessOptionsList) {
+      const buttons = this.brightnessOptionsList.querySelectorAll('.speed-option-btn');
+      buttons.forEach(btn => {
+        const btnVal = parseFloat(btn.dataset.brightness);
+        const isMatch = Math.abs(btnVal - val) < 0.02;
+        btn.classList.toggle('active', isMatch);
+        const check = btn.querySelector('.speed-check-icon');
+        if (check) check.classList.toggle('hidden', !isMatch);
+      });
+    }
+  }
+
+  showBrightnessHud(val) {
+    if (!this.brightnessHud) return;
+    const pct = Math.round(val * 100);
+    if (this.brightnessHudText) {
+      this.brightnessHudText.textContent = pct > 100 ? `${pct}% (Boost)` : `${pct}%`;
+    }
+    if (this.brightnessHudFill) {
+      const fillPct = Math.min(100, Math.max(0, Math.round((val / 2.0) * 100)));
+      this.brightnessHudFill.style.width = `${fillPct}%`;
+    }
+    if (pct > 100) {
+      this.brightnessHud.classList.add('is-boosted');
+    } else {
+      this.brightnessHud.classList.remove('is-boosted');
+    }
+
+    this.brightnessHud.classList.remove('hidden');
+    clearTimeout(this.brightnessHudTimer);
+    this.brightnessHudTimer = setTimeout(() => {
+      this.brightnessHud.classList.add('hidden');
+    }, 1200);
+  }
+
   toggleSettings() {
     if (this.settingsMenu.classList.contains('hidden')) {
       this.showSubView(this.settingsMainView);
@@ -662,6 +811,7 @@ class ControlsManager {
       this.settingsAudioView,
       this.settingsSubView,
       this.settingsSeekView,
+      this.settingsBrightnessView,
       this.settingsQualityView
     ].forEach(v => {
       if (v) v.classList.add('hidden');
@@ -1112,42 +1262,141 @@ class ControlsManager {
   /* ==========================================================================
      Autohide Controls on Inactivity
      ========================================================================== */
+  showControls() {
+    if (this.controlsBar) {
+      this.controlsBar.classList.remove('faded');
+      this.controlsBar.style.opacity = '';
+      this.controlsBar.style.pointerEvents = '';
+    }
+    if (this.playerTopBar) this.playerTopBar.classList.remove('faded');
+    if (this.btnSkipIntroOverlay) this.btnSkipIntroOverlay.classList.remove('faded');
+    if (this.videoWrapper) {
+      this.videoWrapper.classList.remove('cursor-hidden');
+    }
+    document.body.classList.remove('cursor-hidden');
+    if (this.iframeMouseCatcher) {
+      this.iframeMouseCatcher.classList.remove('active');
+    }
+    this.isControlsFaded = false;
+  }
+
   initAutohide() {
-    const resetTimer = () => {
+    this.isHoveringControls = false;
+    this.iframeMouseCatcher = document.getElementById('iframeMouseCatcher');
+
+    const onEnterControls = () => {
+      this.isHoveringControls = true;
+      this.showControls();
+      clearTimeout(this.autohideTimer);
+    };
+
+    const onLeaveControls = (e) => {
+      if (e && e.relatedTarget && this.controlsBar && this.controlsBar.contains(e.relatedTarget)) {
+        return;
+      }
+      this.isHoveringControls = false;
+      resetTimer();
+    };
+
+    if (this.controlsBar) {
+      this.controlsBar.addEventListener('mouseenter', onEnterControls);
+      this.controlsBar.addEventListener('mouseleave', onLeaveControls);
+      this.controlsBar.addEventListener('mousemove', onEnterControls);
+      this.controlsBar.addEventListener('pointerenter', onEnterControls);
+      this.controlsBar.addEventListener('pointerdown', onEnterControls);
+    }
+    if (this.playerTopBar) {
+      this.playerTopBar.addEventListener('mouseenter', onEnterControls);
+      this.playerTopBar.addEventListener('mouseleave', onLeaveControls);
+    }
+
+    const resetTimer = (e) => {
       if (this.isLocked) {
         if (this.videoWrapper) {
           this.videoWrapper.classList.remove('cursor-hidden');
         }
+        document.body.classList.remove('cursor-hidden');
         return;
       }
 
-      if (this.isControlsFaded) {
-        this.controlsBar.classList.remove('faded');
-        if (this.playerTopBar) this.playerTopBar.classList.remove('faded');
-        if (this.btnSkipIntroOverlay) this.btnSkipIntroOverlay.classList.remove('faded');
-        this.videoWrapper.classList.remove('cursor-hidden');
-        this.isControlsFaded = false;
+      // Proximity detection: if cursor is near bottom (within 80px) or over controls / menus
+      let isNearControls = false;
+      if (e && typeof e.clientY === 'number') {
+        const distFromBottom = window.innerHeight - e.clientY;
+        if (distFromBottom <= 80) {
+          isNearControls = true;
+        }
+      }
+      if (e && e.target && typeof e.target.closest === 'function') {
+        if (e.target.closest('#controlsBar') || e.target.closest('#settingsMenu') || e.target.closest('#statsPanel')) {
+          isNearControls = true;
+        }
       }
 
+      // Dynamically toggle isHoveringControls so moving away into the video resets it
+      this.isHoveringControls = isNearControls;
+
+      this.showControls();
       clearTimeout(this.autohideTimer);
 
-      // Only autohide when video is playing and not hovering on controls
-      if (!this.player.video.paused && !this.isDraggingScrubber) {
+      const isPaused = !this.player.video || this.player.video.paused;
+      const isSettingsOpen = this.settingsMenu && !this.settingsMenu.classList.contains('hidden');
+      const isStatsOpen = this.statsPanel && !this.statsPanel.classList.contains('hidden');
+
+      // Only autohide when video is playing and not hovering on controls or interacting with menus
+      if (!isPaused && !this.isDraggingScrubber && !this.isHoveringControls && !isSettingsOpen && !isStatsOpen) {
         this.autohideTimer = setTimeout(() => {
-          if (!this.player.video.paused && !this.isDraggingScrubber && this.settingsMenu.classList.contains('hidden')) {
-            this.controlsBar.classList.add('faded');
+          const stillPaused = !this.player.video || this.player.video.paused;
+          const stillSettingsOpen = this.settingsMenu && !this.settingsMenu.classList.contains('hidden');
+          const stillStatsOpen = this.statsPanel && !this.statsPanel.classList.contains('hidden');
+
+          if (!stillPaused && !this.isDraggingScrubber && !this.isHoveringControls && !stillSettingsOpen && !stillStatsOpen) {
+            if (this.controlsBar) {
+              this.controlsBar.classList.add('faded');
+            }
             if (this.playerTopBar) this.playerTopBar.classList.add('faded');
             if (this.btnSkipIntroOverlay) this.btnSkipIntroOverlay.classList.add('faded');
-            this.videoWrapper.classList.add('cursor-hidden');
+            if (this.videoWrapper) this.videoWrapper.classList.add('cursor-hidden');
+            document.body.classList.add('cursor-hidden');
+            if (this.iframeMouseCatcher && this.player.playbackMode === 'iframe') {
+              this.iframeMouseCatcher.classList.add('active');
+            }
             this.isControlsFaded = true;
           }
         }, 2500);
       }
     };
 
-    window.addEventListener('mousemove', resetTimer);
-    window.addEventListener('keydown', resetTimer);
+    this.resetTimer = resetTimer;
+
+    // Attach listeners with capture on window and document so no child element can eat events
+    ['mousemove', 'pointermove', 'mousedown', 'pointerdown', 'wheel', 'touchstart', 'touchmove', 'keydown'].forEach(evt => {
+      window.addEventListener(evt, resetTimer, { capture: true, passive: true });
+    });
+    document.addEventListener('mousemove', resetTimer, { capture: true, passive: true });
+    document.addEventListener('pointermove', resetTimer, { capture: true, passive: true });
+
+    const playerStage = document.getElementById('playerView');
+    if (playerStage) {
+      playerStage.addEventListener('mousemove', resetTimer, { passive: true });
+      playerStage.addEventListener('pointermove', resetTimer, { passive: true });
+    }
+    if (this.videoWrapper) {
+      this.videoWrapper.addEventListener('mousemove', resetTimer, { passive: true });
+      this.videoWrapper.addEventListener('pointermove', resetTimer, { passive: true });
+      this.videoWrapper.addEventListener('mouseenter', resetTimer, { passive: true });
+    }
+    if (this.player && this.player.video) {
+      this.player.video.addEventListener('mousemove', resetTimer, { passive: true });
+      this.player.video.addEventListener('pointermove', resetTimer, { passive: true });
+    }
+    if (this.iframeMouseCatcher) {
+      this.iframeMouseCatcher.addEventListener('mousemove', resetTimer, { passive: true });
+      this.iframeMouseCatcher.addEventListener('pointermove', resetTimer, { passive: true });
+    }
+
     window.addEventListener('player:statechange', resetTimer);
+    window.addEventListener('player:medialoaded', resetTimer);
   }
 
   setTopBarInfo(title, episode = '') {
@@ -1247,6 +1496,10 @@ class ControlsManager {
 
     window.addEventListener('player:volumechange', (e) => {
       this.updateVolumeUI(e.detail.volume, e.detail.muted);
+    });
+
+    window.addEventListener('player:brightnesschange', (e) => {
+      this.updateBrightnessUI(e.detail.brightness);
     });
 
     window.addEventListener('player:ratechange', (e) => {

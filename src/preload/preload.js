@@ -80,9 +80,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   idlixInitiateStreamSession: (contentType, contentId) => ipcRenderer.invoke('idlix:initiateStreamSession', contentType, contentId),
   idlixClaimAndRedeemStream: (gateToken, unlockAt) => ipcRenderer.invoke('idlix:claimAndRedeemStream', gateToken, unlockAt),
   idlixGetStreamDirect: (contentType, contentId) => ipcRenderer.invoke('idlix:getStreamDirect', contentType, contentId),
+  idlixRenewStreamSession: (contentType, contentId) => ipcRenderer.invoke('idlix:renewStreamSession', contentType, contentId),
   idlixLogin: (identifier, password) => ipcRenderer.invoke('idlix:login', identifier, password),
   idlixLogout: () => ipcRenderer.invoke('idlix:logout'),
   idlixGetCurrentUser: () => ipcRenderer.invoke('idlix:getCurrentUser'),
+
+  // Comic APIs (BacaKomik & Komiktap 18+)
+  bacakomikGetHome: () => ipcRenderer.invoke('bacakomik:getHome'),
+  bacakomikGetList: (options) => ipcRenderer.invoke('bacakomik:getList', options),
+  bacakomikSearch: (query, page) => ipcRenderer.invoke('bacakomik:search', query, page),
+  bacakomikGetDetail: (slugOrUrl) => ipcRenderer.invoke('bacakomik:getDetail', slugOrUrl),
+  bacakomikGetChapter: (slugOrUrl) => ipcRenderer.invoke('bacakomik:getChapter', slugOrUrl),
+
+  komiktapGetHome: () => ipcRenderer.invoke('komiktap:getHome'),
+  komiktapSearch: (query, page) => ipcRenderer.invoke('komiktap:search', query, page),
+  komiktapGetDetail: (slugOrUrl) => ipcRenderer.invoke('komiktap:getDetail', slugOrUrl),
+  komiktapGetChapter: (slugOrUrl) => ipcRenderer.invoke('komiktap:getChapter', slugOrUrl),
 
   // Application Version
   getAppVersion: () => ipcRenderer.invoke('app:getVersion'),

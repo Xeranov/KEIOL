@@ -1630,8 +1630,8 @@ class IdlixManager {
         throw new Error('Tautan streaming tidak valid.');
       }
 
-      // Construct master HLS proxy URL via local media server
-      const proxyUrl = `http://127.0.0.1:${this.serverPort}/idlix-hls/master.m3u8?url=${encodeURIComponent(streamResult.streamUrl)}`;
+      // Construct master HLS proxy URL via local media server with session metadata for automatic 1-hour token renewal
+      const proxyUrl = `http://127.0.0.1:${this.serverPort}/idlix-hls/master.m3u8?url=${encodeURIComponent(streamResult.streamUrl)}&ct=${encodeURIComponent(contentType)}&cid=${encodeURIComponent(contentId)}`;
 
       const estDuration = (mediaObj.runtime && typeof mediaObj.runtime === 'number')
         ? mediaObj.runtime * 60
@@ -1653,8 +1653,16 @@ class IdlixManager {
         isHls: true,
         startTime: startTime || 0,
         duration: estDuration,
-        runtime: mediaObj.runtime || episodeObj?.runtime
+        runtime: mediaObj.runtime || episodeObj?.runtime,
+        source: 'idlix',
+        contentType,
+        contentId
       });
+
+      this.hideUnlockOverlay();
+      if (window.controlsManager && typeof window.controlsManager.showControls === 'function') {
+        window.controlsManager.showControls();
+      }
 
       // Automatically load and activate Indonesian subtitle if present
       if (streamResult.subtitles && streamResult.subtitles.length > 0) {

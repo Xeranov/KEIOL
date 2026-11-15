@@ -30,6 +30,7 @@ const STATIC_SHORTCUTS = [
   { category: 'display', label: 'Perbesar Tampilan (Zoom In)', keys: 'Ctrl + Plus / Scroll Up' },
   { category: 'display', label: 'Perkecil Tampilan (Zoom Out)', keys: 'Ctrl + Minus / Scroll Down' },
   { category: 'display', label: 'Reset Zoom Normal (100%)', keys: 'Ctrl + 0' },
+  { category: 'display', label: 'Atur Kecerahan (Booster)', keys: '[ / ] atau Shift + Scroll' },
   { category: 'display', label: 'Kunci / Buka Kunci Player', keys: 'Ctrl + L / Shift + L' },
   { category: 'display', label: 'Bantuan Pintasan Keyboard', keys: '?' }
 ];
@@ -486,7 +487,12 @@ class ShortcutsEngine {
       if (!this.player || !this.player.hasMedia()) return;
 
       // Play / Pause (Customizable)
+      // Spacebar is handled exclusively by gesturesEngine to support Hold for 2x Boost vs Quick Tap
       if (this.matchesKey(e, 'playPause')) {
+        if (e.code === 'Space' || e.key === ' ') {
+          return;
+        }
+        if (e.repeat) return;
         e.preventDefault();
         const isPlaying = this.player.togglePlayPause();
         if (window.gesturesEngine) window.gesturesEngine.showCenterFeedback(isPlaying ? 'play' : 'pause');
@@ -549,7 +555,33 @@ class ShortcutsEngine {
       if (this.matchesKey(e, 'mute')) {
         e.preventDefault();
         const isMuted = this.player.toggleMute();
-        if (this.controls) this.controls.showVolumeHud(isMuted ? 0 : this.player.video.volume);
+        if (this.controls) this.controls.showVolumeHud(isMuted ? 0 : this.player.getVolume());
+        return;
+      }
+
+      // Brightness Booster Hotkeys ('[' decreases, ']' increases, '\' resets)
+      if (!e.ctrlKey && !e.metaKey && (e.key === '[' || e.code === 'BracketLeft')) {
+        e.preventDefault();
+        const newBright = this.player.adjustBrightness(-0.05);
+        if (this.controls && typeof this.controls.showBrightnessHud === 'function') {
+          this.controls.showBrightnessHud(newBright);
+        }
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && (e.key === ']' || e.code === 'BracketRight')) {
+        e.preventDefault();
+        const newBright = this.player.adjustBrightness(0.05);
+        if (this.controls && typeof this.controls.showBrightnessHud === 'function') {
+          this.controls.showBrightnessHud(newBright);
+        }
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && (e.key === '\\' || e.code === 'Backslash')) {
+        e.preventDefault();
+        const newBright = this.player.setBrightness(1.0);
+        if (this.controls && typeof this.controls.showBrightnessHud === 'function') {
+          this.controls.showBrightnessHud(newBright);
+        }
         return;
       }
 

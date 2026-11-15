@@ -1,12 +1,12 @@
 {
   "name": "KEIOL",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.1.0 menghadirkan perombakan UI modern dengan sidebar navigasi kiri, search bar terintegrasi di titlebar, tab Beranda terpadu, pemutar Donghua yang diperbarui, dan optimasi performa navigasi cepat.",
+  "forceUpdateMessage": "Pembaruan v2.2.0 menghadirkan integrasi Perpustakaan Komik terpadu, perombakan desain antarmuka (UI Redesign) secara menyeluruh, serta peningkatan performa dan kontrol pemutar video.",
   "releaseDate": "2026-11-15",
-  "changelog": "- Sidebar Navigasi Kiri Modern: Navigasi utama (Beranda, Anime & Donghua, Film & Series, Unduhan, Daftar Putar, Pengaturan) dipindahkan ke sidebar kiri dengan sub-menu dropdown yang rapi.\n- Titlebar Search Global: Kotak pencarian global berada di tengah atas window bar, menampilkan hasil terintegrasi dari seluruh sumber (Video Lokal, Anime, Donghua, Film & Series) dengan slider horizontal dan opsi Lihat Selengkapnya.\n- Redesign Tab Beranda: Etalase terpadu konten promosi untuk Video Lokal, Anime, Donghua, dan Film & Series dengan kartu berukuran proporsional dan tombol jelajahi.\n- Perbaikan Pemutar & Sumber Donghua: Pembaruan domain dan scraping Ani-Chin ke anichin.ro, resolusi episode dinamis, dan kartu poster 9:16 yang konsisten di semua tampilan.\n- Tampilan Detail Anime Modern: Tata letak halaman detail anime diselaraskan dengan estetika Film & Series, dilengkapi banner backdrop dan daftar episode responsif.\n- Tab Appearance di Pengaturan: Kustomisasi tema warna aksen aplikasi dan preferensi visual antarmuka.\n- Optimasi Navigasi & Anti-Lag: Pembatalan request usang (cancellation token), debouncing pergantian tab/sub-tab, dan eliminasi gap sticky header pada Daftar Anime.",
+  "changelog": "- Integrasi Perpustakaan Komik & Reader: Membaca ribuan koleksi Manga, Manhwa, dan Manhua langsung di aplikasi dengan mode baca vertikal/webtoon mulus, navigasi chapter responsif, dan memory windowing hemat RAM.\n- Redesign Antarmuka Menyeluruh (UI Overhaul): Desain modern dengan sidebar navigasi kiri yang elegan, global search bar di titlebar atas, tata letak etalase beranda terpadu, dan opsi kustomisasi aksen tampilan.\n- Streaming Token Auto-Renewal: Pemutaran video dan serial daring tanpa lag atau macet dengan sistem perpanjangan token otomatis di latar belakang.\n- Volume Booster hingga 200%: Web Audio API GainNode amplifier untuk memperkuat audio video kecil hingga 200% dengan indikator HUD dinamis.\n- Brightness Booster: Pengaturan kecerahan layar dari 0.5x hingga 2.0x via menu pengaturan dan shortcut Shift + Scroll Wheel.\n- Gestur Tahan Spasi 2x Speed: Menahan tombol Space untuk mempercepat pemutaran 2x secara instan tanpa memicu play/pause.\n- Perbaikan Layar Penuh (Fullscreen): Kursor mouse otomatis menghilang setelah 2.5 detik pada mode Fullscreen dan kontrol pemutar langsung muncul kembali seketika mouse digerakkan.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.1.0/KEIOL-Setup-2.1.0.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.0/KEIOL-Setup-2.2.0.exe"
 }
 

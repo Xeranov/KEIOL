@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles/player.css">
   <link rel="stylesheet" href="styles/modals.css">
   <link rel="stylesheet" href="styles/gallery.css">
+  <link rel="stylesheet" href="styles/comic.css">
 </head>
 <body class="theme-dark">
   <!-- Application Startup Preloading Screen -->
@@ -68,7 +69,7 @@
           <svg viewBox="0 0 24 24" width="15" height="15" fill="#888">
             <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
           </svg>
-          <input type="text" id="inputSearchAnime" placeholder="Cari video lokal, anime, donghua, film, series..." aria-label="Cari koleksi">
+          <input type="text" id="inputSearchAnime" placeholder="Cari video lokal, anime, donghua, film, series, komik..." aria-label="Cari koleksi">
           <button id="btnClearGlobalSearch" class="btn-clear-search hidden" title="Hapus pencarian">&times;</button>
         </div>
       </div>
@@ -202,7 +203,15 @@
               </div>
             </div>
 
-            <!-- 4. Unduhan -->
+            <!-- 4. Komik (Manga, Manhwa & Manhua) -->
+            <button class="sidebar-nav-btn" id="tabComic" data-tab="comic" title="Komik (Manga &amp; Manhwa)">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+              </svg>
+              <span class="sidebar-label">Komik</span>
+            </button>
+
+            <!-- 5. Unduhan -->
             <button class="sidebar-nav-btn" id="tabDownloads" data-tab="downloads" title="Unduhan">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                 <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
@@ -515,6 +524,102 @@
         </div>
       </div>
 
+      <!-- VIEW: TAB KOMIK & WEBTOON (BACAKOMIK & KOMIKTAP 18+) -->
+      <div id="comicSection" class="comic-section hidden">
+        <!-- Comic Header Bar -->
+        <div class="comic-header-bar">
+          <div class="comic-header-title-wrap">
+            <div class="comic-brand-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+              </svg>
+            </div>
+            <div>
+              <h1 class="comic-header-title" id="comicHeaderTitle">Perpustakaan Komik</h1>
+              <div class="comic-header-subtitle" id="comicHeaderSubtitle">Baca ribuan koleksi Manga, Manhwa, dan Manhua terupdate</div>
+            </div>
+          </div>
+
+          <!-- Secret Tab Switcher (Komiktap 18+ Easter Egg, unlocked after 10x click on sidebar) -->
+          <div class="comic-source-switcher" id="comicSourceSwitcher">
+            <button class="comic-tab-btn active" id="tabSourceBacaKomik" data-source="bacakomik">
+              <span>BacaKomik</span>
+            </button>
+            <button class="comic-tab-btn hidden" id="tabSourceKomiktap" data-source="komiktap">
+              <span>Komiktap</span>
+              <span class="badge-18plus">18+</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Search Bar for Comic -->
+        <div class="comic-filter-bar">
+          <div class="comic-filter-pills" id="comicTypeFilterPills">
+            <button class="comic-pill active" data-type="">Semua</button>
+            <button class="comic-pill" data-type="manga">Manga</button>
+            <button class="comic-pill" data-type="manhwa">Manhwa</button>
+            <button class="comic-pill" data-type="manhua">Manhua</button>
+          </div>
+
+          <!-- Dedicated Search for Comic / 18+ -->
+          <div class="comic-search-box-18 hidden" id="comicSearchBox18">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="#888">
+              <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+            </svg>
+            <input type="text" id="inputComicSearch18" placeholder="Cari judul komik 18+...">
+          </div>
+        </div>
+
+        <!-- Comic Body -->
+        <div id="comicContentBody" class="comic-content-body">
+          <div class="web-loading-spinner hidden" id="comicLoadingSpinner">
+            <div class="yt-spinner"></div>
+            <span>Memuat perpustakaan komik...</span>
+          </div>
+
+          <!-- Shelf 1: Lanjutkan Membaca (Auto-hidden if no progress) -->
+          <div class="comic-shelf hidden" id="shelfContinueReading">
+            <div class="comic-shelf-header">
+              <div class="comic-shelf-title-wrap">
+                <h2 class="comic-shelf-title">Lanjutkan Membaca</h2>
+                <span class="comic-shelf-badge" id="comicContinueCount">0 komik</span>
+              </div>
+            </div>
+            <div class="comic-continue-grid" id="comicContinueGrid"></div>
+          </div>
+
+          <!-- Shelf 2: Komik Populer (Slider) -->
+          <div class="comic-shelf" id="shelfPopularComic">
+            <div class="comic-shelf-header">
+              <div class="comic-shelf-title-wrap">
+                <h2 class="comic-shelf-title">Komik Populer</h2>
+                <span class="comic-shelf-badge">Paling Banyak Dibaca</span>
+              </div>
+            </div>
+            <div class="comic-slider-wrapper">
+              <button class="comic-slider-arrow left" id="btnSlideComicPopLeft" aria-label="Geser Kiri">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="comic-horizontal-slider" id="comicSliderPopular"></div>
+              <button class="comic-slider-arrow right" id="btnSlideComicPopRight" aria-label="Geser Kanan">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Shelf 3: Update Terbaru / Katalog Komik (Grid) -->
+          <div class="comic-shelf" id="shelfLatestComic">
+            <div class="comic-shelf-header">
+              <div class="comic-shelf-title-wrap">
+                <h2 class="comic-shelf-title" id="comicLatestTitle">Rilis Episode Terbaru</h2>
+                <span class="comic-shelf-badge" id="comicLatestBadge">Update Hari Ini</span>
+              </div>
+            </div>
+            <div class="comic-grid" id="comicGridLatest"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- VIEW: TAB PENCARIAN GLOBAL (MULTI-SOURCE SEARCH) -->
       <div id="searchSection" class="search-section hidden">
         <div class="dedicated-tab-header search-tab-header">
@@ -535,6 +640,7 @@
           <button class="playlist-filter-btn" data-search-filter="donghua">Donghua (<span id="countSearchDonghua">0</span>)</button>
           <button class="playlist-filter-btn" data-search-filter="movies">Film (<span id="countSearchMovies">0</span>)</button>
           <button class="playlist-filter-btn" data-search-filter="series">Serial TV (<span id="countSearchSeries">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="comic">Komik (<span id="countSearchComic">0</span>)</button>
         </div>
 
         <!-- Wadah Hasil Pencarian -->
@@ -639,6 +745,26 @@
               </button>
               <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridSeries"></div>
               <button class="btn-slider-arrow btn-slider-right" data-target="searchGridSeries" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kategori 6: Komik (BacaKomik) -->
+          <div class="search-category-block hidden" id="searchBlockComic">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Komik</h2>
+                <span class="search-cat-count" id="searchCountComic">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridComic" id="btnExpandSearchComic">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridComic" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridComic"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridComic" aria-label="Geser ke Kanan">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
               </button>
             </div>
@@ -1168,6 +1294,7 @@
       <div class="video-wrapper" id="videoWrapper">
         <video id="mainVideo" playsinline preload="auto"></video>
         <iframe id="iframePlayer" class="iframe-player hidden" allowfullscreen allow="autoplay; encrypted-media"></iframe>
+        <div id="iframeMouseCatcher" class="iframe-mouse-catcher hidden"></div>
         
         <!-- Floating Lock / Unlock Overlay (Clean transparent padlock icon) -->
         <div id="floatingLockBadge" class="floating-lock-badge hidden">
@@ -1237,6 +1364,19 @@
             <div id="volumeHudFill" class="volume-hud-fill"></div>
           </div>
           <span id="volumeHudText" class="volume-hud-text">100%</span>
+        </div>
+
+        <!-- HUD Brightness Indicator -->
+        <div id="brightnessHud" class="volume-hud brightness-hud hidden">
+          <div class="volume-hud-icon" id="brightnessHudIcon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <path d="M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zm0-10c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z"/>
+            </svg>
+          </div>
+          <div class="volume-hud-bar">
+            <div id="brightnessHudFill" class="volume-hud-fill brightness-hud-fill"></div>
+          </div>
+          <span id="brightnessHudText" class="volume-hud-text">100%</span>
         </div>
 
         <!-- HUD Toast Message -->
@@ -1399,7 +1539,7 @@
                 </svg>
               </button>
               <div class="volume-slider-wrapper">
-                <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.01" value="1" aria-label="Tingkat Volume">
+                <input type="range" id="volumeSlider" class="volume-slider" min="0" max="2" step="0.01" value="1" aria-label="Tingkat Volume (hingga 200% Booster)">
               </div>
             </div>
 
@@ -1697,6 +1837,20 @@
           </div>
         </button>
 
+        <!-- Brightness Booster Menu Item (50% to 200%) -->
+        <button class="settings-item" id="btnSettingsBrightness" role="menuitem">
+          <div class="settings-item-label">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+              <path d="M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zm0-10c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z"/>
+            </svg>
+            <span>Kecerahan Layar</span>
+          </div>
+          <div class="settings-item-value">
+            <span id="settingsCurrentBrightnessText">100%</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </div>
+        </button>
+
         <button class="settings-item" id="btnSettingsAudio" role="menuitem">
           <div class="settings-item-label">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -1790,6 +1944,24 @@
         </div>
         <div class="speed-options-list" id="seekOptionsList">
           <!-- Populated dynamically via JS: 5, 10, 15, 20, 25, 30s -->
+        </div>
+      </div>
+
+      <!-- Brightness Submenu View (50% to 200%) -->
+      <div id="settingsBrightnessView" class="settings-view hidden">
+        <div class="settings-header">
+          <button class="btn-settings-back" id="btnBackFromBrightness" aria-label="Kembali ke Setelan">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+          </button>
+          <span>Kecerahan Layar (Booster)</span>
+        </div>
+        <div class="speed-options-list" id="brightnessOptionsList"></div>
+        <div class="custom-speed-section">
+          <div class="custom-speed-label">
+            <span>Slider Kecerahan:</span>
+            <span id="customBrightnessValueText">100%</span>
+          </div>
+          <input type="range" id="customBrightnessSlider" min="0.5" max="2.0" step="0.05" value="1.0" class="custom-speed-slider" aria-label="Slider Kecerahan Kustom">
         </div>
       </div>
 
@@ -2170,6 +2342,116 @@
     <!-- Idlix Quick Spinner (kept for DOM compatibility, display: none per user request) -->
     <div id="idlixQuickSpinner" class="idlix-quick-spinner hidden" aria-hidden="true"></div>
 
+    <!-- Comic Detail Modal Dialog (Root-Level Overlay) -->
+    <div class="comic-detail-modal-overlay hidden" id="comicDetailModalOverlay">
+      <div class="comic-detail-modal" id="comicDetailModal">
+        <button class="comic-detail-close-btn" id="btnComicDetailClose" title="Tutup Modal" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+        <div class="comic-detail-header">
+          <div class="comic-detail-poster-wrap">
+            <img class="comic-detail-poster" id="comicDetailPoster" src="" alt="Poster Komik">
+          </div>
+          <div class="comic-detail-meta">
+            <h2 class="comic-detail-title" id="comicDetailTitle">Judul Komik</h2>
+            <div class="comic-detail-badges" id="comicDetailBadges"></div>
+            <p class="comic-detail-synopsis" id="comicDetailSynopsis"></p>
+            <div class="comic-detail-actions">
+              <button class="btn-comic-primary" id="btnComicStartRead">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <span id="labelComicReadBtn">Mulai Membaca</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="comic-detail-body">
+          <div class="comic-chapters-header">
+            <span class="comic-chapters-count-label" id="comicChaptersCountLabel">Daftar Chapter</span>
+            <input type="text" class="comic-chapters-search-input" id="inputFilterChapters" placeholder="Cari chapter...">
+          </div>
+          <div class="comic-chapters-grid" id="comicChaptersGrid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Age Verification Modal (Komiktap 18+ Root-Level Overlay) -->
+    <div class="comic-age-modal-overlay hidden" id="comicAgeModalOverlay">
+      <div class="comic-age-modal">
+        <div class="comic-age-icon">18+</div>
+        <h2 class="comic-age-title">Peringatan Konten Dewasa</h2>
+        <p class="comic-age-desc">Halaman ini memuat komik &amp; manhwa khusus pembaca dewasa berusia 18 tahun ke atas. Harap konfirmasi usia Anda sebelum melanjutkan.</p>
+        <label class="comic-age-checkbox-wrap">
+          <input type="checkbox" id="checkAgeConfirm">
+          <span class="comic-age-checkbox-label">Saya menyatakan bahwa saya telah berusia 18 tahun ke atas.</span>
+        </label>
+        <div class="comic-age-btn-row">
+          <button class="btn-comic-age-cancel" id="btnAgeCancel">Batalkan</button>
+          <button class="btn-comic-age-confirm" id="btnAgeConfirm" disabled>Masuk ke Komiktap</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- FULLSCREEN WEBTOON READER VIEW -->
+  <div id="comicReaderView" class="comic-reader-view hidden" tabindex="-1">
+    <!-- Top Progress Bar (Fixed) -->
+    <div class="comic-reader-progress-bar">
+      <div class="comic-reader-progress-fill" id="comicReaderProgressFill"></div>
+    </div>
+
+    <!-- Floating Smart HUD (Auto-hides when reading) -->
+    <div class="comic-reader-hud" id="comicReaderHud">
+      <div class="comic-hud-left">
+        <button class="btn-comic-back" id="btnComicReaderBack" title="Kembali ke Perpustakaan" aria-label="Kembali ke Perpustakaan">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+          </svg>
+        </button>
+        <div class="comic-hud-info">
+          <h3 class="comic-hud-title" id="comicReaderHudTitle">Nama Komik</h3>
+          <span class="comic-hud-chapter" id="comicReaderHudChapter">Chapter 1</span>
+        </div>
+      </div>
+
+      <div class="comic-hud-center">
+        <select class="comic-hud-chapter-select" id="comicReaderChapterSelect" aria-label="Pilih Chapter"></select>
+      </div>
+
+      <div class="comic-hud-right">
+        <button class="comic-hud-btn" id="btnComicReaderWidth" title="Ubah Lebar Tampilan (Compact / Standar / Lebar / Penuh)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M4 18h16c.55 0 1-.45 1-1s-.45-1-1-1H4c-.55 0-1 .45-1 1s.45 1 1 1zm0-5h16c.55 0 1-.45 1-1s-.45-1-1-1H4c-.55 0-1 .45-1 1s.45 1 1 1zM3 7c0 .55.45 1 1 1h16c.55 0 1-.45 1-1s-.45-1-1-1H4c-.55 0-1 .45-1 1z"/>
+          </svg>
+          <span id="labelComicWidth">Standar</span>
+        </button>
+        <button class="comic-hud-btn" id="btnComicReaderFullscreen" title="Layar Penuh (F)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Webtoon Canvas (Scrollable Image List) -->
+    <div class="comic-reader-canvas width-standard" id="comicReaderCanvas">
+      <!-- Top banner for loading previous chapter -->
+      <div class="comic-prev-loader-bar hidden" id="comicPrevLoaderBar">
+        <button class="btn-load-prev-chapter" id="btnLoadPrevChapter">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
+          <span id="labelPrevChapterText">Muat Chapter Sebelumnya</span>
+        </button>
+      </div>
+
+      <!-- Container for comic chapters & pages -->
+      <div id="comicImagesContainer" class="comic-images-container"></div>
+
+      <!-- Bottom Infinite Scroll Loader -->
+      <div class="comic-infinite-loader hidden" id="comicNextLoader">
+        <div class="yt-spinner"></div>
+        <span id="comicNextLoaderText">Memuat chapter selanjutnya...</span>
+      </div>
+    </div>
   </div>
 
   <script src="js/hls.min.js"></script>
@@ -2181,6 +2463,7 @@
   <script src="js/library.js"></script>
   <script src="js/otakudesu.js"></script>
   <script src="js/idlix.js"></script>
+  <script src="js/comicManager.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

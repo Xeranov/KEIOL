@@ -7,6 +7,8 @@ const otakudesuService = require('./otakudesuService');
 const kusonimeService = require('./kusonimeService');
 const anichinService = require('./anichinService');
 const idlixService = require('./idlixService');
+const bacakomikService = require('./bacakomikService');
+const komiktapService = require('./komiktapService');
 const downloadManager = require('./downloadManager');
 const extractorService = require('./extractorService');
 const aniSkipService = require('./aniSkipService');
@@ -52,6 +54,10 @@ async function createWindow() {
       requestHeaders['Origin'] = 'https://ok.ru';
     } else if (url.includes('ani-chin.id')) {
       requestHeaders['Referer'] = 'https://ani-chin.id/';
+    } else if (url.includes('bacakomik.my') || url.includes('amatipolanyatirudesainnya') || url.includes('bukansiapasiapa')) {
+      requestHeaders['Referer'] = 'https://bacakomik.my/';
+    } else if (url.includes('komiktap.info') || url.includes('uqni.net')) {
+      requestHeaders['Referer'] = 'https://komiktap.info/';
     }
     callback({ cancel: false, requestHeaders });
   });
@@ -479,6 +485,10 @@ ipcMain.handle('idlix:getStreamDirect', async (_event, contentType, contentId) =
   return await idlixService.getStreamDirect(contentType, contentId);
 });
 
+ipcMain.handle('idlix:renewStreamSession', async (_event, contentType, contentId) => {
+  return await idlixService.renewStreamSession(contentType, contentId);
+});
+
 ipcMain.handle('idlix:login', async (_event, identifier, password) => {
   return await idlixService.login(identifier, password);
 });
@@ -520,6 +530,37 @@ ipcMain.handle('download:cancel', (_event, downloadId) => {
 
 ipcMain.handle('download:getActive', () => {
   return downloadManager.getActiveDownloads();
+});
+
+// IPC Handlers: BacaKomik Integration
+ipcMain.handle('bacakomik:getHome', async () => {
+  return await bacakomikService.getHome();
+});
+ipcMain.handle('bacakomik:getList', async (_event, options) => {
+  return await bacakomikService.getList(options);
+});
+ipcMain.handle('bacakomik:search', async (_event, query, page) => {
+  return await bacakomikService.search(query, page);
+});
+ipcMain.handle('bacakomik:getDetail', async (_event, slugOrUrl) => {
+  return await bacakomikService.getDetail(slugOrUrl);
+});
+ipcMain.handle('bacakomik:getChapter', async (_event, slugOrUrl) => {
+  return await bacakomikService.getChapter(slugOrUrl);
+});
+
+// IPC Handlers: Komiktap Integration (18+ Manhwa / Comic Source)
+ipcMain.handle('komiktap:getHome', async () => {
+  return await komiktapService.getHome();
+});
+ipcMain.handle('komiktap:search', async (_event, query, page) => {
+  return await komiktapService.search(query, page);
+});
+ipcMain.handle('komiktap:getDetail', async (_event, slugOrUrl) => {
+  return await komiktapService.getDetail(slugOrUrl);
+});
+ipcMain.handle('komiktap:getChapter', async (_event, slugOrUrl) => {
+  return await komiktapService.getChapter(slugOrUrl);
 });
 
 // IPC Handlers: Window Management

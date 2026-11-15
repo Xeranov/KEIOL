@@ -14,6 +14,8 @@ class MediaServer {
     this.server = null;
     this.port = 0;
     this.activeProcesses = new Map(); // reqId -> ChildProcess
+    this.idlixSessions = new Map(); // sid -> sessionObj
+    this.idlixRefreshPromises = new Map(); // sid -> in-flight renewal Promise
   }
 
   start() {
@@ -42,6 +44,15 @@ class MediaServer {
       } catch (e) {}
     }
     this.activeProcesses.clear();
+
+    // Clear active Idlix token renewal timers
+    for (const session of this.idlixSessions.values()) {
+      if (session.proactiveTimer) {
+        clearTimeout(session.proactiveTimer);
+      }
+    }
+    this.idlixSessions.clear();
+    this.idlixRefreshPromises.clear();
 
     if (this.server) {
       this.server.close();
@@ -76,6 +87,12 @@ class MediaServer {
         this.handleIdlixMaster(parsedUrl, req, res);
       } else if (pathname === '/idlix-hls/playlist.m3u8') {
         this.handleIdlixPlaylist(parsedUrl, req, res);
+      } else if (pathname === '/idlix-hls/segment') {
+        this.handleIdlixSegment(parsedUrl, req, res);
+      } else if (pathname === '/idlix-hls/session-status') {
+        this.handleIdlixSessionStatus(parsedUrl, req, res);
+      } else if (pathname === '/idlix-hls/close-session') {
+        this.handleIdlixCloseSession(parsedUrl, req, res);
       } else {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('Not Found');
@@ -453,29 +470,211 @@ class MediaServer {
     });
   }
 
+  registerIdlixSession({ sid, contentType, contentId, streamUrl, token, expiryTime }) {
+    if (!sid) return null;
+    let session = this.idlixSessions.get(sid);
+    if (session) {
+      if (streamUrl) session.streamUrl = streamUrl;
+      if (token) session.token = token;
+      if (expiryTime) session.expiryTime = expiryTime;
+      if (contentType) session.contentType = contentType;
+      if (contentId) session.contentId = contentId;
+      session.lastAccessTime = Date.now();
+    } else {
+      session = {
+        sid,
+        contentType: contentType || '',
+        contentId: contentId || '',
+        streamUrl: streamUrl || '',
+        token: token || '',
+        expiryTime: expiryTime || (Date.now() + 3550 * 1000),
+        lastAccessTime: Date.now(),
+        proactiveTimer: null
+      };
+      this.idlixSessions.set(sid, session);
+    }
+    this.scheduleProactiveRefresh(sid);
+    return session;
+  }
+
+  scheduleProactiveRefresh(sid) {
+    const session = this.idlixSessions.get(sid);
+    if (!session) return;
+    if (session.proactiveTimer) {
+      clearTimeout(session.proactiveTimer);
+      session.proactiveTimer = null;
+    }
+
+    // Refresh proactively 10 minutes before the 1-hour expiration (at minute 50)
+    // to guarantee 100% seamless playback with zero lag or buffering stalls.
+    const refreshTarget = session.expiryTime - 10 * 60 * 1000;
+    const timeUntilRefresh = refreshTarget - Date.now();
+    const delay = Math.max(10000, timeUntilRefresh);
+
+    session.proactiveTimer = setTimeout(async () => {
+      await this.triggerProactiveRefresh(sid);
+    }, delay);
+  }
+
+  async triggerProactiveRefresh(sid) {
+    const session = this.idlixSessions.get(sid);
+    if (!session) return;
+
+    // Only proactively refresh if active (requested segment within the last 5 minutes)
+    const idleTime = Date.now() - (session.lastAccessTime || 0);
+    if (idleTime > 5 * 60 * 1000) {
+      return;
+    }
+
+    try {
+      await this.refreshIdlixSessionToken(sid, true);
+    } catch (err) {
+      console.warn(`[MediaServer] Proactive token refresh failed for ${sid}:`, err.message);
+      if (session.expiryTime > Date.now()) {
+        session.proactiveTimer = setTimeout(() => this.triggerProactiveRefresh(sid), 60 * 1000);
+      }
+    }
+  }
+
+  async refreshIdlixSessionToken(sid, force = false) {
+    const session = this.idlixSessions.get(sid);
+    if (!session) return null;
+    if (!session.contentType || !session.contentId) {
+      return session.token;
+    }
+
+    if (this.idlixRefreshPromises.has(sid)) {
+      return await this.idlixRefreshPromises.get(sid);
+    }
+
+    const refreshPromise = (async () => {
+      try {
+        const idlixService = require('./idlixService');
+        const streamResult = await idlixService.renewStreamSession(session.contentType, session.contentId);
+        if (streamResult && streamResult.streamUrl) {
+          const u = new URL(streamResult.streamUrl);
+          const newToken = u.search.replace(/^\?/, '');
+          const match = newToken.match(/\.(\d{10})-/);
+          const newExpiry = match ? parseInt(match[1], 10) * 1000 : Date.now() + 3550 * 1000;
+
+          session.streamUrl = streamResult.streamUrl;
+          session.token = newToken;
+          session.expiryTime = newExpiry;
+          session.lastAccessTime = Date.now();
+
+          this.scheduleProactiveRefresh(sid);
+          return newToken;
+        }
+      } catch (err) {
+        console.warn(`[MediaServer] Failed to renew stream session for ${sid}:`, err.message);
+        throw err;
+      } finally {
+        this.idlixRefreshPromises.delete(sid);
+      }
+      return session.token;
+    })();
+
+    this.idlixRefreshPromises.set(sid, refreshPromise);
+    return await refreshPromise;
+  }
+
+  async ensureFreshIdlixToken(sid) {
+    const session = this.idlixSessions.get(sid);
+    if (!session) return null;
+    if (Date.now() >= session.expiryTime - 30 * 1000) {
+      return await this.refreshIdlixSessionToken(sid, true);
+    }
+    return session.token;
+  }
+
+  closeIdlixSession(sid) {
+    const session = this.idlixSessions.get(sid);
+    if (session) {
+      if (session.proactiveTimer) clearTimeout(session.proactiveTimer);
+      this.idlixSessions.delete(sid);
+    }
+    this.idlixRefreshPromises.delete(sid);
+  }
+
+  handleIdlixSessionStatus(parsedUrl, req, res) {
+    const sid = parsedUrl.searchParams.get('sid');
+    const session = sid ? this.idlixSessions.get(sid) : null;
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      active: !!session,
+      sid: session?.sid || null,
+      expiryTime: session?.expiryTime || null,
+      remainingSec: session?.expiryTime ? Math.max(0, Math.round((session.expiryTime - Date.now()) / 1000)) : 0
+    }));
+  }
+
+  handleIdlixCloseSession(parsedUrl, req, res) {
+    const sid = parsedUrl.searchParams.get('sid');
+    if (sid) this.closeIdlixSession(sid);
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({ ok: true }));
+  }
+
   async handleIdlixMaster(parsedUrl, req, res) {
-    const targetUrl = parsedUrl.searchParams.get('url');
+    let targetUrl = parsedUrl.searchParams.get('url');
     if (!targetUrl) {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
       return res.end('Missing url parameter');
     }
     try {
+      const ct = parsedUrl.searchParams.get('ct');
+      const cid = parsedUrl.searchParams.get('cid');
+      let sid = parsedUrl.searchParams.get('sid');
+      if (!sid && ct && cid) {
+        sid = `${ct}:${cid}`;
+      }
+
       const u = new URL(targetUrl);
       const token = u.search.replace(/^\?/, '');
-      const origin = u.origin;
 
+      if (sid && token) {
+        const match = token.match(/\.(\d{10})-/);
+        const expiryTime = match ? parseInt(match[1], 10) * 1000 : Date.now() + 3550 * 1000;
+        this.registerIdlixSession({
+          sid,
+          contentType: ct,
+          contentId: cid,
+          streamUrl: targetUrl,
+          token,
+          expiryTime
+        });
+      }
+
+      if (sid && this.idlixSessions.has(sid)) {
+        const session = this.idlixSessions.get(sid);
+        session.lastAccessTime = Date.now();
+        if (Date.now() >= session.expiryTime - 30 * 1000) {
+          try {
+            await this.ensureFreshIdlixToken(sid);
+            if (session.streamUrl) targetUrl = session.streamUrl;
+          } catch (e) {}
+        }
+      }
+
+      const sidParam = sid ? `&sid=${encodeURIComponent(sid)}` : '';
       const manifestText = await this.fetchRemoteText(targetUrl);
       const rewritten = manifestText.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         if (line.includes('URI="')) {
           return line.replace(/URI="([^"]+)"/, (m, rel) => {
             const subUrl = new URL(rel, targetUrl).href;
-            return `URI="http://127.0.0.1:${this.port}/idlix-hls/playlist.m3u8?url=${encodeURIComponent(subUrl)}&token=${encodeURIComponent(token)}"`;
+            return `URI="http://127.0.0.1:${this.port}/idlix-hls/playlist.m3u8?url=${encodeURIComponent(subUrl)}&token=${encodeURIComponent(token)}${sidParam}"`;
           });
         }
         if (trimmed && !trimmed.startsWith('#')) {
           const subUrl = new URL(trimmed, targetUrl).href;
-          return `http://127.0.0.1:${this.port}/idlix-hls/playlist.m3u8?url=${encodeURIComponent(subUrl)}&token=${encodeURIComponent(token)}`;
+          return `http://127.0.0.1:${this.port}/idlix-hls/playlist.m3u8?url=${encodeURIComponent(subUrl)}&token=${encodeURIComponent(token)}${sidParam}`;
         }
         return line;
       }).join('\n');
@@ -495,7 +694,19 @@ class MediaServer {
 
   async handleIdlixPlaylist(parsedUrl, req, res) {
     const subUrl = parsedUrl.searchParams.get('url');
-    const token = parsedUrl.searchParams.get('token') || '';
+    const sid = parsedUrl.searchParams.get('sid');
+    let session = sid ? this.idlixSessions.get(sid) : null;
+    if (session) {
+      session.lastAccessTime = Date.now();
+      if (Date.now() >= session.expiryTime - 30 * 1000) {
+        try {
+          await this.ensureFreshIdlixToken(sid);
+        } catch (e) {
+          console.warn('[MediaServer] Notice renewing token in playlist:', e.message);
+        }
+      }
+    }
+    const token = (session && session.token) || parsedUrl.searchParams.get('token') || '';
     if (!subUrl) {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
       return res.end('Missing url parameter');
@@ -505,17 +716,25 @@ class MediaServer {
       const fullUrl = token ? `${subUrl}${sep}${token}` : subUrl;
       const playlistText = await this.fetchRemoteText(fullUrl);
 
+      const sidParam = sid ? `&sid=${encodeURIComponent(sid)}` : '';
+
       const rewritten = playlistText.split(/\r?\n/).map(line => {
         const trimmed = line.trim();
         if (line.startsWith('#EXT-X-MAP:URI="')) {
           return line.replace(/URI="([^"]+)"/, (m, uri) => {
             const abs = new URL(uri, subUrl).href;
+            if (sid) {
+              return `URI="http://127.0.0.1:${this.port}/idlix-hls/segment?url=${encodeURIComponent(abs)}${sidParam}"`;
+            }
             const s = abs.includes('?') ? '&' : '?';
             return `URI="${abs}${token ? s + token : ''}"`;
           });
         }
         if (trimmed && !trimmed.startsWith('#')) {
           const abs = new URL(trimmed, subUrl).href;
+          if (sid) {
+            return `http://127.0.0.1:${this.port}/idlix-hls/segment?url=${encodeURIComponent(abs)}${sidParam}`;
+          }
           const s = abs.includes('?') ? '&' : '?';
           return `${abs}${token ? s + token : ''}`;
         }
@@ -533,6 +752,98 @@ class MediaServer {
       }
       res.end(`Idlix playlist proxy error: ${err.message}`);
     }
+  }
+
+  async handleIdlixSegment(parsedUrl, req, res) {
+    const segUrl = parsedUrl.searchParams.get('url');
+    const sid = parsedUrl.searchParams.get('sid');
+    if (!segUrl) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      return res.end('Missing url parameter');
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    let session = sid ? this.idlixSessions.get(sid) : null;
+    if (session) {
+      session.lastAccessTime = Date.now();
+      if (Date.now() >= session.expiryTime - 30 * 1000) {
+        try {
+          await this.ensureFreshIdlixToken(sid);
+        } catch (e) {
+          console.warn('[MediaServer] Notice ensuring fresh token for segment:', e.message);
+        }
+      }
+    }
+
+    let currentToken = (session && session.token) || parsedUrl.searchParams.get('token') || '';
+
+    const executeRequest = (retry = true) => {
+      const sep = segUrl.includes('?') ? '&' : '?';
+      const targetWithToken = currentToken ? `${segUrl}${sep}${currentToken}` : segUrl;
+      const isHttps = targetWithToken.startsWith('https:');
+      const client = isHttps ? require('https') : require('http');
+
+      const headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Referer': 'https://z2.idlixku.com/',
+        'Origin': 'https://z2.idlixku.com',
+        'Accept': '*/*'
+      };
+      if (req.headers.range) {
+        headers['Range'] = req.headers.range;
+      }
+
+      const upstreamReq = client.get(targetWithToken, { headers }, async (upstreamRes) => {
+        // If 401 Unauthorized or 403 Forbidden and retry allowed, immediately refresh token and retry
+        if ((upstreamRes.statusCode === 401 || upstreamRes.statusCode === 403) && retry && sid) {
+          upstreamRes.resume();
+          console.log(`[MediaServer] Segment returned HTTP ${upstreamRes.statusCode} for ${sid}, refreshing token immediately...`);
+          try {
+            const newToken = await this.refreshIdlixSessionToken(sid, true);
+            if (newToken) {
+              currentToken = newToken;
+              return executeRequest(false);
+            }
+          } catch (renewErr) {
+            console.warn('[MediaServer] Emergency token renewal failed:', renewErr.message);
+          }
+        }
+
+        const forwardHeaders = {
+          'Access-Control-Allow-Origin': '*'
+        };
+        if (upstreamRes.headers['content-type']) forwardHeaders['Content-Type'] = upstreamRes.headers['content-type'];
+        if (upstreamRes.headers['content-length']) forwardHeaders['Content-Length'] = upstreamRes.headers['content-length'];
+        if (upstreamRes.headers['content-range']) forwardHeaders['Content-Range'] = upstreamRes.headers['content-range'];
+        if (upstreamRes.headers['accept-ranges']) forwardHeaders['Accept-Ranges'] = upstreamRes.headers['accept-ranges'];
+
+        res.writeHead(upstreamRes.statusCode, forwardHeaders);
+        upstreamRes.pipe(res);
+      });
+
+      upstreamReq.on('error', (err) => {
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          res.end(`Segment fetch error: ${err.message}`);
+        }
+      });
+
+      req.on('close', () => {
+        if (!res.writableEnded) {
+          upstreamReq.destroy();
+        }
+      });
+    };
+
+    executeRequest(true);
   }
 
   fetchRemoteText(url) {

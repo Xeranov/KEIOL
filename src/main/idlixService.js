@@ -428,6 +428,19 @@ class IdlixService {
   }
 
   /**
+   * Renew streaming session and acquire a fresh 1-hour HLS stream token.
+   * Bypasses unlock cache so a brand-new gateToken and redeem URL are obtained.
+   */
+  async renewStreamSession(contentType, contentId) {
+    if (!contentType || !contentId) {
+      throw new Error('contentType and contentId are required for token renewal');
+    }
+    const cacheKey = `${contentType}:${contentId}`;
+    this.activeUnlocks.delete(cacheKey);
+    return await this.getStreamDirect(contentType, contentId);
+  }
+
+  /**
    * Log into Idlix account using identifier (username/email) and password.
    * Unlocks 1080p and 4K playback.
    */

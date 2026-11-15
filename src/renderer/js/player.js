@@ -19,12 +19,26 @@ class VidPlayerCore {
     this.streamSeekOffset = 0; // Offset in seconds when streaming via FFmpeg
     this.originalSpeedBeforeBoost = 1.0;
     this.isBoostActive = false;
+    this.wasPausedBeforeBoost = false;
     const savedSpeed = parseFloat(localStorage.getItem('keiol_pref_speed') || '1.0');
     this.normalPlaybackRate = isNaN(savedSpeed) ? 1.0 : savedSpeed;
     this.availableQualities = [];
     this.currentQuality = null;
     this.currentSkipIntervals = null;
     this.hlsInstance = null;
+
+    // Volume & Audio Booster (up to 200%)
+    this.currentVolume = 1.0;
+    this.audioCtx = null;
+    this.audioSourceNode = null;
+    this.gainNode = null;
+
+    // Brightness Booster (50% to 200%)
+    const savedBrightness = parseFloat(localStorage.getItem('keiol_pref_brightness') || '1.0');
+    this.brightness = isNaN(savedBrightness) ? 1.0 : Math.max(0.5, Math.min(2.0, savedBrightness));
+    if (this.brightness !== 1.0) {
+      this.video.style.filter = `brightness(${this.brightness})`;
+    }
 
     // Ensure audio pitch is preserved when playing fast (up to 4x)
     if ('preservesPitch' in this.video) {
@@ -116,7 +130,7 @@ class VidPlayerCore {
 
     this.video.addEventListener('volumechange', () => {
       window.dispatchEvent(new CustomEvent('player:volumechange', {
-        detail: { volume: this.video.volume, muted: this.video.muted }
+        detail: { volume: this.getVolume(), muted: this.video.muted }
       }));
     });
 
@@ -418,32 +432,112 @@ class VidPlayerCore {
 
     if (active) {
       this.isBoostActive = true;
-      this.originalSpeedBeforeBoost = this.video.playbackRate;
+      this.originalSpeedBeforeBoost = this.video.playbackRate || 1.0;
+      this.wasPausedBeforeBoost = this.video.paused;
       this.video.playbackRate = 2.0;
+      if (this.wasPausedBeforeBoost) {
+        this.video.play().catch(() => {});
+      }
       window.dispatchEvent(new CustomEvent('player:boost', { detail: { active: true, rate: 2.0 } }));
     } else {
       this.isBoostActive = false;
-      this.video.playbackRate = this.originalSpeedBeforeBoost;
-      window.dispatchEvent(new CustomEvent('player:boost', { detail: { active: false, rate: this.originalSpeedBeforeBoost } }));
+      this.video.playbackRate = this.originalSpeedBeforeBoost || 1.0;
+      if (this.wasPausedBeforeBoost) {
+        this.video.pause();
+        this.wasPausedBeforeBoost = false;
+      }
+      window.dispatchEvent(new CustomEvent('player:boost', { detail: { active: false, rate: this.originalSpeedBeforeBoost || 1.0 } }));
+    }
+  }
+
+  ensureAudioBooster() {
+    if (this.audioCtx && this.gainNode) {
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+      return;
+    }
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      this.audioCtx = new AudioContextClass();
+      this.audioSourceNode = this.audioCtx.createMediaElementSource(this.video);
+      this.gainNode = this.audioCtx.createGain();
+      this.audioSourceNode.connect(this.gainNode);
+      this.gainNode.connect(this.audioCtx.destination);
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[Player] Audio booster error:', err);
     }
   }
 
   setVolume(vol) {
-    const clamped = Math.max(0, Math.min(1, vol));
-    this.video.volume = clamped;
+    const clamped = Math.max(0, Math.min(2.0, Math.round(vol * 100) / 100));
+    this.currentVolume = clamped;
+
+    if (clamped > 1.0) {
+      this.ensureAudioBooster();
+      this.video.volume = 1.0;
+      if (this.gainNode) {
+        this.gainNode.gain.value = clamped;
+      }
+    } else {
+      this.video.volume = clamped;
+      if (this.gainNode) {
+        this.gainNode.gain.value = 1.0;
+      }
+    }
+
     if (clamped > 0 && this.video.muted) {
       this.video.muted = false;
     }
+
+    window.dispatchEvent(new CustomEvent('player:volumechange', {
+      detail: { volume: clamped, muted: this.video.muted }
+    }));
     return clamped;
   }
 
+  getVolume() {
+    return this.currentVolume !== undefined ? this.currentVolume : this.video.volume;
+  }
+
   adjustVolume(delta) {
-    return this.setVolume(this.video.volume + delta);
+    return this.setVolume(this.getVolume() + delta);
   }
 
   toggleMute() {
     this.video.muted = !this.video.muted;
+    window.dispatchEvent(new CustomEvent('player:volumechange', {
+      detail: { volume: this.getVolume(), muted: this.video.muted }
+    }));
     return this.video.muted;
+  }
+
+  /**
+   * Brightness Booster (50% to 200%)
+   */
+  setBrightness(val) {
+    const clamped = Math.max(0.5, Math.min(2.0, Math.round(val * 100) / 100));
+    this.brightness = clamped;
+    this.video.style.filter = `brightness(${clamped})`;
+    try {
+      localStorage.setItem('keiol_pref_brightness', clamped.toString());
+    } catch (e) {}
+    window.dispatchEvent(new CustomEvent('player:brightnesschange', {
+      detail: { brightness: clamped }
+    }));
+    return clamped;
+  }
+
+  getBrightness() {
+    return this.brightness !== undefined ? this.brightness : 1.0;
+  }
+
+  adjustBrightness(delta) {
+    return this.setBrightness(this.getBrightness() + delta);
   }
 
   stepFrame(direction) {
@@ -730,7 +824,13 @@ class VidPlayerCore {
         const hls = new window.Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          backBufferLength: 90
+          backBufferLength: 90,
+          fragLoadingTimeOut: 30000,
+          manifestLoadingTimeOut: 30000,
+          levelLoadingTimeOut: 30000,
+          fragLoadingMaxRetry: 6,
+          manifestLoadingMaxRetry: 6,
+          levelLoadingMaxRetry: 6
         });
         this.hlsInstance = hls;
 
@@ -826,6 +926,9 @@ class VidPlayerCore {
                 this.hlsInstance = null;
                 break;
             }
+          } else if (data.details === window.Hls?.ErrorDetails?.BUFFER_STALLED_ERROR) {
+            console.warn('[Hls] Buffer stalled, resuming startLoad()...');
+            hls.startLoad();
           }
         });
       } else {

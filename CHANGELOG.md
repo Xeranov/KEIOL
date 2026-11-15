@@ -4,6 +4,36 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.2.0] - 2026-11-15
+
+### Ditambahkan (Added)
+- **Integrasi Perpustakaan Komik & Reader Terpadu**:
+  - Fitur membaca ribuan koleksi komik Manga, Manhwa, dan Manhua langsung di dalam aplikasi.
+  - Reader vertikal/webtoon yang responsif dan mulus dengan navigasi bab cepat dan pintasan keyboard (Panah Kiri/Kanan, F untuk Layar Penuh, Esc untuk keluar).
+  - Mode baca terproteksi usia dengan dialog verifikasi untuk konten khusus dewasa.
+  - Arsitektur *memory windowing* hemat RAM (maksimal 2 bab aktif di DOM, bab sebelumnya/sesudahnya dilepas secara dinamis saat digulir) untuk menjaga performa tetap stabil dan ringan.
+- **Redesign Antarmuka Menyeluruh (Complete UI Overhaul)**:
+  - Sidebar navigasi kiri modern dan rapi (Beranda, Anime & Animasi, Film & Series, Perpustakaan Komik, Unduhan, Daftar Putar, Pengaturan) dengan sub-menu dropdown.
+  - Bilah pencarian global (*Global Search*) di bagian tengah titlebar atas yang mengintegrasikan hasil pencarian dari video lokal, streaming anime, film, serial TV, dan komik.
+  - Tampilan etalase Beranda baru yang proporsional dengan kartu horizontal berukuran konsisten dan tombol jelajahi.
+  - Opsi kustomisasi tema dan aksen warna antarmuka aplikasi di tab Pengaturan.
+- **Volume Booster hingga 200%**:
+  - Penguat audio berbasis Web Audio API `GainNode` untuk memperbesar volume video dengan audio rekaman kecil hingga 200%.
+  - Slider volume kini meluas hingga 200% dengan indikator HUD dinamis dan penanda status boosted oranye.
+- **Brightness Booster (Pengatur Kecerahan Video)**:
+  - Pengaturan kecerahan layar dari 0.5x hingga 2.0x via sub-menu pengaturan pemutar dan pintasan cepat `Shift + Scroll Wheel`.
+- **Pintasan Tahan Spasi 2x Speed**:
+  - Menahan tombol `Space` kini memicu kecepatan 2x secara mulus (*2x Speed Boost*) dan otomatis kembali ke kecepatan normal saat tombol dilepas, tanpa memicu jeda/putar (*play/pause*).
+
+### Diperbaiki (Fixed)
+- **Streaming Token Auto-Renewal Tanpa Jeda**:
+  - Pemutaran video dan serial daring kini berjalan tanpa lag atau terhenti (*stuck*) setelah durasi pemutaran panjang via sistem perpanjangan token otomatis di latar belakang.
+- **Autohide Kursor & Tampilan Kontrol Layar Penuh (Fullscreen)**:
+  - Kursor mouse kini menghilang secara otomatis setelah 2.5 detik pada mode Fullscreen, termasuk saat kursor berada di atas area teks subtitle.
+  - Menggerakkan mouse di mode Fullscreen langsung memunculkan kembali bilah kontrol pemutar seketika tanpa terhalang layer pemutar.
+
+---
+
 ## [2.0.1] - 2026-11-15
 
 ### Ditambahkan (Added)

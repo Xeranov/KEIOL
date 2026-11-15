@@ -244,8 +244,36 @@ if (step24.status !== 0) {
   process.exit(step24.status || 1);
 }
 
+console.log('\nSTEP 25: Testing Comic Library & Webtoon Reader Features (BacaKomik, Secret 18+ Easter Egg, Infinite Scroll, Memory Cleanup, Search)...');
+const step25 = spawnSync(electronBin, [path.join(__dirname, 'test_comic_features.js')], {
+  env,
+  stdio: 'inherit'
+});
+if (step25.status !== 0) {
+  console.error('\n❌ Step 25 (Comic Features) failed with exit code:', step25.status);
+  process.exit(step25.status || 1);
+}
+
+console.log('\nSTEP 26: Testing Idlix 1-Hour Token Auto-Renewal & Seamless Segment Streaming...');
+const step26 = spawnSync(process.execPath, [path.join(__dirname, 'test_idlix_token_renewal.js')], {
+  stdio: 'inherit'
+});
+if (step26.status !== 0) {
+  console.error('\n❌ Step 26 (Idlix Token Renewal) failed with exit code:', step26.status);
+  process.exit(step26.status || 1);
+}
+
+console.log('\nSTEP 27: Testing Volume Booster (up to 200%), Brightness Booster, Space Hold 2x & Mouse Move Autohide...');
+const step27 = spawnSync(process.execPath, [path.join(__dirname, 'test_boosters_and_gestures.js')], {
+  stdio: 'inherit'
+});
+if (step27.status !== 0) {
+  console.error('\n❌ Step 27 (Boosters & Gestures) failed with exit code:', step27.status);
+  process.exit(step27.status || 1);
+}
+
 console.log('\n==================================================');
-console.log('🎉 ALL 24 TEST SUITES PASSED: READY FOR PRODUCTION USE!');
+console.log('🎉 ALL 27 TEST SUITES PASSED: READY FOR PRODUCTION USE!');
 console.log('==================================================');
 
 

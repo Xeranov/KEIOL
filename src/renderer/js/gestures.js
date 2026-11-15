@@ -90,8 +90,10 @@ class GesturesEngine {
       }
     });
 
-    // Handle mouse leaving window while holding
+    // Handle mouse leaving window or window losing focus while holding
     window.addEventListener('blur', () => {
+      clearTimeout(this.mouseHoldTimer);
+      clearTimeout(this.spaceHoldTimer);
       if (this.isMouseHolding) {
         this.isMouseHolding = false;
         this.player.setBoost2x(false);
@@ -100,6 +102,8 @@ class GesturesEngine {
         this.isSpaceHolding = false;
         this.player.setBoost2x(false);
       }
+      this.spaceDownTime = 0;
+      this.mouseDownTime = 0;
     });
   }
 
@@ -129,52 +133,68 @@ class GesturesEngine {
       if (e.altKey) return;
       if (window.controlsManager && window.controlsManager.isLocked) return;
 
-      // Only capture Spacebar when not typing in an input
-      if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
-        e.preventDefault();
+      const isSpace = e.code === 'Space' || e.key === ' ';
+      if (!isSpace) return;
 
-        // First keydown event (not keyboard repeat)
-        if (!e.repeat && this.spaceDownTime === 0) {
-          this.spaceDownTime = Date.now();
-          this.isSpaceHolding = false;
+      // Only ignore if typing inside input, textarea, or contenteditable
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {
+        return;
+      }
 
-          clearTimeout(this.spaceHoldTimer);
-          this.spaceHoldTimer = setTimeout(() => {
-            if (this.player.hasMedia()) {
-              this.isSpaceHolding = true;
-              this.player.setBoost2x(true);
-            }
-          }, this.HOLD_THRESHOLD_MS);
-        }
+      // Blur focused buttons or interactive controls to prevent native space-click trigger
+      if (document.activeElement && (document.activeElement.tagName === 'BUTTON' || document.activeElement.getAttribute('role') === 'button')) {
+        document.activeElement.blur();
+      }
+
+      e.preventDefault();
+
+      // First keydown event (not keyboard auto-repeat)
+      if (!e.repeat && this.spaceDownTime === 0) {
+        this.spaceDownTime = Date.now();
+        this.isSpaceHolding = false;
+
+        clearTimeout(this.spaceHoldTimer);
+        this.spaceHoldTimer = setTimeout(() => {
+          if (this.player.hasMedia()) {
+            this.isSpaceHolding = true;
+            this.player.setBoost2x(true);
+          }
+        }, this.HOLD_THRESHOLD_MS);
       }
     });
 
     window.addEventListener('keyup', (e) => {
       if (e.altKey) return;
       if (window.controlsManager && window.controlsManager.isLocked) return;
-      if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
-        e.preventDefault();
-        clearTimeout(this.spaceHoldTimer);
 
-        if (this.isSpaceHolding) {
-          // Exiting hold boost
-          this.isSpaceHolding = false;
-          this.player.setBoost2x(false);
-          this.spaceDownTime = 0;
-          return;
-        }
+      const isSpace = e.code === 'Space' || e.key === ' ';
+      if (!isSpace) return;
 
-        // Quick press (single tap) -> Toggle Play / Pause
-        if (this.spaceDownTime > 0) {
-          const pressDuration = Date.now() - this.spaceDownTime;
-          if (pressDuration < this.HOLD_THRESHOLD_MS && this.player.hasMedia()) {
-            const isPlaying = this.player.togglePlayPause();
-            this.showCenterFeedback(isPlaying ? 'play' : 'pause');
-          }
-        }
-
-        this.spaceDownTime = 0;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {
+        return;
       }
+
+      e.preventDefault();
+      clearTimeout(this.spaceHoldTimer);
+
+      if (this.isSpaceHolding) {
+        // Exiting hold boost
+        this.isSpaceHolding = false;
+        this.player.setBoost2x(false);
+        this.spaceDownTime = 0;
+        return;
+      }
+
+      // Quick press (single tap < 200ms) -> Toggle Play / Pause
+      if (this.spaceDownTime > 0) {
+        const pressDuration = Date.now() - this.spaceDownTime;
+        if (pressDuration < this.HOLD_THRESHOLD_MS && this.player.hasMedia()) {
+          const isPlaying = this.player.togglePlayPause();
+          this.showCenterFeedback(isPlaying ? 'play' : 'pause');
+        }
+      }
+
+      this.spaceDownTime = 0;
     });
   }
 

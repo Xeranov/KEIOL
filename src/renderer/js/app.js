@@ -22,6 +22,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.initIdlix(player, window.libraryManager);
   }
 
+  if (window.comicManager && typeof window.comicManager.init === 'function') {
+    await window.comicManager.init();
+  }
+
   // Preload web catalog saat startup loading screen aktif
   if (startupLoadingEl) {
     const btnSkipStartupLoading = document.getElementById('btnSkipStartupLoading');
