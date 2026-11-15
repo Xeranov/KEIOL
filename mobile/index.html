@@ -111,6 +111,7 @@
     <!-- Video Surface -->
     <div id="player-surface" class="player-surface">
       <video id="main-video" playsinline webkit-playsinline></video>
+      <iframe id="main-iframe" class="main-iframe hidden" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
       <div id="subtitle-display" class="subtitle-display"></div>
       
       <!-- Gesture Feedback Indicators -->
@@ -138,6 +139,13 @@
         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
       </svg>
     </button>
+
+    <!-- Dedicated Player Loading Screen -->
+    <div id="player-loading-overlay" class="player-loading-overlay hidden">
+      <div class="player-loading-spinner"></div>
+      <div id="player-loading-title" class="player-loading-title">Memuat Video</div>
+      <div id="player-loading-status" class="player-loading-status">Menghubungkan ke siaran...</div>
+    </div>
 
     <!-- Player Controls Overlay (Auto-Hides) -->
     <div id="player-controls" class="player-controls">
@@ -246,6 +254,7 @@
           <div id="scrubber-progress" class="scrubber-progress"></div>
         </div>
         <div class="bottom-actions-row">
+          <button id="btn-skip-85s" class="text-pill-btn" aria-label="Lewati 85 Detik">+85s</button>
           <button id="btn-aspect-ratio" class="text-pill-btn">Fit</button>
           <button id="btn-fullscreen-toggle" class="icon-btn" aria-label="Layar Penuh">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">

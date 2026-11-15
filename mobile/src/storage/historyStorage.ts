@@ -171,27 +171,38 @@ class HistoryStorage {
   }
 
   /**
-   * Dapatkan progres tontonan berdasarkan episodeUrl
+   * Dapatkan progres tontonan berdasarkan episodeUrl atau chapterUrl
    */
   public getProgress(episodeUrl: string): HistoryItem | null {
     if (!episodeUrl) return null;
     const all = this.load();
-    return all[episodeUrl] || null;
-  }
+    if (all[episodeUrl]) return all[episodeUrl];
 
-  /**
-   * Dapatkan progres komik berdasarkan slug komik
-   */
-  public getComicProgress(comicSlug: string): HistoryItem | null {
-    if (!comicSlug) return null;
-    const all = this.load();
     for (const key of Object.keys(all)) {
       const item = all[key];
-      if (item.animeSlug === comicSlug) {
+      if (item.episodeUrl === episodeUrl || item.chapterUrl === episodeUrl || item.url === episodeUrl || key.includes(episodeUrl)) {
         return item;
       }
     }
     return null;
+  }
+
+  /**
+   * Dapatkan progres komik berdasarkan slug komik (terbaru yang dibaca)
+   */
+  public getComicProgress(comicSlug: string): HistoryItem | null {
+    if (!comicSlug) return null;
+    const all = this.load();
+    let latest: HistoryItem | null = null;
+    for (const key of Object.keys(all)) {
+      const item = all[key];
+      if (item.comicSlug === comicSlug || item.animeSlug === comicSlug) {
+        if (!latest || item.lastWatched > latest.lastWatched) {
+          latest = item;
+        }
+      }
+    }
+    return latest;
   }
 
   /**

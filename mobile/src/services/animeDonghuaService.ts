@@ -843,6 +843,16 @@ class AnimeDonghuaService {
       } catch (_) {}
     }
 
+    if (!streamUrl) {
+      try {
+        const mirrorStream = await this.resolveMirrorStreamUrl(html, url);
+        if (mirrorStream) {
+          streamUrl = mirrorStream;
+          streamType = mirrorStream.includes('.m3u8') ? 'hls' : (mirrorStream.includes('<iframe') || !mirrorStream.match(/\.(mp4|m3u8)/i) ? 'iframe' : 'direct');
+        }
+      } catch (_) {}
+    }
+
     // Mirror downloads extraction
     const downloadOptions: DownloadOption[] = [];
     const dlSection = html.match(/<div class=['"]download['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
@@ -1060,6 +1070,93 @@ class AnimeDonghuaService {
     };
   }
 
+  private async resolveMirrorStreamUrl(html: string, pageUrl: string): Promise<string | null> {
+    const mirrorRegex = /<li[^>]*><a[^>]+data-content=['"]([^'"]+)['"][^>]*>([^<]+)<\/a><\/li>/gi;
+    let m;
+    const mirrors: Array<{ server: string; data: any; rawContent: string }> = [];
+    while ((m = mirrorRegex.exec(html)) !== null) {
+      try {
+        const raw = atob(m[1]);
+        const data = JSON.parse(raw);
+        mirrors.push({
+          server: m[2].trim(),
+          data,
+          rawContent: m[1]
+        });
+      } catch (_) {}
+    }
+
+    if (mirrors.length === 0) return null;
+
+    let nonceAction = 'aa1208d27f29ca340c92c66d1926f13f';
+    let streamAction = '2a3505c93b0035d3f455df82bf976b84';
+
+    const nonceActionMatch = html.match(/data:\s*\{\s*action:\s*["']([a-f0-9]{32})["']\s*\}/i);
+    if (nonceActionMatch) nonceAction = nonceActionMatch[1];
+    const streamActionMatch = html.match(/nonce:[^,]+,\s*action:\s*["']([a-f0-9]{32})["']/i) ||
+                              html.match(/action:\s*["']([a-f0-9]{32})["'],\s*nonce:/i);
+    if (streamActionMatch) streamAction = streamActionMatch[1];
+
+    const ajaxEndpoint = `${this.animeBaseUrl}/wp-admin/admin-ajax.php`;
+    try {
+      const nonceRes = await httpClient.post<any>(ajaxEndpoint, `action=${encodeURIComponent(nonceAction)}`, {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          'Referer': pageUrl
+        },
+        timeout: 4000
+      });
+
+      const nonce = nonceRes && nonceRes.data ? nonceRes.data : null;
+      if (!nonce) return null;
+
+      const qualityPriority: Record<string, number> = { '720p': 3, '480p': 2, '360p': 1 };
+      const preferredServers = ['yourupload', 'yuplod', 'vidhide', 'odvidhide', 'odstream', 'arcg', 'ondesuvip', 'desu'];
+
+      const sortedMirrors = [...mirrors].sort((a, b) => {
+        const qA = qualityPriority[a.data?.q] || 0;
+        const qB = qualityPriority[b.data?.q] || 0;
+        if (qB !== qA) return qB - qA;
+        const sA = preferredServers.findIndex(s => a.server.toLowerCase().includes(s));
+        const sB = preferredServers.findIndex(s => b.server.toLowerCase().includes(s));
+        return (sA === -1 ? 99 : sA) - (sB === -1 ? 99 : sB);
+      });
+
+      for (const mirror of sortedMirrors.slice(0, 5)) {
+        try {
+          const body = new URLSearchParams({
+            action: streamAction,
+            id: String(mirror.data?.id),
+            i: String(mirror.data?.i),
+            q: mirror.data?.q,
+            nonce: nonce
+          }).toString();
+
+          const streamRes = await httpClient.post<any>(ajaxEndpoint, body, {
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+              'Referer': pageUrl
+            },
+            timeout: 4000
+          });
+
+          if (!streamRes || !streamRes.data) continue;
+          const decodedHtml = atob(streamRes.data);
+          const iframeMatch = decodedHtml.match(/src=['"]([^'"]+)['"]/i);
+          if (iframeMatch) {
+            const direct = await this.resolveDesuStream(iframeMatch[1]);
+            if (direct) return direct;
+            if (iframeMatch[1].startsWith('http')) return iframeMatch[1];
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
   private async resolveDesuStream(embedUrl: string): Promise<string | null> {
     if (!embedUrl) return null;
 
@@ -1072,6 +1169,26 @@ class AnimeDonghuaService {
           if (unpacked) {
             const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
             if (m3u8Match) return m3u8Match[0].replace(/&amp;/g, '&');
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (embedUrl.includes('desudrive.com') || embedUrl.includes('yourupload.com')) {
+      try {
+        let yuUrl = embedUrl;
+        if (embedUrl.includes('desudrive.com')) {
+          const yuHtml = await httpClient.getText(embedUrl, { headers: { 'Referer': this.animeBaseUrl } });
+          const ifm = yuHtml.match(/src=['"]([^'"]*yourupload\.com\/embed\/[^'"]+)['"]/i);
+          if (ifm) yuUrl = ifm[1];
+        }
+        if (yuUrl.includes('yourupload.com')) {
+          const actualHtml = await httpClient.getText(yuUrl, { headers: { 'Referer': 'https://desudrive.com/' } });
+          const vidMatch = actualHtml.match(/file\s*:\s*['"]([^'"]+\.mp4[^'"]*)['"]/i) ||
+                           actualHtml.match(/<video[^>]+src=['"]([^'"]+)['"]/i) ||
+                           actualHtml.match(/<source[^>]+src=['"]([^'"]+)['"]/i);
+          if (vidMatch) {
+            return vidMatch[1].replace(/&amp;/g, '&');
           }
         }
       } catch (_) {}

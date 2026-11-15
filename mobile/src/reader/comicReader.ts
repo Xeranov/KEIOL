@@ -46,6 +46,9 @@ class ComicReaderController {
   private hudHideTimer: any = null;
   private intersectionObserver: IntersectionObserver | null = null;
   private isInitialized: boolean = false;
+  private isLoadingNextChapter: boolean = false;
+  private loadedChapterUrls: Set<string> = new Set();
+  private contentAreaScrollHandler: (() => void) | null = null;
 
   public init(): void {
     if (this.isInitialized) return;
@@ -110,7 +113,18 @@ class ComicReaderController {
     if (!this.container || !this.contentArea) return;
 
     this.currentOptions = options;
-    this.currentPageIndex = options.initialPage || 1;
+    this.loadedChapterUrls.clear();
+    this.loadedChapterUrls.add(options.chapterUrl);
+
+    // Deteksi otomatis posisi halaman terakhir (Resume reading progress)
+    let resumePage = options.initialPage || 1;
+    if (resumePage <= 1) {
+      const saved = historyStorage.getProgress(options.chapterUrl) || historyStorage.getComicProgress(options.comicSlug);
+      if (saved && (saved.chapterUrl === options.chapterUrl || !options.chapterUrl) && saved.pageIndex && saved.pageIndex > 1) {
+        resumePage = saved.pageIndex;
+      }
+    }
+    this.currentPageIndex = resumePage;
 
     // Tampilkan container reader
     this.container.classList.remove('hidden');
@@ -177,6 +191,10 @@ class ComicReaderController {
     if (!this.container) return;
     this.persistProgress();
     this.cleanupObserver();
+    if (this.contentAreaScrollHandler && this.contentArea) {
+      this.contentArea.removeEventListener('scroll', this.contentAreaScrollHandler);
+      this.contentAreaScrollHandler = null;
+    }
     this.container.classList.add('hidden');
     if (this.contentArea) this.contentArea.innerHTML = '';
     this.clearHudTimer();
@@ -239,6 +257,10 @@ class ComicReaderController {
       const wrapper = document.createElement('div');
       wrapper.className = 'comic-sheet-image-wrapper';
       wrapper.setAttribute('data-page', String(pageNum));
+      wrapper.setAttribute('data-chapter-url', this.currentOptions?.chapterUrl || '');
+      wrapper.setAttribute('data-chapter-title', this.currentChapterData?.title || this.currentOptions?.chapterTitle || '');
+      wrapper.setAttribute('data-chapter-num', this.currentChapterData?.number || this.currentOptions?.chapterNum || '1');
+      wrapper.setAttribute('data-chapter-page', String(pageNum));
 
       const img = document.createElement('img');
       img.className = 'comic-sheet-img';
@@ -264,14 +286,127 @@ class ComicReaderController {
     // Setup IntersectionObserver untuk mendeteksi nomor halaman yang sedang dilihat
     this.setupWebtoonScrollObserver(container);
 
-    // Kembalikan posisi scroll jika ada initialPage
+    // Kembalikan posisi scroll jika ada resumePage
     if (this.currentPageIndex > 1) {
-      setTimeout(() => {
-        const targetPage = container.querySelector(`[data-page="${this.currentPageIndex}"]`);
-        if (targetPage) {
-          targetPage.scrollIntoView({ behavior: 'smooth' });
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          const targetPage = container.querySelector(`[data-page="${this.currentPageIndex}"]`);
+          if (targetPage) {
+            targetPage.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 300);
+      });
+    }
+
+    // Infinite Scroll: Deteksi saat scroll mendekati bawah (650px dari akhir)
+    if (this.contentAreaScrollHandler && this.contentArea) {
+      this.contentArea.removeEventListener('scroll', this.contentAreaScrollHandler);
+    }
+    this.contentAreaScrollHandler = () => {
+      if (this.mode !== 'webtoon' || this.isLoadingNextChapter) return;
+      if (!this.contentArea) return;
+      const { scrollTop, scrollHeight, clientHeight } = this.contentArea;
+      if (scrollHeight - (scrollTop + clientHeight) < 650) {
+        this.loadAndAppendNextChapter(container);
+      }
+    };
+    this.contentArea.addEventListener('scroll', this.contentAreaScrollHandler, { passive: true });
+  }
+
+  /**
+   * Infinite Scroll: Muat chapter berikutnya secara otomatis dan tempelkan langsung ke bawah
+   */
+  private async loadAndAppendNextChapter(container: HTMLElement): Promise<void> {
+    if (this.isLoadingNextChapter) return;
+
+    const nextMeta = this.resolveNextChapterMeta();
+    if (!nextMeta || this.loadedChapterUrls.has(nextMeta.url)) return;
+
+    this.isLoadingNextChapter = true;
+    this.loadedChapterUrls.add(nextMeta.url);
+
+    // Tampilkan loader halus di bagian bawah sebelum end card
+    const loader = document.createElement('div');
+    loader.className = 'infinite-scroll-loader';
+    loader.id = 'comic-infinite-loader';
+    loader.innerHTML = `
+      <div class="mini-spinner"></div>
+      <span>Memuat ${nextMeta.title}...</span>
+    `;
+
+    const endCard = container.querySelector('.comic-reader-end-card');
+    if (endCard) {
+      container.insertBefore(loader, endCard);
+    } else {
+      container.appendChild(loader);
+    }
+
+    try {
+      const nextData = await komikService.getChapter(nextMeta.url, this.currentOptions?.source || 'standard');
+      loader.remove();
+
+      if (nextData && nextData.images && nextData.images.length > 0) {
+        // Divider pemisah chapter bergaya modern
+        const divider = document.createElement('div');
+        divider.className = 'comic-chapter-divider';
+        divider.innerHTML = `
+          <span class="line"></span>
+          <span class="label">Next Episode • ${nextData.title || nextMeta.title}</span>
+          <span class="line"></span>
+        `;
+        if (endCard) {
+          container.insertBefore(divider, endCard);
+        } else {
+          container.appendChild(divider);
         }
-      }, 100);
+
+        const startIdx = this.totalPages;
+        const newWrappers: HTMLElement[] = [];
+
+        nextData.images.forEach((imgUrl, index) => {
+          const globalPageNum = startIdx + index + 1;
+          const chapterPageNum = index + 1;
+          const wrapper = document.createElement('div');
+          wrapper.className = 'comic-sheet-image-wrapper';
+          wrapper.setAttribute('data-page', String(globalPageNum));
+          wrapper.setAttribute('data-chapter-url', nextMeta.url);
+          wrapper.setAttribute('data-chapter-title', nextData.title || nextMeta.title);
+          wrapper.setAttribute('data-chapter-num', nextData.number || nextMeta.number || '');
+          wrapper.setAttribute('data-chapter-page', String(chapterPageNum));
+
+          const img = document.createElement('img');
+          img.className = 'comic-sheet-img';
+          img.alt = `Halaman ${chapterPageNum}`;
+          img.loading = 'lazy';
+          img.src = imgUrl;
+          img.onerror = () => {
+            img.src = this.getPlaceholderImage(chapterPageNum);
+          };
+
+          wrapper.appendChild(img);
+          if (endCard) {
+            container.insertBefore(wrapper, endCard);
+          } else {
+            container.appendChild(wrapper);
+          }
+          newWrappers.push(wrapper);
+        });
+
+        this.totalPages += nextData.images.length;
+        if (this.currentChapterData) {
+          this.currentChapterData.nextChapterUrl = nextData.nextChapterUrl;
+        }
+
+        // Amati elemen-elemen baru untuk pelacakan halaman & history
+        newWrappers.forEach(w => this.intersectionObserver?.observe(w));
+        this.updateChapterNavButtons();
+        showToast(`Memuat ${nextData.title || nextMeta.title}`, 'info');
+      }
+    } catch (err) {
+      console.warn('Gagal memuat infinite scroll chapter:', err);
+      loader.remove();
+    } finally {
+      this.isLoadingNextChapter = false;
     }
   }
 
@@ -282,15 +417,32 @@ class ComicReaderController {
     this.intersectionObserver = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
         if (entry.isIntersecting) {
-          const pageStr = entry.target.getAttribute('data-page');
+          const target = entry.target as HTMLElement;
+          const pageStr = target.getAttribute('data-page');
+          const chapUrl = target.getAttribute('data-chapter-url');
+          const chapTitle = target.getAttribute('data-chapter-title');
+          const chapNum = target.getAttribute('data-chapter-num');
+          const chapPageStr = target.getAttribute('data-chapter-page');
+
           if (pageStr) {
             const pageNum = parseInt(pageStr, 10);
             if (!isNaN(pageNum) && pageNum !== this.currentPageIndex) {
               this.currentPageIndex = pageNum;
               this.updatePageIndicator();
-              this.persistProgress();
             }
           }
+
+          if (chapUrl && this.currentOptions) {
+            if (this.currentOptions.chapterUrl !== chapUrl) {
+              this.currentOptions.chapterUrl = chapUrl;
+              if (chapTitle) this.currentOptions.chapterTitle = chapTitle;
+              if (chapNum) this.currentOptions.chapterNum = chapNum;
+              if (this.chapterEl) this.chapterEl.textContent = chapTitle || `Chapter ${chapNum}`;
+            }
+          }
+
+          const activePageNum = chapPageStr ? parseInt(chapPageStr, 10) : (parseInt(pageStr || '1', 10));
+          this.persistProgressCustom(activePageNum);
         }
       });
     }, {
@@ -580,6 +732,10 @@ class ComicReaderController {
    * Simpan progress ke historyStorage
    */
   private persistProgress(): void {
+    this.persistProgressCustom(this.currentPageIndex);
+  }
+
+  private persistProgressCustom(pageIndex: number): void {
     if (!this.currentOptions) return;
     historyStorage.saveComicProgress({
       comicSlug: this.currentOptions.comicSlug,
@@ -587,7 +743,7 @@ class ComicReaderController {
       chapterUrl: this.currentOptions.chapterUrl,
       chapterTitle: this.currentOptions.chapterTitle || `Chapter ${this.currentOptions.chapterNum || '1'}`,
       chapterNum: this.currentOptions.chapterNum || '1',
-      pageIndex: this.currentPageIndex,
+      pageIndex: pageIndex,
       totalPages: this.totalPages,
       poster: this.currentOptions.poster,
       source: this.currentOptions.source || 'standard'

@@ -134,31 +134,88 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
         renderSheetContent(container, item);
       }
     } else if (item.type === 'movie' || item.type === 'series') {
+      const cleanSlug = (slug || '').replace(/^\/(?:movie|series)\//, '');
       if (item.type === 'series') {
-        const episodesRes: any = await filmSeriesService.getSeasonEpisodes(slug, 1);
-        const epList = episodesRes ? (episodesRes.episodes || episodesRes.data || []) : [];
-        if (Array.isArray(epList)) {
-          item.episodes = epList.map((ep: any) => ({
-            id: ep._id || ep.id,
-            number: ep.episode_number || 1,
-            title: ep.title || `Episode ${ep.episode_number || 1}`,
-            duration: ep.duration ? `${ep.duration}m` : '45m',
-            overview: ep.overview || '',
-            thumbnail: ep.thumbnail || item.backdrop || item.poster,
-            streamUrl: ep.url || `/watch/series/${slug}/${ep.episode_number || 1}`
-          }));
+        try {
+          const [seriesDetail, episodesRes]: any = await Promise.allSettled([
+            filmSeriesService.getSeriesDetail(cleanSlug),
+            filmSeriesService.getSeasonEpisodes(cleanSlug, 1)
+          ]);
+
+          if (seriesDetail.status === 'fulfilled' && seriesDetail.value) {
+            const sd = seriesDetail.value;
+            item.synopsis = sd.overview || sd.synopsis || item.synopsis;
+            if (sd.genres) {
+              item.genres = Array.isArray(sd.genres) ? sd.genres.map((g: any) => (typeof g === 'string' ? g : g.name || '')) : item.genres;
+            }
+            if (sd.posterPath) item.poster = sd.posterPath.startsWith('http') ? sd.posterPath : `https://image.tmdb.org/t/p/w500${sd.posterPath}`;
+            if (sd.backdropPath) item.backdrop = sd.backdropPath.startsWith('http') ? sd.backdropPath : `https://image.tmdb.org/t/p/w1280${sd.backdropPath}`;
+          }
+
+          const epData = episodesRes.status === 'fulfilled' ? episodesRes.value : null;
+          const epList = epData ? (epData.season?.episodes || epData.episodes || epData.data || []) : [];
+          if (Array.isArray(epList) && epList.length > 0) {
+            item.episodes = epList.map((ep: any) => ({
+              id: ep.id || ep._id || `${cleanSlug}-${ep.episodeNumber || ep.episode_number || 1}`,
+              number: ep.episodeNumber || ep.episode_number || 1,
+              title: ep.name || ep.title || `Episode ${ep.episodeNumber || ep.episode_number || 1}`,
+              duration: ep.runtime ? `${ep.runtime}m` : (ep.duration ? `${ep.duration}m` : '45m'),
+              overview: ep.overview || '',
+              thumbnail: ep.stillPath
+                ? (ep.stillPath.startsWith('http') ? ep.stillPath : `https://image.tmdb.org/t/p/w300${ep.stillPath}`)
+                : (item.backdrop || item.poster),
+              streamUrl: ep.url || `/watch/series/${cleanSlug}/${ep.episodeNumber || ep.episode_number || 1}`
+            }));
+          } else {
+            // Sediakan minimal 1 playable episode agar UI tidak macet
+            item.episodes = [{
+              id: `${cleanSlug}-1`,
+              number: 1,
+              title: 'Episode 1',
+              duration: '45m',
+              overview: item.synopsis || 'Putar episode perdana',
+              thumbnail: item.backdrop || item.poster,
+              streamUrl: `/watch/series/${cleanSlug}/1`
+            }];
+          }
+          renderSheetContent(container, item);
+        } catch (seriesErr) {
+          console.warn('Gagal memuat detail series live:', seriesErr);
+          item.episodes = [{
+            id: `${cleanSlug}-1`,
+            number: 1,
+            title: 'Episode 1',
+            duration: '45m',
+            overview: item.synopsis || 'Putar episode perdana',
+            thumbnail: item.backdrop || item.poster,
+            streamUrl: `/watch/series/${cleanSlug}/1`
+          }];
           renderSheetContent(container, item);
         }
       } else {
-        // Movie: single main full video episode
+        // Movie: panggil getMovieDetail untuk mendapatkan durasi akurat & sinopsis TMDB
+        try {
+          const movieDetail: any = await filmSeriesService.getMovieDetail(cleanSlug);
+          if (movieDetail) {
+            item.synopsis = movieDetail.overview || movieDetail.synopsis || item.synopsis;
+            item.duration = movieDetail.runtime ? `${movieDetail.runtime}m` : (movieDetail.duration || 'Full Movie');
+            if (movieDetail.genres) {
+              item.genres = Array.isArray(movieDetail.genres) ? movieDetail.genres.map((g: any) => (typeof g === 'string' ? g : g.name || '')) : item.genres;
+            }
+            if (movieDetail.id) {
+              item.id = movieDetail.id;
+            }
+          }
+        } catch (_) {}
+
         item.episodes = [{
-          id: item.id || slug,
+          id: item.id || cleanSlug,
           number: 1,
           title: item.title,
           duration: item.duration || 'Full Movie',
           overview: item.synopsis || (item as any).overview || '',
           thumbnail: item.backdrop || item.poster,
-          streamUrl: `/watch/movie/${slug}`
+          streamUrl: `/watch/movie/${item.id || cleanSlug}`
         }];
         renderSheetContent(container, item);
       }
@@ -293,11 +350,19 @@ function renderTabContentHtml(item: MediaItem, episodes: any[]): string {
 
   // Episodes List
   if (episodes.length === 0) {
+    if (isFetchingDetails) {
+      return `
+        <div style="padding: 24px 0; text-align: center; color: #888;">
+          <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
+          <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
+          <div style="font-size: 13px; color: #999; margin-top: 12px;">Memuat daftar episode resmi...</div>
+        </div>
+      `;
+    }
     return `
-      <div style="padding: 24px 0; text-align: center; color: #888;">
-        <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
-        <div class="skeleton" style="height: 56px; width: 100%; margin-bottom: 10px; border-radius: 8px;"></div>
-        <div style="font-size: 13px; color: #999; margin-top: 12px;">Memuat daftar episode resmi...</div>
+      <div style="padding: 28px 16px; text-align: center; color: #888;">
+        <div style="font-size: 14px; color: #E0E0E0; margin-bottom: 6px;">Daftar episode belum tersedia</div>
+        <div style="font-size: 12px; color: #888; line-height: 1.4;">Server sedang memperbarui data tayangan ini. Silakan coba kembali nanti.</div>
       </div>
     `;
   }

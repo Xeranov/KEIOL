@@ -80,16 +80,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Resolusi siaran live asli jika belum ada stream URL langsung
+    let resolvedStreamType: 'direct' | 'hls' | 'iframe' | null = null;
     if (!videoUrl || videoUrl.includes('test-streams.mux.dev')) {
       showToast('Menghubungkan ke siaran langsung...', 'info');
 
+      // Tampilkan player loading screen segera agar pengguna tidak menunggu di layar kosong
+      mobilePlayer.showLoading(media.title, 'Menghubungkan ke siaran langsung...');
+
       try {
         if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
-          const contentType = media.type === 'movie' ? 'movie' : 'tv_series';
-          const contentId = media.id || media.slug;
+          const contentType = media.type === 'movie' ? 'movie' : 'episode';
+          const contentId = media.type === 'movie' ? (media.id || media.slug) : (episode?.id || media.id || media.slug);
           const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId);
           if (streamRes && streamRes.streamUrl) {
             videoUrl = streamRes.streamUrl;
+            resolvedStreamType = 'hls';
           }
         } else {
           // Anime atau Donghua
@@ -112,17 +117,20 @@ document.addEventListener('DOMContentLoaded', () => {
             );
             if (streamSource && streamSource.streamUrl) {
               videoUrl = streamSource.streamUrl;
+              resolvedStreamType = streamSource.streamType;
             }
           }
         }
       } catch (err: any) {
         console.warn('Gagal memuat siaran live:', err);
+        mobilePlayer.hideLoading();
         showToast('Gagal memuat siaran langsung: ' + (err.message || 'Server sibuk'), 'error');
         return;
       }
     }
 
     if (!videoUrl) {
+      mobilePlayer.hideLoading();
       showToast('Siaran langsung belum tersedia untuk judul ini', 'error');
       return;
     }
@@ -135,6 +143,7 @@ document.addEventListener('DOMContentLoaded', () => {
       episodeUrl: episodeUrl || media.url || media.id,
       poster: media.poster || media.backdrop,
       source: media.source,
+      streamType: resolvedStreamType,
       episodeNumber: episode?.number ? Number(episode.number) : 1
     });
   }) as EventListener);

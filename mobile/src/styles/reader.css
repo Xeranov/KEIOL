@@ -252,6 +252,54 @@
   font-size: 12px;
 }
 
+/* Infinite Scroll Separator & Loader */
+.comic-chapter-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 820px;
+  margin: 32px auto 24px auto;
+  padding: 0 16px;
+  gap: 12px;
+}
+
+.comic-chapter-divider .line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(229, 9, 20, 0.4), transparent);
+}
+
+.comic-chapter-divider .label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e50914;
+  letter-spacing: 0.5px;
+  background: rgba(229, 9, 20, 0.1);
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(229, 9, 20, 0.3);
+}
+
+.infinite-scroll-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  font-size: 13px;
+  color: #999;
+}
+
+.infinite-scroll-loader .mini-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #e50914;
+  border-radius: 50%;
+  animation: shimmerAnimation 0.8s linear infinite;
+}
+
 /* --------------------------------------------------------------------------
    3.2 Manga / Manhwa Mode (Horizontal Tap / Swipe Page-by-Page)
    -------------------------------------------------------------------------- */

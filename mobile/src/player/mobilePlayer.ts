@@ -25,6 +25,7 @@ export interface PlayerOpenOptions {
   episodeNumber?: number;
   poster?: string;
   source?: string;
+  streamType?: 'direct' | 'hls' | 'iframe' | null;
   skipIntervals?: AniSkipInterval[];
   hasPrevEpisode?: boolean;
   hasNextEpisode?: boolean;
@@ -56,9 +57,14 @@ export class MobilePlayer {
   private containerEl: HTMLElement | null = null;
   private surfaceEl: HTMLElement | null = null;
   private videoEl: HTMLVideoElement | null = null;
+  private iframeEl: HTMLIFrameElement | null = null;
   private subtitleDisplayEl: HTMLElement | null = null;
   private controlsEl: HTMLElement | null = null;
   private unlockBtnEl: HTMLElement | null = null;
+  private loadingOverlayEl: HTMLElement | null = null;
+  private loadingTitleEl: HTMLElement | null = null;
+  private loadingStatusEl: HTMLElement | null = null;
+  private skip85sBtnEl: HTMLElement | null = null;
 
   // Header Elements
   private backBtnEl: HTMLElement | null = null;
@@ -125,9 +131,14 @@ export class MobilePlayer {
     this.containerEl = document.getElementById('mobile-player-container');
     this.surfaceEl = document.getElementById('player-surface');
     this.videoEl = document.getElementById('main-video') as HTMLVideoElement;
+    this.iframeEl = document.getElementById('main-iframe') as HTMLIFrameElement;
     this.subtitleDisplayEl = document.getElementById('subtitle-display');
     this.controlsEl = document.getElementById('player-controls');
     this.unlockBtnEl = document.getElementById('btn-unlock-screen');
+    this.loadingOverlayEl = document.getElementById('player-loading-overlay');
+    this.loadingTitleEl = document.getElementById('player-loading-title');
+    this.loadingStatusEl = document.getElementById('player-loading-status');
+    this.skip85sBtnEl = document.getElementById('btn-skip-85s');
 
     this.backBtnEl = document.getElementById('btn-player-back');
     this.titleEl = document.getElementById('player-title');
@@ -260,9 +271,13 @@ export class MobilePlayer {
     // Tombol AniSkip
     this.aniskipBtnEl?.addEventListener('click', () => this.triggerAniSkipManual());
 
-    // Aspect Ratio & Fullscreen
+    // Aspect Ratio, Fullscreen & Skip 85s
     this.aspectRatioBtnEl?.addEventListener('click', () => this.toggleAspectRatio());
     this.fullscreenBtnEl?.addEventListener('click', () => this.toggleFullscreen());
+    this.skip85sBtnEl?.addEventListener('click', () => {
+      this.seekBy(85);
+      this.showToast('Lewati 85 detik (+85s)');
+    });
 
     // Scrubber Seekbar
     this.scrubberEl?.addEventListener('input', () => {
@@ -367,8 +382,39 @@ export class MobilePlayer {
       this.videoEl.load();
     }
 
-    // Inisialisasi Stream (HLS atau Direct MP4)
-    await this.initStream(options.videoUrl);
+    // Tampilkan loading screen segera saat membuka player
+    this.showLoading(options.title || 'Memuat Video', 'Menghubungkan ke siaran langsung...');
+
+    // Otomatis aktifkan fullscreen saat tayangan diputar
+    this.enterFullscreen();
+
+    // Inisialisasi Stream (HLS, Direct MP4, atau Iframe Embed)
+    const isIframe = options.streamType === 'iframe' ||
+      (!options.videoUrl.includes('.m3u8') && !options.videoUrl.includes('.mp4') &&
+       (options.videoUrl.includes('embed') || options.videoUrl.includes('desustream') || options.videoUrl.includes('/beta/')));
+
+    if (isIframe) {
+      if (this.videoEl) {
+        this.videoEl.pause();
+        this.videoEl.removeAttribute('src');
+        this.videoEl.load();
+        this.videoEl.classList.add('hidden');
+      }
+      if (this.iframeEl) {
+        this.iframeEl.classList.remove('hidden');
+        this.iframeEl.src = options.videoUrl;
+      }
+      setTimeout(() => this.hideLoading(), 1500);
+    } else {
+      if (this.iframeEl) {
+        this.iframeEl.src = 'about:blank';
+        this.iframeEl.classList.add('hidden');
+      }
+      if (this.videoEl) {
+        this.videoEl.classList.remove('hidden');
+      }
+      await this.initStream(options.videoUrl);
+    }
 
     // Mulai timer penyimpanan history tontonan setiap 5 detik
     this.startHistoryTimer();
@@ -443,6 +489,8 @@ export class MobilePlayer {
    * Tutup player dan bersihkan sumber daya
    */
   public close(): void {
+    this.exitFullscreen();
+    this.hideLoading();
     this.saveCurrentProgress();
     this.stopHistoryTimer();
 
@@ -460,6 +508,11 @@ export class MobilePlayer {
       this.videoEl.pause();
       this.videoEl.removeAttribute('src');
       this.videoEl.load();
+    }
+
+    if (this.iframeEl) {
+      this.iframeEl.src = 'about:blank';
+      this.iframeEl.classList.add('hidden');
     }
 
     if (this.quickSettings?.isOpen()) {
@@ -556,28 +609,55 @@ export class MobilePlayer {
   }
 
   /**
-   * Fullscreen / Layar Penuh
+   * Fullscreen / Layar Penuh Otomatis untuk Pengalaman Mobile Optimal
    */
-  public async toggleFullscreen(): Promise<void> {
+  public async enterFullscreen(): Promise<void> {
     try {
       if (!document.fullscreenElement) {
         if (this.containerEl?.requestFullscreen) {
-          await this.containerEl.requestFullscreen();
+          await this.containerEl.requestFullscreen().catch(() => {});
+        } else if ((this.containerEl as any)?.webkitRequestFullscreen) {
+          await (this.containerEl as any).webkitRequestFullscreen().catch(() => {});
         }
         if (screen.orientation && typeof (screen.orientation as any).lock === 'function') {
           await (screen.orientation as any).lock('landscape').catch(() => {});
         }
-      } else {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        }
-        if (screen.orientation && typeof (screen.orientation as any).unlock === 'function') {
-          (screen.orientation as any).unlock();
-        }
       }
-    } catch (_e) {
-      // Abaikan jika tidak didukung oleh browser/OS
+    } catch (_e) {}
+  }
+
+  public async exitFullscreen(): Promise<void> {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      } else if ((document as any).webkitExitFullscreen) {
+        await (document as any).webkitExitFullscreen().catch(() => {});
+      }
+      if (screen.orientation && typeof (screen.orientation as any).unlock === 'function') {
+        (screen.orientation as any).unlock();
+      }
+    } catch (_e) {}
+  }
+
+  public async toggleFullscreen(): Promise<void> {
+    if (!document.fullscreenElement) {
+      await this.enterFullscreen();
+    } else {
+      await this.exitFullscreen();
     }
+  }
+
+  /**
+   * Loading Screen Overlay Management
+   */
+  public showLoading(title?: string, status?: string): void {
+    if (this.loadingTitleEl && title) this.loadingTitleEl.textContent = title;
+    if (this.loadingStatusEl && status) this.loadingStatusEl.textContent = status;
+    this.loadingOverlayEl?.classList.remove('hidden');
+  }
+
+  public hideLoading(): void {
+    this.loadingOverlayEl?.classList.add('hidden');
   }
 
   /**
@@ -680,6 +760,8 @@ export class MobilePlayer {
   // ==========================================
 
   private onVideoPlay(): void {
+    this.hideLoading();
+    this.enterFullscreen();
     this.updatePlayPauseIcon(true);
     this.resetControlsTimeout(3000);
   }
@@ -693,6 +775,11 @@ export class MobilePlayer {
   private onVideoBuffering(isBuffering: boolean): void {
     if (this.playPauseBtnEl) {
       this.playPauseBtnEl.style.opacity = isBuffering ? '0.6' : '1.0';
+    }
+    if (isBuffering) {
+      this.showLoading('Buffering...', 'Memuat buffer tayangan...');
+    } else {
+      this.hideLoading();
     }
   }
 
@@ -749,6 +836,7 @@ export class MobilePlayer {
 
   private onVideoError(e: Event): void {
     console.error('Terjadi kesalahan pada elemen video:', e);
+    this.showLoading('Gagal Memuat Video', 'Server siaran tidak merespons atau sedang sibuk.');
   }
 
   private updatePlayPauseIcon(isPlaying: boolean): void {
