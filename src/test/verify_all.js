@@ -205,8 +205,47 @@ if (step20.status !== 0) {
   process.exit(step20.status || 1);
 }
 
+console.log('\nSTEP 21: Testing All 15 Redesign & Refactor Requirements...');
+const step21 = spawnSync(electronBin, [path.join(__dirname, 'test_redesign_full_15_points.js')], {
+  env,
+  stdio: 'inherit'
+});
+if (step21.status !== 0) {
+  console.error('\n❌ Step 21 (All 15 Redesign Requirements) failed with exit code:', step21.status);
+  process.exit(step21.status || 1);
+}
+
+console.log('\nSTEP 22: Testing 8 User Feedback Fixes (Cards, Sub-tabs, Detail, Grid)...');
+const step22 = spawnSync(electronBin, [path.join(__dirname, 'test_redesign_8_feedback_points.js')], {
+  env,
+  stdio: 'inherit'
+});
+if (step22.status !== 0) {
+  console.error('\n❌ Step 22 (8 User Feedback Fixes) failed with exit code:', step22.status);
+  process.exit(step22.status || 1);
+}
+
+console.log('\nSTEP 23: Testing 10 New User Requirements & Fixes (Synchronization, Hard Refresh, Search, Sliders)...');
+const step23 = spawnSync(electronBin, [path.join(__dirname, 'test_turn_eight_fixes.js')], {
+  env,
+  stdio: 'inherit'
+});
+if (step23.status !== 0) {
+  console.error('\n❌ Step 23 (10 New User Requirements & Fixes) failed with exit code:', step23.status);
+  process.exit(step23.status || 1);
+}
+
+console.log('\nSTEP 24: Testing 4 Turn 9 User Fixes & Optimizations (Card Sizes, Top Gap, Donghua Play, Navigation Performance)...');
+const step24 = spawnSync(process.execPath, [path.join(__dirname, 'test_turn_nine_fixes.js')], {
+  stdio: 'inherit'
+});
+if (step24.status !== 0) {
+  console.error('\n❌ Step 24 (Turn 9 User Fixes) failed with exit code:', step24.status);
+  process.exit(step24.status || 1);
+}
+
 console.log('\n==================================================');
-console.log('🎉 ALL 20 TEST SUITES PASSED: READY FOR PRODUCTION USE!');
+console.log('🎉 ALL 24 TEST SUITES PASSED: READY FOR PRODUCTION USE!');
 console.log('==================================================');
 
 

@@ -559,17 +559,19 @@ class OtakudesuManager {
       this.inputSearchAnime.placeholder = 'Cari anime & donghua (cth: Solo Leveling, BTTH)...';
     }
 
-    // Pastikan subnav bar sedang tayang / catalog muncul kembali
-    if (this.webSubnavBar) this.webSubnavBar.classList.remove('hidden');
-    if (this.netflixTabs) {
-      this.netflixTabs.querySelectorAll('.netflix-series-tab').forEach(t => t.classList.remove('active'));
-    }
     if (this.tabWeb) this.tabWeb.classList.add('active');
 
     if (this.searchQuery && this.searchQuery.length >= 2) {
       this.executeSearch(this.searchQuery);
     } else {
-      this.switchSubTab(this.previousCatalogSubTab || this.activeSub || 'ongoing');
+      const targetSub = this.previousCatalogSubTab || this.activeSub || 'ongoing';
+      // If already rendered targetSub and dynamic container has content, don't re-fetch
+      if (this.currentRenderedSubTab === targetSub && this.webDynamicContainer && this.webDynamicContainer.children.length > 0) {
+        if (this.webDynamicContainer) this.webDynamicContainer.classList.remove('hidden');
+        if (this.webDetailContainer) this.webDetailContainer.classList.add('hidden');
+        return;
+      }
+      this.switchSubTab(targetSub);
     }
   }
 
@@ -579,7 +581,24 @@ class OtakudesuManager {
     }
   }
 
-  switchSubTab(sub) {
+  async switchSubTab(sub, force = false) {
+    if (!force && this.currentRenderedSubTab === sub && this.activeSub === sub &&
+        this.webDynamicContainer && this.webDynamicContainer.children.length > 0 &&
+        (!this.webDetailContainer || this.webDetailContainer.classList.contains('hidden'))) {
+      // Sync subnav & sidebar buttons without wiping DOM
+      [this.pillOngoing, this.pillSchedule, this.pillGenres, this.pillAnimeList, this.pillDownloaded].forEach(p => {
+        if (p) p.classList.toggle('active', p.dataset.sub === sub);
+      });
+      const dropdownAnime = document.getElementById('dropdownAnime');
+      if (dropdownAnime) {
+        dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.getAttribute('data-sub') === sub);
+        });
+      }
+      return;
+    }
+
+    this._subTabSequence = (this._subTabSequence || 0) + 1;
     this.activeSub = sub;
     this.previousCatalogSubTab = sub;
 
@@ -613,16 +632,24 @@ class OtakudesuManager {
       if (p) p.classList.toggle('active', p.dataset.sub === sub);
     });
 
+    // Update sidebar dropdown sub-buttons
+    const dropdownAnime = document.getElementById('dropdownAnime');
+    if (dropdownAnime) {
+      dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-sub') === sub);
+      });
+    }
+
     if (sub === 'ongoing') {
-      this.loadOngoing();
+      await this.loadOngoing();
     } else if (sub === 'schedule') {
-      this.loadSchedule();
+      await this.loadSchedule();
     } else if (sub === 'genres') {
-      this.loadGenres();
+      await this.loadGenres();
     } else if (sub === 'animelist') {
-      this.loadAnimeList();
+      await this.loadAnimeList();
     } else if (sub === 'downloaded') {
-      this.renderDownloadedView();
+      await this.renderDownloadedView();
     }
   }
 
@@ -662,6 +689,7 @@ class OtakudesuManager {
 
     // Jika katalog sudah di-load di startup loading screen dan DOM sudah siap (dan bukan klik refresh), jangan tampilkan loading spinner lagi!
     const isAlreadyPreloaded = (this.cache.ongoing || this.cache.anichinOngoing) &&
+      this.currentRenderedSubTab === 'ongoing' &&
       this.webDynamicContainer &&
       this.webDynamicContainer.children.length > 0 &&
       !this.webDynamicContainer.querySelector('.web-loading-spinner');
@@ -781,11 +809,12 @@ class OtakudesuManager {
         `;
 
         if (isGrid) {
-          contentHtml += `<div class="netflix-poster-grid">`;
+          contentHtml += `<div class="netflix-poster-grid" id="otakudesuOngoingGrid">`;
           data.animeList.forEach(anime => {
             contentHtml += this.renderAnimeCard(anime);
           });
           contentHtml += `</div>`;
+          contentHtml += `<div id="ongoingInfiniteLoader" class="infinite-scroll-trigger hidden"><div class="infinite-spinner"></div><span>Memuat anime sedang tayang berikutnya...</span></div>`;
         } else {
           contentHtml += `
             <div class="web-slider-wrapper">
@@ -840,11 +869,12 @@ class OtakudesuManager {
         `;
 
         if (isDonghuaGrid) {
-          contentHtml += `<div class="donghua-banner-grid">`;
+          contentHtml += `<div class="donghua-banner-grid" id="anichinOngoingGrid">`;
           anichinData.animeList.forEach(anime => {
             contentHtml += this.renderDonghuaBannerCard(anime);
           });
           contentHtml += `</div>`;
+          contentHtml += `<div id="donghuaInfiniteLoader" class="infinite-scroll-trigger hidden"><div class="infinite-spinner"></div><span>Memuat donghua sedang tayang berikutnya...</span></div>`;
         } else {
           contentHtml += `
             <div class="web-slider-wrapper">
@@ -876,10 +906,21 @@ class OtakudesuManager {
       }
 
       this.webDynamicContainer.innerHTML = contentHtml;
+      this.currentRenderedSubTab = 'ongoing';
 
       // Bind interactions
       this.bindCardClicks();
       this.bindSliderArrows();
+
+      this.ongoingPage = 1;
+      this.hasMoreOngoing = true;
+      this.isLoadingMoreOngoing = false;
+      this.donghuaOngoingPage = 1;
+      this.hasMoreDonghua = true;
+      this.isLoadingMoreDonghua = false;
+      if (this.ongoingViewMode === 'grid' || this.donghuaOngoingViewMode === 'grid') {
+        this.setupOngoingInfiniteScroll();
+      }
 
       // Toggle grid / slider button Otakudesu
       const btnToggle = document.getElementById('btnToggleOngoingMode');
@@ -918,6 +959,124 @@ class OtakudesuManager {
     } catch (err) {
       console.error('Error loading ongoing:', err);
       this.webDynamicContainer.innerHTML = `<div class="web-empty-notice">Gagal memuat anime: ${err.message}</div>`;
+    }
+  }
+
+  setupOngoingInfiniteScroll() {
+    if (this._ongoingScrollBound) return;
+    this._ongoingScrollBound = true;
+
+    const scrollContainer = this.webSection || document.getElementById('appMainViewport');
+    if (!scrollContainer) return;
+
+    scrollContainer.addEventListener('scroll', async () => {
+      if (this.activeSub !== 'ongoing') return;
+
+      const threshold = 350;
+      const distanceFromBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
+
+      if (distanceFromBottom <= threshold) {
+        if (this.ongoingViewMode === 'grid' && !this.isLoadingMoreOngoing && this.hasMoreOngoing) {
+          await this.loadMoreOngoingGrid();
+        }
+        if (this.donghuaOngoingViewMode === 'grid' && !this.isLoadingMoreDonghua && this.hasMoreDonghua) {
+          await this.loadMoreDonghuaGrid();
+        }
+      }
+    });
+  }
+
+  async loadMoreOngoingGrid() {
+    if (this.isLoadingMoreOngoing || !this.hasMoreOngoing) return;
+    this.isLoadingMoreOngoing = true;
+
+    const gridEl = document.getElementById('otakudesuOngoingGrid');
+    const loaderEl = document.getElementById('ongoingInfiniteLoader');
+    if (!gridEl) {
+      this.isLoadingMoreOngoing = false;
+      return;
+    }
+    if (loaderEl) loaderEl.classList.remove('hidden');
+
+    try {
+      const nextPage = (this.ongoingPage || 1) + 1;
+      let newItems = [];
+
+      if (window.electronAPI && typeof window.electronAPI.otakudesuGetOngoing === 'function') {
+        const res = await window.electronAPI.otakudesuGetOngoing(nextPage);
+        newItems = res?.animeList || [];
+      }
+
+      if (newItems.length > 0) {
+        this.ongoingPage = nextPage;
+        newItems.forEach(anime => {
+          const temp = document.createElement('div');
+          temp.innerHTML = this.renderAnimeCard(anime);
+          const card = temp.firstElementChild;
+          if (card) {
+            gridEl.appendChild(card);
+            this.bindCardClicks(card);
+          }
+        });
+      } else {
+        this.hasMoreOngoing = false;
+        if (loaderEl) loaderEl.innerHTML = '<span style="color:var(--text-muted);">Semua anime sedang tayang telah dimuat</span>';
+      }
+    } catch (err) {
+      console.warn('Gagal memuat anime ongoing berikutnya:', err);
+      this.hasMoreOngoing = false;
+    } finally {
+      this.isLoadingMoreOngoing = false;
+      if (loaderEl && this.hasMoreOngoing) {
+        loaderEl.classList.add('hidden');
+      }
+    }
+  }
+
+  async loadMoreDonghuaGrid() {
+    if (this.isLoadingMoreDonghua || !this.hasMoreDonghua) return;
+    this.isLoadingMoreDonghua = true;
+
+    const gridEl = document.getElementById('anichinOngoingGrid');
+    const loaderEl = document.getElementById('donghuaInfiniteLoader');
+    if (!gridEl) {
+      this.isLoadingMoreDonghua = false;
+      return;
+    }
+    if (loaderEl) loaderEl.classList.remove('hidden');
+
+    try {
+      const nextPage = (this.donghuaOngoingPage || 1) + 1;
+      let newItems = [];
+
+      if (window.electronAPI && typeof window.electronAPI.anichinGetOngoing === 'function') {
+        const res = await window.electronAPI.anichinGetOngoing(nextPage);
+        newItems = res?.animeList || [];
+      }
+
+      if (newItems.length > 0) {
+        this.donghuaOngoingPage = nextPage;
+        newItems.forEach(anime => {
+          const temp = document.createElement('div');
+          temp.innerHTML = this.renderDonghuaBannerCard(anime);
+          const card = temp.firstElementChild;
+          if (card) {
+            gridEl.appendChild(card);
+            this.bindCardClicks(card);
+          }
+        });
+      } else {
+        this.hasMoreDonghua = false;
+        if (loaderEl) loaderEl.innerHTML = '<span style="color:var(--text-muted);">Semua donghua sedang tayang telah dimuat</span>';
+      }
+    } catch (err) {
+      console.warn('Gagal memuat donghua ongoing berikutnya:', err);
+      this.hasMoreDonghua = false;
+    } finally {
+      this.isLoadingMoreDonghua = false;
+      if (loaderEl && this.hasMoreDonghua) {
+        loaderEl.classList.add('hidden');
+      }
     }
   }
 
@@ -996,6 +1155,7 @@ class OtakudesuManager {
         } else {
           this.webDynamicContainer.innerHTML = '<div class="web-empty-notice">Jadwal rilis tidak tersedia. Periksa koneksi internet Anda.</div>';
         }
+        this.currentRenderedSubTab = 'schedule';
         return;
       }
 
@@ -1042,6 +1202,7 @@ class OtakudesuManager {
       `;
 
       this.webDynamicContainer.innerHTML = html;
+      this.currentRenderedSubTab = 'schedule';
 
       // Event listener for schedule day tabs
       this.webDynamicContainer.querySelectorAll('.schedule-tab-btn').forEach(btn => {
@@ -1241,6 +1402,7 @@ class OtakudesuManager {
       `;
 
       this.webDynamicContainer.innerHTML = html;
+      this.currentRenderedSubTab = 'genres';
 
       // Event listener genre pills
       this.webDynamicContainer.querySelectorAll('.genre-chip').forEach(btn => {
@@ -1694,6 +1856,7 @@ class OtakudesuManager {
       `;
 
       this.webDynamicContainer.innerHTML = html;
+      this.currentRenderedSubTab = 'animelist';
 
       // Event listener for category filter buttons
       this.webDynamicContainer.querySelectorAll('.az-filter-btn').forEach(btn => {
@@ -1986,6 +2149,7 @@ class OtakudesuManager {
       }
 
       this.webDynamicContainer.innerHTML = html;
+      this.currentRenderedSubTab = 'downloaded';
 
       // Event listeners for empty state CTA
       const btnExplore = document.getElementById('btnExploreFromDownloaded');
@@ -2278,7 +2442,7 @@ class OtakudesuManager {
           `}
           <div class="donghua-banner-overlay"></div>
           <div class="donghua-banner-top-badges">
-            <span class="donghua-badge-tag"><span class="donghua-tag-icon">🐉</span> ${tagText}</span>
+            <span class="donghua-badge-tag">${tagText}</span>
             <span class="donghua-badge-ep">${latestEp}</span>
           </div>
           ${progressPercent > 0 ? `
@@ -2345,12 +2509,12 @@ class OtakudesuManager {
       badgeBottom = 'Download Batch';
       sourceColorClass = 'card-source-kusonime';
     } else {
-      badgeTop = (anime.episode || (anime.rating ? `★ ${anime.rating}` : '') || (anime.status ? `● ${anime.status}` : 'Ongoing'));
+      badgeTop = (anime.episode || (anime.rating ? anime.rating : '') || (anime.status ? anime.status : 'Ongoing'));
       badgeBottom = (anime.day ? `${anime.day} • ${anime.date || ''}` : (anime.genres || 'Tersedia'));
       sourceColorClass = 'card-source-otakudesu';
     }
 
-    const scoreText = anime.score ? `★ ${anime.score}` : (anime.rating ? `★ ${anime.rating}` : (historyEntry ? 'Terakhir Ditonton' : '★ 8.5'));
+    const scoreText = anime.score ? `Skor: ${anime.score}` : (anime.rating ? `Skor: ${anime.rating}` : (historyEntry ? 'Terakhir Ditonton' : '8.5'));
     const statusText = isAnichin ? 'Donghua' : (isKusonime ? 'Batch Only' : (anime.status || 'Ongoing'));
     const resolvedSource = isAnichin ? 'anichin' : (isKusonime ? 'kusonime' : 'otakudesu');
 
@@ -2426,7 +2590,7 @@ class OtakudesuManager {
         <div class="netflix-card-poster-wrap">
           ${hist.poster ? `<img class="netflix-card-poster" src="${hist.poster}" alt="${hist.animeTitle}" loading="lazy">` : `<div class="poster-placeholder"><span>${(hist.animeTitle || 'A').charAt(0)}</span></div>`}
           <div class="poster-gradient-overlay"></div>
-          <span class="card-badge-top badge-red">${isAnichin ? '🐉 Donghua' : '▶ Lanjutkan'}</span>
+          <span class="card-badge-top badge-red">${isAnichin ? 'Donghua' : 'Lanjutkan'}</span>
           <span class="card-badge-bottom">${progressPercent}%</span>
           <div class="card-progress-bar-bg">
             <div class="card-progress-bar-fill" style="width: ${progressPercent}%;"></div>
@@ -2463,6 +2627,8 @@ class OtakudesuManager {
   bindSliderArrows(container = this.webDynamicContainer) {
     if (!container) return;
     container.querySelectorAll('.btn-slider-arrow').forEach(btn => {
+      if (btn._sliderBound) return;
+      btn._sliderBound = true;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const targetId = btn.dataset.target;
@@ -2479,7 +2645,9 @@ class OtakudesuManager {
     });
 
     // Support horizontal wheel scrolling
-    container.querySelectorAll('.web-horizontal-slider').forEach(slider => {
+    container.querySelectorAll('.web-horizontal-slider, .home-slider, .search-horizontal-slider, .donghua-banner-slider').forEach(slider => {
+      if (slider._wheelBound) return;
+      slider._wheelBound = true;
       slider.addEventListener('wheel', (e) => {
         if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
           e.preventDefault();
@@ -2722,6 +2890,19 @@ class OtakudesuManager {
     if (downloadsSection) downloadsSection.classList.add('hidden');
     const settingsSection = document.getElementById('settingsSection');
     if (settingsSection) settingsSection.classList.add('hidden');
+    const idlixSection = document.getElementById('idlixSection');
+    if (idlixSection) idlixSection.classList.add('hidden');
+    const searchSection = document.getElementById('searchSection');
+    if (searchSection) searchSection.classList.add('hidden');
+    const playlistSection = document.getElementById('playlistSection');
+    if (playlistSection) playlistSection.classList.add('hidden');
+    const folderActionGroup = document.getElementById('folderActionGroup');
+    if (folderActionGroup) folderActionGroup.classList.add('hidden');
+
+    if (window.libraryManager) {
+      window.libraryManager.activeNav = 'web';
+      if (window.libraryManager.tabWeb) window.libraryManager.tabWeb.classList.add('active');
+    }
 
     // Pastikan tab Web di navbar utama tetap aktif dan tab lainnya tidak aktif
     if (this.tabWeb) this.tabWeb.classList.add('active');
@@ -2815,9 +2996,6 @@ class OtakudesuManager {
     if (this.webDetailContainer) this.webDetailContainer.classList.add('hidden');
     if (this.webDynamicContainer) this.webDynamicContainer.classList.remove('hidden');
 
-    // Kembalikan subnav bar sedang tayang / jadwal rilis / genre / dll
-    if (this.webSubnavBar) this.webSubnavBar.classList.remove('hidden');
-
     // Kembalikan active ke tabWeb di navbar utama
     if (this.tabWeb) this.tabWeb.classList.add('active');
     if (window.libraryManager && window.libraryManager.tabWeb) {
@@ -2863,7 +3041,7 @@ class OtakudesuManager {
     const title = detail.title || 'Tanpa Judul';
     const altTitle = detail.japaneseTitle || detail.japanese || '';
     const status = isKusonime ? 'Batch Download' : (detail.status || 'Tersedia');
-    const score = detail.score ? `★ ${detail.score}` : '★ -';
+    const score = detail.score ? `Skor: ${detail.score}` : 'Skor: -';
     const type = isDonghua ? 'Donghua' : (isKusonime ? 'Batch Series' : (detail.type || 'Anime'));
     const studio = detail.studio || (isDonghua ? 'Donghua Studio' : 'Studio Anime');
     const duration = detail.duration || (isKusonime ? 'Batch Lengkap' : '24 min/ep');
@@ -2877,40 +3055,27 @@ class OtakudesuManager {
     );
 
     let html = `
-      <!-- Idlix Detail Header Bar with Breadcrumb and Back Button -->
-      <div class="idlix-detail-header-bar">
-        <button class="btn-idlix-back" id="btnBackFromDetail-${slug}" data-slug="${slug}">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-          <span>Kembali ke Katalog</span>
-        </button>
-        <div class="idlix-breadcrumbs">
-          <span>Katalog</span>
-          <span class="crumb-sep">/</span>
-          <span class="crumb-current">${this.escapeHtml(title)}</span>
-        </div>
-      </div>
+      <!-- Series Detail Backdrop Hero Section (Matching Idlix) -->
+      <div class="idlix-series-hero detail-backdrop-header" style="background-image: url('${this.escapeHtml(poster)}')">
+        <div class="idlix-hero-backdrop detail-backdrop-overlay"></div>
+        <button class="btn-close-detail" id="btnCloseDetail-${slug}" title="Tutup Detail" aria-label="Tutup Detail">&times;</button>
+        <button class="btn-idlix-back hidden" id="btnBackFromDetail-${slug}" data-slug="${slug}" style="display:none;" aria-hidden="true"></button>
 
-      <!-- Idlix Series Hero Section -->
-      <div class="idlix-series-hero">
-        <div class="idlix-hero-backdrop" style="background-image: url('${this.escapeHtml(poster)}')"></div>
-        <div class="idlix-hero-gradient"></div>
-        <div class="idlix-hero-body">
-          <div class="idlix-poster-box">
-            <img class="idlix-poster-img" src="${this.escapeHtml(poster)}" alt="${this.escapeHtml(title)}" loading="eager" />
+        <div class="idlix-hero-body detail-hero-content">
+          <div class="idlix-poster-box detail-poster-col">
+            <img class="idlix-poster-img detail-poster-img" src="${this.escapeHtml(poster)}" alt="${this.escapeHtml(title)}" loading="eager" />
           </div>
-          <div class="idlix-info-box">
-            <div class="idlix-badges-row">
-              <span class="series-badge">${this.escapeHtml(status)}</span>
-              <span class="badge-score">${this.escapeHtml(score)}</span>
-              <span class="badge-type">${this.escapeHtml(type)}</span>
-            </div>
-            <h1 class="idlix-series-title">${this.escapeHtml(title)}</h1>
-            ${altTitle ? `<p class="idlix-alt-title">${this.escapeHtml(altTitle)}</p>` : ''}
-            <div class="idlix-meta-row">
+          <div class="idlix-info-box detail-info-col">
+            <div class="detail-badge-type">${isDonghua ? 'DONGHUA' : (isKusonime ? 'BATCH ANIME' : 'ANIME')}</div>
+            <h1 class="idlix-series-title detail-title">${this.escapeHtml(title)}</h1>
+            ${altTitle ? `<p class="idlix-alt-title detail-alt-title" style="color: var(--text-muted); font-size: 13px; margin: -6px 0 2px 0;">${this.escapeHtml(altTitle)}</p>` : ''}
+            <div class="idlix-meta-row detail-meta-line">
               <span>${this.escapeHtml(studio)}</span>
-              <span class="meta-dot">•</span>
+              <span class="meta-dot">&bull;</span>
               <span>${this.escapeHtml(duration)}</span>
-              <span class="meta-dot">•</span>
+              <span class="meta-dot">&bull;</span>
+              <span>${this.escapeHtml(score)}</span>
+              <span class="meta-dot">&bull;</span>
               <span>${totalEpsText}</span>
             </div>
             <div class="idlix-genres-row">
@@ -2922,34 +3087,34 @@ class OtakudesuManager {
                 return gName ? `<span class="otakudesu-genre-tag">${this.escapeHtml(gName)}</span>` : '';
               }).join('')}
             </div>
-            <p class="idlix-synopsis">${this.escapeHtml(synopsis)}</p>
+            <p class="idlix-synopsis detail-synopsis">${this.escapeHtml(synopsis)}</p>
 
-            <div class="idlix-actions-row">
+            <div class="idlix-actions-row detail-actions">
               ${!isKusonime && episodes.length > 0 ? `
                 <button id="btnDetailPlayFirst-${slug}" class="btn-netflix-play">
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                  <span>Play</span>
+                  <span>Putar Sekarang</span>
                 </button>
               ` : ''}
 
               ${!isKusonime ? `
                 <button id="btnDetailDownloadAll-${slug}" class="btn-netflix-info">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
-                  <span>Download All Eps</span>
+                  <span>Unduh Semua (${episodes.length} Ep)</span>
                 </button>
               ` : ''}
 
               ${detail.batch ? `
                 <button id="btnDetailBatch-${slug}" class="btn-netflix-info">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
-                  <span>Download Batch (Semua)</span>
+                  <span>Paket Batch</span>
                 </button>
               ` : ''}
 
               ${localMatch ? `
                 <button id="btnDetailDeleteAnime-${slug}" class="btn-netflix-action btn-danger-action" title="Hapus Anime Ini dari Komputer">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-                  <span>Hapus Anime Ini</span>
+                  <span>Hapus Unduhan</span>
                 </button>
               ` : ''}
             </div>
@@ -2957,22 +3122,28 @@ class OtakudesuManager {
         </div>
       </div>
 
-      <!-- Idlix Episodes Section -->
-      <div class="idlix-episodes-section">
-        <div class="idlix-episodes-heading">
-          <h2 class="episodes-section-title">${isKusonime ? 'Paket Unduhan Batch' : 'Daftar Episode'}</h2>
-          <span class="episodes-section-subtitle">${isKusonime ? 'Pilih resolusi dan paket batch untuk diunduh' : 'Pilih episode untuk ditonton atau diunduh'}</span>
+      <!-- Episodes Section matching Idlix Detail -->
+      <div class="detail-body-container">
+        <div class="detail-episodes-section" id="detailEpisodesSection">
+          <div class="episodes-header-bar">
+            <h3 class="detail-subheading">${isKusonime ? 'Paket Unduhan Batch' : 'Daftar Episode'}</h3>
+            <span class="episodes-count" style="color: var(--text-secondary); font-size: 13px;">${totalEpsText}</span>
+          </div>
+          <div class="idlix-episodes-container" id="detailEpisodesContainer-${slug}"></div>
         </div>
-        <div class="idlix-episodes-container" id="detailEpisodesContainer-${slug}"></div>
       </div>
     `;
 
     this.webDetailContainer.innerHTML = html;
 
-    // Attach Back Button click
+    // Attach Back & Close Button click
     const btnBack = document.getElementById(`btnBackFromDetail-${slug}`);
     if (btnBack) {
       btnBack.addEventListener('click', () => this.closeDetailTab(slug));
+    }
+    const btnClose = document.getElementById(`btnCloseDetail-${slug}`);
+    if (btnClose) {
+      btnClose.addEventListener('click', () => this.closeDetailTab(slug));
     }
 
     // Attach Play First Episode button
@@ -3759,7 +3930,9 @@ class OtakudesuManager {
 
     let html = `
       <div class="kusonime-batch-banner">
-        <div class="kusonime-banner-icon">📦</div>
+        <div class="kusonime-banner-icon">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+        </div>
         <div class="kusonime-banner-content">
           <div class="kusonime-banner-title">Download Batch Lengkap (MKV/RAR/ZIP)</div>
           <div class="kusonime-banner-desc">

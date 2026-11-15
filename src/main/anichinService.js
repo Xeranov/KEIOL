@@ -16,7 +16,7 @@ const DEFAULT_HEADERS = {
 
 class AnichinService {
   constructor() {
-    this.baseUrl = 'https://ani-chin.id';
+    this.baseUrl = 'https://anichin.ro';
     this.cache = {
       ongoing: null,
       ongoingTimestamp: 0,
@@ -89,6 +89,15 @@ class AnichinService {
 
     if (!res.ok) {
       throw new Error(`Gagal memuat halaman Ani-Chin (${res.status}): ${fullUrl}`);
+    }
+
+    if (res.url) {
+      try {
+        const redirectedOrigin = new URL(res.url).origin;
+        if (redirectedOrigin && redirectedOrigin.startsWith('http')) {
+          this.baseUrl = redirectedOrigin;
+        }
+      } catch (_) {}
     }
 
     return await res.text();
@@ -351,11 +360,13 @@ class AnichinService {
     // Jika URL adalah link episode atau tidak memiliki .eplister, cari link halaman series utamanya
     // agar seluruh episode lengkap (bisa ratusan episode) dari .eplister dapat dimuat
     if (!html.includes('class="eplister"') && !html.includes("class='eplister'")) {
-      const seriesLinkMatch = html.match(/<a[^>]+href=['"](https:\/\/ani-chin\.id\/anime\/[^'"]+)['"][^>]*>/i) ||
+      const seriesLinkMatch = html.match(/<div[^>]*class=['"][^'"]*ts-breadcrumb[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]*\/anime\/[^'"]+)['"]/i) ||
+                              html.match(/<a[^>]+href=['"](https?:\/\/[^'"]*\/anime\/[^'"]+)['"][^>]*>/i) ||
                               html.match(/<a[^>]+href=['"](\/anime\/[^'"]+)['"][^>]*>/i) ||
                               html.match(/<div class=['"]allinfo['"][^>]*>[\s\S]*?<a[^>]+href=['"]([^'"]+)['"]/i);
       if (seriesLinkMatch) {
-        const seriesUrl = seriesLinkMatch[1].startsWith('http') ? seriesLinkMatch[1] : `${this.baseUrl}${seriesLinkMatch[1]}`;
+        const rawSeriesUrl = seriesLinkMatch[1];
+        const seriesUrl = rawSeriesUrl.startsWith('http') ? rawSeriesUrl : `${this.baseUrl}${rawSeriesUrl}`;
         try {
           const seriesHtml = await this.fetchHtml(seriesUrl);
           if (seriesHtml && (seriesHtml.includes('class="eplister"') || seriesHtml.includes("class='eplister'"))) {
@@ -394,7 +405,7 @@ class AnichinService {
     const genreMatches = [];
     const genxedMatch = html.match(/<div[^>]*class=['"][^'"]*genxed[^'"]*['"][^>]*>([\s\S]*?)<\/div>/i);
     const genreHtmlScope = genxedMatch ? genxedMatch[1] : html;
-    const genreRegex = /<a[^>]+href=['"]https:\/\/ani-chin\.id\/genres\/([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+    const genreRegex = /<a[^>]+href=['"](?:https?:\/\/[^'"]+)?\/genres\/([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
     let gm;
     while ((gm = genreRegex.exec(genreHtmlScope)) !== null) {
       const gName = this.cleanText(gm[2]);
@@ -431,7 +442,7 @@ class AnichinService {
 
     // Fallback jika tidak ada data-index: cari semua link episode
     if (episodes.length === 0) {
-      const epFallbackRegex = /<a[^>]+href=['"](https:\/\/ani-chin\.id\/[a-z0-9-]+-episode-[0-9]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+      const epFallbackRegex = /<a[^>]+href=['"]((?:https?:\/\/[^'"]+)?\/[a-z0-9-]+-episode-[0-9]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
       let efm;
       const seen = new Set();
       while ((efm = epFallbackRegex.exec(html)) !== null) {
@@ -480,7 +491,7 @@ class AnichinService {
    */
   async getEpisodeServers(episodeId, refererUrl = '') {
     if (!episodeId) return null;
-    const apiUrl = `https://ani-chin.id/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
+    const apiUrl = `${this.baseUrl}/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
     const res = await fetch(apiUrl, {
       headers: {
         ...DEFAULT_HEADERS,
@@ -501,7 +512,7 @@ class AnichinService {
    */
   async resolveServerHash(hash, refererUrl = '') {
     if (!hash) return null;
-    const apiUrl = `https://ani-chin.id/api/theme/episode/source?get=${encodeURIComponent(hash)}`;
+    const apiUrl = `${this.baseUrl}/api/theme/episode/source?get=${encodeURIComponent(hash)}`;
     const res = await fetch(apiUrl, {
       headers: {
         ...DEFAULT_HEADERS,

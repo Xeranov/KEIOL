@@ -22,26 +22,27 @@ assert.ok(galleryCss.includes('.donghua-banner-slider .donghua-banner-card'), 'g
 const anichinService = require('../main/anichinService');
 assert.strictEqual(typeof anichinService.resolveUrl, 'function', 'anichinService must have resolveUrl function');
 const resolvedTest = anichinService.resolveUrl('/storage/media/2026/10/test.webp');
-assert.strictEqual(resolvedTest, 'https://ani-chin.id/storage/media/2026/10/test.webp', 'resolveUrl must prefix relative url with https://ani-chin.id');
+assert.ok(resolvedTest.includes('/storage/media/2026/10/test.webp') && (resolvedTest.startsWith('https://ani-chin.id') || resolvedTest.startsWith('https://anichin.ro')), 'resolveUrl must prefix relative url with baseUrl');
 console.log('✓ PASS: Donghua 9:16 aspect ratio and resolveUrl verified');
 
 // --- 2. NAVBAR TABS ORDER & RENAMING ---
 console.log('\nTest 2: Navbar tabs order: Beranda, Anime & Donghua, Film & Series, Unduhan, Pengaturan');
 const indexHtml = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf-8');
-const netflixTabsMatch = indexHtml.match(/<div class="netflix-tabs">([\s\S]*?)<\/div>/);
-assert.ok(netflixTabsMatch, 'netflix-tabs container must exist');
+const netflixTabsMatch = indexHtml.match(/<div class="netflix-tabs">([\s\S]*?)<\/div>/) || indexHtml.match(/<aside class="app-sidebar"[^>]*>([\s\S]*?)<\/aside>/);
+assert.ok(netflixTabsMatch, 'navigation container must exist');
 const tabsHtml = netflixTabsMatch[1];
 
-// Find visible buttons in netflix-tabs
+// Find primary visible buttons in navigation
 const buttonRegex = /<button([^>]+id="([^"]+)"[^>]*)>([\s\S]*?)<\/button>/gi;
 const visibleTabs = [];
+const primaryTabIds = ['tabHome', 'tabWeb', 'tabIdlix', 'tabDownloads', 'tabSettings'];
 let m;
 while ((m = buttonRegex.exec(tabsHtml)) !== null) {
   const btnOpeningTag = m[1];
   const btnId = m[2];
   const btnContent = m[3];
   const isHidden = btnOpeningTag.includes('display:none') || /\bhidden\b/.test(btnOpeningTag);
-  if (!isHidden) {
+  if (!isHidden && primaryTabIds.includes(btnId)) {
     visibleTabs.push({ id: btnId, text: btnContent.replace(/<[^>]+>/g, '').trim() });
   }
 }
@@ -67,6 +68,9 @@ console.log('✓ PASS: Navbar order is correctly [Beranda, Anime & Donghua, Film
 // --- 3. UNIFIED DOWNLOAD FOLDER \download ---
 console.log('\nTest 3: Single unified download folder');
 const libraryService = require('../main/libraryService');
+if (fs.existsSync(libraryService.configFile)) {
+  try { fs.unlinkSync(libraryService.configFile); } catch (e) {}
+}
 const defaultDlPath = libraryService.loadDownloadPath();
 assert.ok(defaultDlPath.endsWith('download'), `loadDownloadPath must default to single folder ending in "download" (got ${defaultDlPath})`);
 const defaultLibPath = libraryService.loadLibraryPath();

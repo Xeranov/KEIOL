@@ -259,6 +259,14 @@ class IdlixManager {
       p.classList.toggle('active', p.getAttribute('data-sub') === subTab);
     });
 
+    // Update sidebar dropdown sub-buttons
+    const dropdownIdlix = document.getElementById('dropdownIdlix');
+    if (dropdownIdlix) {
+      dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-sub') === subTab);
+      });
+    }
+
     this.closeDetail();
     this.loadCatalog(subTab, { genre: this.currentGenre });
   }
@@ -300,6 +308,8 @@ class IdlixManager {
    * Load Movies, Series, Trending, or Unified Multi-Row Catalog
    */
   async loadCatalog(type, filters = {}) {
+    this._loadSeq = (this._loadSeq || 0) + 1;
+    const currentSeq = this._loadSeq;
     // If active search query exists, route to search
     if (this.searchQuery) {
       await this.handleSearch(this.searchQuery);
@@ -384,9 +394,9 @@ class IdlixManager {
           });
         }
         sections.push(
-          { title: 'Sedang Tren Minggu Ini', icon: '🔥', items: trendingData },
-          { title: 'Film Populer Pilihan', icon: '🎬', items: moviesData },
-          { title: 'Serial TV Teratas', icon: '📺', items: seriesData }
+          { title: 'Sedang Tren Minggu Ini', items: trendingData },
+          { title: 'Film Populer Pilihan', items: moviesData },
+          { title: 'Serial TV Teratas', items: seriesData }
         );
 
         // Fetch additional genre rows in background
@@ -419,9 +429,9 @@ class IdlixManager {
           });
         }
         sections.push(
-          { title: 'Film Terbaru & Terpopuler', icon: '🎬', items: popMovies },
-          { title: 'Sensasi Aksi & Petualangan', icon: '💥', items: actMovies },
-          { title: 'Komedi & Hiburan Ringan', icon: '🍿', items: comMovies }
+          { title: 'Film Terbaru & Terpopuler', items: popMovies },
+          { title: 'Sensasi Aksi & Petualangan', items: actMovies },
+          { title: 'Komedi & Hiburan Ringan', items: comMovies }
         );
 
         this.renderMultiRows(sections);
@@ -450,9 +460,9 @@ class IdlixManager {
           });
         }
         sections.push(
-          { title: 'Serial TV Paling Populer', icon: '📺', items: popSeries },
-          { title: 'Drama Penuh Emosi', icon: '🎭', items: dramaSeries },
-          { title: 'Serial Aksi & Ketegangan', icon: '⚡', items: actSeries }
+          { title: 'Serial TV Paling Populer', items: popSeries },
+          { title: 'Drama Penuh Emosi', items: dramaSeries },
+          { title: 'Serial Aksi & Ketegangan', items: actSeries }
         );
 
         this.renderMultiRows(sections);
@@ -639,7 +649,7 @@ class IdlixManager {
 
     const heading = document.createElement('h2');
     heading.className = 'netflix-row-heading netflix-row-title';
-    heading.innerHTML = `<span>${sec.icon || '🎬'}</span> <span>${sec.title}</span>`;
+    heading.textContent = sec.title;
     titleWrap.appendChild(heading);
 
     const exploreLink = document.createElement('span');
@@ -650,7 +660,8 @@ class IdlixManager {
       exploreLink.textContent = 'Jelajahi Semua ›';
       exploreLink.title = `Tampilkan semua ${sec.title}`;
       exploreLink.addEventListener('click', () => {
-        this.renderMediaGrid(sec.items, sec.title);
+        const type = (sec.title && sec.title.toLowerCase().includes('serial')) ? 'series' : 'movies';
+        this.renderMediaGrid(sec.items, sec.title, type);
       });
     }
     titleWrap.appendChild(exploreLink);
@@ -743,13 +754,17 @@ class IdlixManager {
   /**
    * Render Media Grid conforming to DESIGN.md
    */
-  renderMediaGrid(items, sectionTitle = '') {
+  renderMediaGrid(items, sectionTitle = '', gridType = 'movies') {
     if (!this.dynamicContainer) return;
+    this.isMediaGridActive = true;
+    this.gridCategoryType = gridType;
+    this.gridPage = 1;
+    this.gridHasMore = true;
+    this.gridIsLoadingMore = false;
 
     if (!items || items.length === 0) {
       this.dynamicContainer.innerHTML = `
         <div class="web-empty-state">
-          <div class="empty-icon">🎬</div>
           <h3>Tidak Ada Konten Ditemukan</h3>
           <p>Coba kata kunci pencarian lain atau pilih filter kategori yang berbeda.</p>
         </div>
@@ -758,30 +773,126 @@ class IdlixManager {
     }
 
     const gridWrapper = document.createElement('div');
-    gridWrapper.className = 'netflix-row-section';
+    gridWrapper.className = 'netflix-row-section idlix-full-grid-section';
+
+    const headerEl = document.createElement('div');
+    headerEl.className = 'netflix-row-header';
+    headerEl.style.display = 'flex';
+    headerEl.style.alignItems = 'center';
+    headerEl.style.justifyContent = 'space-between';
+    headerEl.style.marginBottom = '16px';
+
+    const leftWrap = document.createElement('div');
+    leftWrap.style.display = 'flex';
+    leftWrap.style.alignItems = 'center';
+    leftWrap.style.gap = '14px';
+
+    const backBtn = document.createElement('button');
+    backBtn.className = 'btn-secondary';
+    backBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg> <span>Kembali</span>';
+    backBtn.onclick = () => {
+      this.isMediaGridActive = false;
+      this.loadCatalog(this.currentSubTab);
+    };
+    leftWrap.appendChild(backBtn);
 
     if (sectionTitle) {
-      const headerEl = document.createElement('div');
-      headerEl.className = 'netflix-row-header';
       const titleEl = document.createElement('h2');
       titleEl.className = 'netflix-row-heading netflix-row-title';
       titleEl.textContent = sectionTitle;
-      headerEl.appendChild(titleEl);
-      gridWrapper.appendChild(headerEl);
+      leftWrap.appendChild(titleEl);
     }
+    headerEl.appendChild(leftWrap);
+    gridWrapper.appendChild(headerEl);
 
     const cardGrid = document.createElement('div');
+    cardGrid.id = 'idlixMediaCardGrid';
     cardGrid.className = 'idlix-media-grid netflix-card-grid';
 
     items.forEach(item => {
-      const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined;
+      const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.type === 'series';
       const card = this.createMediaCard(item, isSeries);
       cardGrid.appendChild(card);
     });
 
     gridWrapper.appendChild(cardGrid);
+
+    const loaderEl = document.createElement('div');
+    loaderEl.id = 'idlixInfiniteLoader';
+    loaderEl.className = 'infinite-scroll-trigger hidden';
+    loaderEl.innerHTML = '<div class="infinite-spinner"></div><span>Memuat judul berikutnya...</span>';
+    gridWrapper.appendChild(loaderEl);
+
     this.dynamicContainer.innerHTML = '';
     this.dynamicContainer.appendChild(gridWrapper);
+
+    this.setupMediaGridInfiniteScroll();
+  }
+
+  setupMediaGridInfiniteScroll() {
+    if (this._mediaGridScrollBound) return;
+    this._mediaGridScrollBound = true;
+
+    const scrollContainer = this.idlixSection || document.getElementById('appMainViewport');
+    if (!scrollContainer) return;
+
+    scrollContainer.addEventListener('scroll', async () => {
+      if (!this.isMediaGridActive || this.gridIsLoadingMore || !this.gridHasMore) return;
+
+      const threshold = 350;
+      const distanceFromBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
+      if (distanceFromBottom <= threshold) {
+        await this.loadMoreMediaGrid();
+      }
+    });
+  }
+
+  async loadMoreMediaGrid() {
+    if (this.gridIsLoadingMore || !this.gridHasMore) return;
+    this.gridIsLoadingMore = true;
+
+    const loaderEl = document.getElementById('idlixInfiniteLoader');
+    if (loaderEl) loaderEl.classList.remove('hidden');
+
+    try {
+      const nextPage = this.gridPage + 1;
+      let newItems = [];
+
+      if (this.gridCategoryType === 'series') {
+        if (window.electronAPI && typeof window.electronAPI.idlixGetSeries === 'function') {
+          const res = await window.electronAPI.idlixGetSeries({ page: nextPage, limit: 20 });
+          newItems = res?.data || [];
+        }
+      } else {
+        if (window.electronAPI && typeof window.electronAPI.idlixGetMovies === 'function') {
+          const res = await window.electronAPI.idlixGetMovies({ page: nextPage, limit: 20, genre: this.currentGenre || undefined });
+          newItems = res?.data || [];
+        }
+      }
+
+      if (newItems.length > 0) {
+        this.gridPage = nextPage;
+        const cardGrid = document.getElementById('idlixMediaCardGrid');
+        if (cardGrid) {
+          newItems.forEach(item => {
+            const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.type === 'series';
+            const card = this.createMediaCard(item, isSeries);
+            cardGrid.appendChild(card);
+          });
+        }
+      } else {
+        this.gridHasMore = false;
+        if (loaderEl) loaderEl.innerHTML = '<span style="color:var(--text-muted);">Semua judul telah dimuat</span>';
+      }
+    } catch (err) {
+      console.warn('Gagal memuat judul Idlix berikutnya:', err);
+      this.gridHasMore = false;
+    } finally {
+      this.gridIsLoadingMore = false;
+      if (loaderEl && this.gridHasMore) {
+        loaderEl.classList.add('hidden');
+      }
+    }
   }
 
   /**
@@ -1636,9 +1747,11 @@ class IdlixManager {
     }
     this.resumeBillboard();
 
-    // Auto-refresh catalog to update Continue Watching row when returning to Film & Series tab
+    // Auto-refresh catalog only when not yet rendered or subtab changed
     if (!this.searchQuery && !this.currentGenre && (!this.detailContainer || this.detailContainer.classList.contains('hidden'))) {
-      this.loadCatalog(this.currentSubTab);
+      if (this.currentRenderedSubTab !== this.currentSubTab || !this.catalogGrid || this.catalogGrid.children.length === 0) {
+        this.loadCatalog(this.currentSubTab);
+      }
     }
   }
 

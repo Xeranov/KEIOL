@@ -1,12 +1,12 @@
 {
   "name": "KEIOL",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.0.1 menghadirkan sistem update gaya Discord dengan background silent download & restart auto-update, kustomisasi subtitle dan hotkey, pembersihan data Eraser, serta durasi lewati intro yang dapat diatur.",
+  "forceUpdateMessage": "Pembaruan v2.1.0 menghadirkan perombakan UI modern dengan sidebar navigasi kiri, search bar terintegrasi di titlebar, tab Beranda terpadu, pemutar Donghua yang diperbarui, dan optimasi performa navigasi cepat.",
   "releaseDate": "2026-11-15",
-  "changelog": "- Sistem Pembaruan Gaya Discord: Unduh pembaruan secara hening di latar belakang tanpa popup mengganggu, tombol unduh hijau muncul di samping tombol minimize saat siap, dan restart satu klik untuk langsung memasang pembaruan otomatis tanpa setup instalasi yang rumit.\n- Kustomisasi Subtitle Lengkap: Pengaturan jenis huruf, ukuran, warna, bayangan edge, warna dan opasitas latar belakang dengan kotak pratinjau langsung di tab Pengaturan.\n- Kustomisasi Pintasan Keyboard (Hotkeys): Mengubah tombol shortcut pemutar secara bebas dengan perekaman tombol interaktif dan tersimpan secara persisten.\n- Pembersihan Data Terfokus (Eraser): 6 tombol tindakan terpisah untuk menghapus histori tontonan, daftar putar (wishlist), lanjutkan menonton, cache sistem, reset setelan, dan factory reset.\n- Pengaturan Durasi Lewati Intro (Skip Intro): Pilihan preset 60s, 85s, 90s, 120s dan input detik kustom di preferensi pemutaran.\n- Folder Unduhan Tunggal: Penyatuan folder penyimpanan unduhan dan pustaka ke satu folder \\download yang rapi di tab Pengaturan.\n- Optimalisasi Poster Donghua & Tampilan Detail: Tampilan poster proporsional 9:16 untuk serial donghua dan pembersihan bilah filter pada tampilan detail serial.",
+  "changelog": "- Sidebar Navigasi Kiri Modern: Navigasi utama (Beranda, Anime & Donghua, Film & Series, Unduhan, Daftar Putar, Pengaturan) dipindahkan ke sidebar kiri dengan sub-menu dropdown yang rapi.\n- Titlebar Search Global: Kotak pencarian global berada di tengah atas window bar, menampilkan hasil terintegrasi dari seluruh sumber (Video Lokal, Anime, Donghua, Film & Series) dengan slider horizontal dan opsi Lihat Selengkapnya.\n- Redesign Tab Beranda: Etalase terpadu konten promosi untuk Video Lokal, Anime, Donghua, dan Film & Series dengan kartu berukuran proporsional dan tombol jelajahi.\n- Perbaikan Pemutar & Sumber Donghua: Pembaruan domain dan scraping Ani-Chin ke anichin.ro, resolusi episode dinamis, dan kartu poster 9:16 yang konsisten di semua tampilan.\n- Tampilan Detail Anime Modern: Tata letak halaman detail anime diselaraskan dengan estetika Film & Series, dilengkapi banner backdrop dan daftar episode responsif.\n- Tab Appearance di Pengaturan: Kustomisasi tema warna aksen aplikasi dan preferensi visual antarmuka.\n- Optimasi Navigasi & Anti-Lag: Pembatalan request usang (cancellation token), debouncing pergantian tab/sub-tab, dan eliminasi gap sticky header pada Daftar Anime.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.0.1/KEIOL-Setup-2.0.1.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.1.0/KEIOL-Setup-2.1.0.exe"
 }
 

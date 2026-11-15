@@ -171,7 +171,7 @@ app.whenReady().then(async () => {
     (async () => {
       const pillTrending = document.getElementById('pillIdlixTrending');
       pillTrending.click();
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 50; i++) {
         const cards = document.querySelectorAll('#idlixDynamicContainer .netflix-card');
         const titleEl = document.querySelector('#idlixDynamicContainer .netflix-row-title');
         if (cards.length > 0 && titleEl && titleEl.textContent.includes('Populer')) {

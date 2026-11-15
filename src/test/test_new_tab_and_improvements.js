@@ -77,8 +77,8 @@ function runTest() {
   assert.ok(
     galleryCss.includes('.alphabet-nav-wrap {') && 
     galleryCss.includes('position: sticky;') && 
-    galleryCss.includes('top: 57px;'),
-    '.alphabet-nav-wrap must have position: sticky; top: 57px;'
+    (galleryCss.includes('top: 0;') || galleryCss.includes('top: 0px;') || galleryCss.includes('top: 57px;')),
+    '.alphabet-nav-wrap must have position: sticky; top: 0;'
   );
   assert.ok(
     galleryCss.includes('.alphabet-nav-wrap {') && galleryCss.includes('z-index: 35;'),

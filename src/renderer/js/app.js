@@ -90,6 +90,63 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnWinMaximize = document.getElementById('btnWinMaximize');
   const btnWinClose = document.getElementById('btnWinClose');
 
+  // Apply saved theme & appearance settings on boot
+  try {
+    const savedColor = localStorage.getItem('keiol_theme_accent') || '#E50914';
+    const savedBg = localStorage.getItem('keiol_theme_bg') || 'slate';
+    const savedDensity = localStorage.getItem('keiol_theme_density') || 'comfortable';
+
+    document.documentElement.style.setProperty('--accent-color', savedColor);
+    document.documentElement.style.setProperty('--accent-hover', savedColor);
+    document.documentElement.style.setProperty('--netflix-red', savedColor);
+
+    if (savedBg === 'oled') {
+      document.documentElement.style.setProperty('--bg-primary', '#000000');
+      document.documentElement.style.setProperty('--bg-secondary', '#050505');
+    } else if (savedBg === 'midnight') {
+      document.documentElement.style.setProperty('--bg-primary', '#0B0F19');
+      document.documentElement.style.setProperty('--bg-secondary', '#111827');
+    } else {
+      document.documentElement.style.setProperty('--bg-primary', '#0F0F14');
+      document.documentElement.style.setProperty('--bg-secondary', '#141419');
+    }
+
+    if (savedDensity === 'compact') {
+      document.body.classList.add('density-compact');
+    }
+  } catch (e) {}
+
+  // Titlebar Action Buttons (Refresh, Downloads, Settings)
+  const btnTitlebarRefresh = document.getElementById('btnTitlebarRefresh');
+  if (btnTitlebarRefresh) {
+    btnTitlebarRefresh.addEventListener('click', () => {
+      btnTitlebarRefresh.style.transform = 'rotate(360deg)';
+      btnTitlebarRefresh.style.transition = 'transform 0.4s ease';
+      // Hard refresh seluruh halaman aplikasi
+      setTimeout(() => {
+        window.location.reload();
+      }, 150);
+    });
+  }
+
+  const btnTitlebarDownloads = document.getElementById('btnTitlebarDownloads');
+  if (btnTitlebarDownloads) {
+    btnTitlebarDownloads.addEventListener('click', () => {
+      if (window.libraryManager && typeof window.libraryManager.switchNavTab === 'function') {
+        window.libraryManager.switchNavTab('downloads');
+      }
+    });
+  }
+
+  const btnTitlebarSettings = document.getElementById('btnTitlebarSettings');
+  if (btnTitlebarSettings) {
+    btnTitlebarSettings.addEventListener('click', () => {
+      if (window.libraryManager && typeof window.libraryManager.switchNavTab === 'function') {
+        window.libraryManager.switchNavTab('settings');
+      }
+    });
+  }
+
   /* ==========================================================================
      Window Controls (Electron IPC)
      ========================================================================== */

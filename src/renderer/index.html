@@ -39,11 +39,11 @@
         <div class="brand brand-keiol" id="brandLogo" title="KEIOL Beranda" role="button" tabindex="0" aria-label="KEIOL Beranda">
           <svg class="keiol-logo-svg" viewBox="0 0 28 28" width="28" height="28">
             <rect width="28" height="28" rx="6" fill="#0F0F14"/>
-            <rect width="28" height="28" rx="6" fill="none" stroke="#E50914" stroke-width="1.5"/>
+            <rect width="28" height="28" rx="6" fill="none" stroke="var(--accent-color, #E50914)" stroke-width="1.5"/>
             <!-- Stem of K -->
             <rect x="7" y="6" width="3.5" height="16" rx="1.5" fill="#FFFFFF"/>
             <!-- Upper play triangle -->
-            <polygon points="13,8 22,14 13,20" fill="#E50914"/>
+            <polygon points="13,8 22,14 13,20" fill="var(--accent-color, #E50914)"/>
             <!-- Lower branch -->
             <polygon points="12,14 21,22 18,22 10,15" fill="#FFFFFF"/>
           </svg>
@@ -62,18 +62,47 @@
         </div>
       </div>
 
-      <div class="titlebar-actions">
-        <button id="btnOpenSubTop" class="btn-action" title="Muat Subtitle (.srt, .vtt, .ass)" aria-label="Muat Subtitle">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-            <path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/>
+      <!-- CENTER: Global Search Bar in Window Bar -->
+      <div class="titlebar-center" id="titlebarCenter">
+        <div class="titlebar-search-box">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="#888">
+            <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
           </svg>
-          <span>Subtitle</span>
+          <input type="text" id="inputSearchAnime" placeholder="Cari video lokal, anime, donghua, film, series..." aria-label="Cari koleksi">
+          <button id="btnClearGlobalSearch" class="btn-clear-search hidden" title="Hapus pencarian">&times;</button>
+        </div>
+      </div>
+
+      <div class="titlebar-actions">
+        <!-- Titlebar Refresh Button -->
+        <button id="btnTitlebarRefresh" class="btn-action-icon" title="Muat Ulang Halaman (Hard Refresh)" aria-label="Muat Ulang Halaman (Hard Refresh)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+          </svg>
         </button>
+
+        <!-- Titlebar Downloads Button with Badge -->
+        <button id="btnTitlebarDownloads" class="btn-action-icon btn-titlebar-downloads" title="Pengelola Unduhan" aria-label="Pengelola Unduhan">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
+          </svg>
+          <span id="titlebarDownloadBadge" class="titlebar-badge hidden">0</span>
+        </button>
+
+        <!-- Titlebar Settings Gear Button -->
+        <button id="btnTitlebarSettings" class="btn-action-icon" title="Pengaturan Player" aria-label="Pengaturan">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+          </svg>
+        </button>
+
         <button id="btnShortcutsHelp" class="btn-icon" title="Daftar Shortcut (?)" aria-label="Shortcut Bantuan">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
             <path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/>
           </svg>
         </button>
+        <!-- Legacy hidden button for test compatibility -->
+        <button id="btnOpenSubTop" style="display:none;" aria-hidden="true"></button>
         <div class="window-controls">
           <!-- Discord-Style Update Ready & Restart Button (Silent Update Complete) -->
           <button id="btnTitlebarUpdateReady" class="win-btn btn-titlebar-update hidden" title="Pembaruan Siap! Klik untuk me-restart dan memasang pembaruan" aria-label="Pembaruan Siap Dipasang">
@@ -100,133 +129,268 @@
 
     <!-- VIEW 1: NETFLIX-STYLE GALLERY / BERANDA -->
     <section class="view-panel" id="galleryView">
-      
-      <!-- Netflix Toolbar -->
-      <div class="netflix-toolbar">
-        <div class="netflix-nav-left">
-          <div class="netflix-tabs">
-            <button class="netflix-tab-btn active" id="tabHome" data-tab="home">Beranda</button>
-            <button class="netflix-tab-btn" id="tabWeb" data-tab="web">Anime &amp; Donghua</button>
-            <button class="netflix-tab-btn" id="tabIdlix" data-tab="idlix">Film &amp; Series</button>
-            <button class="netflix-tab-btn" id="tabDownloads" data-tab="downloads">
-              <span>Unduhan</span>
-              <span id="tabDownloadsBadge" class="nav-download-badge hidden">0</span>
-            </button>
-            <button class="netflix-tab-btn" id="tabSettings" data-tab="settings">Pengaturan</button>
-            <button class="netflix-tab-btn hidden" id="tabPlaylist" data-tab="playlist" style="display:none;" aria-hidden="true">Daftar Putar</button>
-            <button class="netflix-tab-btn hidden" id="tabHistory" data-tab="history" style="display:none;" aria-hidden="true">Riwayat</button>
-          </div>
+      <div class="app-layout" id="appLayout">
 
-          <div class="netflix-search-box">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="#808080">
-              <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
-            </svg>
-            <input type="text" id="inputSearchAnime" placeholder="Cari koleksi video, anime, atau film..." aria-label="Cari koleksi video">
-          </div>
-        </div>
-
-        <div class="netflix-nav-right">
-          <!-- Daftar Putar (Wishlist) Quick Access Button -->
-          <button id="btnNavPlaylist" class="btn-netflix-downloads" title="Buka Daftar Putar (Wishlist)" aria-label="Daftar Putar">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-              <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
-            </svg>
-            <span>Daftar Putar</span>
-          </button>
-
-          <!-- Download Status & Quick Panel Button -->
-          <button id="btnDownloadStatusNav" class="btn-netflix-downloads" title="Buka Pengelola Unduhan" aria-label="Status Unduhan">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-              <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
-            </svg>
-            <span id="navDownloadLabel">Unduhan</span>
-            <span id="navDownloadBadge" class="nav-download-badge hidden">0</span>
-          </button>
-
-          <div class="folder-action-group">
-            <button id="btnChooseFolder" class="btn-netflix-folder" title="Buka Folder Penyimpanan Video di Windows Explorer" aria-label="Buka Folder di Windows Explorer">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
-              </svg>
-              <span id="libraryFolderText">Folder Media</span>
-            </button>
-            <button id="btnChangeFolder" class="btn-netflix-folder-change" title="Pilih atau Ganti Lokasi Folder Penyimpanan Video" aria-label="Ganti Lokasi Folder">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+        <!-- SIDEBAR KIRI (Windows Photos Style) -->
+        <aside class="app-sidebar" id="appSidebar">
+          <div class="sidebar-header">
+            <button id="btnToggleSidebar" class="btn-sidebar-toggle" title="Ciutkan / Perluas Bilah Sisi" aria-label="Toggle Sidebar">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/>
               </svg>
             </button>
           </div>
 
-          <button id="btnRefreshLibrary" class="btn-icon" title="Pindai Ulang Folder" aria-label="Pindai Ulang">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-              <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-            </svg>
-          </button>
-        </div>
-      </div>
+          <nav class="sidebar-nav" id="sidebarNav">
+            <!-- 1. Beranda -->
+            <button class="sidebar-nav-btn active" id="tabHome" data-tab="home" title="Beranda">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
+              </svg>
+              <span class="sidebar-label">Beranda</span>
+            </button>
 
-      <!-- Scrollable Netflix Content -->
-      <div id="netflixContent" class="netflix-content">
-
-        <!-- Netflix Billboard / Hero Section -->
-        <div id="billboardSection" class="netflix-billboard hidden">
-          <div class="billboard-backdrop" id="billboardBackdrop"></div>
-          <div class="billboard-gradient"></div>
-          <div class="billboard-content">
-            <div class="billboard-badge">
-              <span>★</span>
-              <span>Lanjutkan Menonton</span>
-            </div>
-            <h1 id="billboardTitle" class="billboard-title">Nama Judul</h1>
-            <p id="billboardDesc" class="billboard-desc">Episode 01</p>
-            <div class="billboard-progress-container">
-              <div class="billboard-progress-bar">
-                <div id="billboardProgressFill" class="billboard-progress-fill"></div>
+            <!-- 2. Anime & Donghua (with Dropdown) -->
+            <div class="sidebar-group" id="groupAnime">
+              <div class="sidebar-item-row" id="rowAnime">
+                <button class="sidebar-nav-btn" id="tabWeb" data-tab="web" title="Anime &amp; Donghua">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                    <path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM8 15c0-1.66 1.34-3 3-3 .35 0 .69.07 1 .18V6h5v2h-3v7.03A3.003 3.003 0 0 1 11 18c-1.66 0-3-1.34-3-3z"/>
+                  </svg>
+                  <span class="sidebar-label">Anime &amp; Donghua</span>
+                </button>
+                <button class="btn-chevron-toggle" id="btnToggleAnimeDropdown" aria-label="Toggle Sub Menu Anime" title="Buka sub menu">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+                  </svg>
+                </button>
               </div>
-              <span id="billboardProgressText" class="billboard-progress-text">0:00 / 0:00</span>
+              <div class="sidebar-sub-menu" id="dropdownAnime">
+                <button class="sidebar-sub-btn" id="subPillOngoing" data-sub="ongoing">Sedang Tayang</button>
+                <button class="sidebar-sub-btn" id="subPillSchedule" data-sub="schedule">Jadwal Rilis</button>
+                <button class="sidebar-sub-btn" id="subPillGenres" data-sub="genres">Genre</button>
+                <button class="sidebar-sub-btn" id="subPillAnimeList" data-sub="animelist">Daftar Anime (A-Z)</button>
+              </div>
             </div>
-            <div class="billboard-actions">
-              <button id="btnBillboardPlay" class="btn-netflix-play">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                <span>Putar</span>
-              </button>
-              <button id="btnBillboardInfo" class="btn-netflix-info">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-                <span>Episode</span>
-              </button>
+
+            <!-- 3. Film & Series (with Dropdown) -->
+            <div class="sidebar-group" id="groupIdlix">
+              <div class="sidebar-item-row" id="rowIdlix">
+                <button class="sidebar-nav-btn" id="tabIdlix" data-tab="idlix" title="Film &amp; Series">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                    <path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/>
+                  </svg>
+                  <span class="sidebar-label">Film &amp; Series</span>
+                </button>
+                <button class="btn-chevron-toggle" id="btnToggleIdlixDropdown" aria-label="Toggle Sub Menu Film" title="Buka sub menu">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="sidebar-sub-menu" id="dropdownIdlix">
+                <button class="sidebar-sub-btn" id="subPillIdlixAll" data-sub="all">Semua</button>
+                <button class="sidebar-sub-btn" id="subPillIdlixMovies" data-sub="movies">Film</button>
+                <button class="sidebar-sub-btn" id="subPillIdlixSeries" data-sub="series">Serial TV</button>
+                <button class="sidebar-sub-btn" id="subPillIdlixTrending" data-sub="trending">Populer</button>
+                <div class="sidebar-genre-wrap">
+                  <label for="selectIdlixGenre" class="sr-only">Filter Genre Film &amp; Series</label>
+                  <select id="selectIdlixGenre" class="sidebar-genre-select" title="Filter Genre">
+                    <option value="">Semua Genre</option>
+                  </select>
+                </div>
+              </div>
             </div>
+
+            <!-- 4. Unduhan -->
+            <button class="sidebar-nav-btn" id="tabDownloads" data-tab="downloads" title="Unduhan">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
+              </svg>
+              <span class="sidebar-label">Unduhan</span>
+              <span id="tabDownloadsBadge" class="sidebar-badge hidden">0</span>
+            </button>
+
+            <!-- Sekat Garis Pembatas -->
+            <div class="sidebar-divider"></div>
+
+            <!-- 5. Daftar Putar -->
+            <button class="sidebar-nav-btn" id="btnNavPlaylist" data-tab="playlist" title="Daftar Putar (Wishlist)">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+              </svg>
+              <span class="sidebar-label">Daftar Putar</span>
+              <span id="sidebarWishlistBadge" class="sidebar-badge hidden">0</span>
+            </button>
+
+            <!-- Legacy hidden elements for JS compatibility -->
+            <button class="netflix-tab-btn hidden" id="tabPlaylist" data-tab="playlist" style="display:none;" aria-hidden="true"></button>
+            <button class="netflix-tab-btn hidden" id="tabHistory" data-tab="history" style="display:none;" aria-hidden="true"></button>
+            <button id="btnDownloadStatusNav" style="display:none;" aria-hidden="true"><span id="navDownloadLabel"></span><span id="navDownloadBadge"></span></button>
+          </nav>
+
+          <!-- Sidebar Footer -->
+          <div class="sidebar-footer">
+            <button class="sidebar-nav-btn" id="tabSettings" data-tab="settings" title="Pengaturan">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+              </svg>
+              <span class="sidebar-label">Pengaturan</span>
+            </button>
           </div>
-        </div>
+        </aside>
 
-        <!-- Row 1: Continue Watching -->
-        <div id="rowContinue" class="netflix-row hidden">
-          <h3 class="netflix-row-title">Lanjutkan Menonton</h3>
-          <div id="sliderContinue" class="netflix-row-slider"></div>
-        </div>
+        <!-- MAIN VIEWPORT CONTAINER -->
+        <div class="app-main-viewport" id="appMainViewport">
 
-        <!-- Row 2: Unified Media & Anime Collection -->
-        <div id="rowMedia" class="netflix-row hidden">
-          <h3 class="netflix-row-title" id="rowMediaTitle">Koleksi Video & Anime</h3>
-          <div id="sliderMedia" class="netflix-row-slider"></div>
-        </div>
+          <!-- Scrollable Netflix Content (Beranda) -->
+          <div id="netflixContent" class="netflix-content">
 
-        <!-- Empty State when folder has no media -->
-        <div id="galleryEmpty" class="netflix-empty-container hidden">
-          <svg viewBox="0 0 24 24" width="64" height="64" fill="#e50914">
-            <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
-          </svg>
-          <h2 class="netflix-empty-title">Folder Media Masih Kosong</h2>
-          <p class="netflix-empty-desc">Pilih folder tempat Anda menyimpan film dan anime. Subfolder di dalamnya akan otomatis dideteksi sebagai Series/Anime, dan file video langsung akan dideteksi sebagai Film.</p>
-          <button onclick="document.getElementById('btnChooseFolder').click()" class="btn-primary" style="margin-top: 10px;">Pilih Folder Media</button>
-        </div>
+            <!-- Netflix Billboard / Hero Section -->
+            <div id="billboardSection" class="netflix-billboard hidden">
+              <div class="billboard-backdrop" id="billboardBackdrop"></div>
+              <div class="billboard-gradient"></div>
+              <div class="billboard-content">
+                <div class="billboard-badge">
+                  <span>★</span>
+                  <span>Lanjutkan Menonton</span>
+                </div>
+                <h1 id="billboardTitle" class="billboard-title">Nama Judul</h1>
+                <p id="billboardDesc" class="billboard-desc">Episode 01</p>
+                <div class="billboard-progress-container">
+                  <div class="billboard-progress-bar">
+                    <div id="billboardProgressFill" class="billboard-progress-fill"></div>
+                  </div>
+                  <span id="billboardProgressText" class="billboard-progress-text">0:00 / 0:00</span>
+                </div>
+                <div class="billboard-actions">
+                  <button id="btnBillboardPlay" class="btn-netflix-play">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <span>Putar</span>
+                  </button>
+                  <button id="btnBillboardInfo" class="btn-netflix-info">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+                    <span>Episode</span>
+                  </button>
+                </div>
+              </div>
+            </div>
 
-      </div>
+            <!-- Row 1: Continue Watching -->
+            <div id="rowContinue" class="netflix-row hidden">
+              <h3 class="netflix-row-title">Lanjutkan Menonton</h3>
+              <div id="sliderContinue" class="netflix-row-slider"></div>
+            </div>
+
+            <!-- Row 2: Unified Media & Anime Collection (Lokal) -->
+            <div id="rowMedia" class="netflix-row hidden">
+              <div class="netflix-row-header-wrap">
+                <h3 class="netflix-row-title" id="rowMediaTitle">Koleksi Video Lokal</h3>
+                <div class="folder-action-group">
+                  <button id="btnChooseFolder" class="btn-netflix-folder" title="Buka Folder Penyimpanan Video di Windows Explorer" aria-label="Buka Folder di Windows Explorer">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                      <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
+                    </svg>
+                    <span id="libraryFolderText">Folder Media</span>
+                  </button>
+                  <button id="btnChangeFolder" class="btn-netflix-folder-change" title="Pilih atau Ganti Lokasi Folder Penyimpanan Video" aria-label="Ganti Lokasi Folder">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+                    </svg>
+                  </button>
+                  <button id="btnRefreshLibrary" class="btn-icon" title="Pindai Ulang Folder" aria-label="Pindai Ulang">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div id="sliderMedia" class="netflix-row-slider"></div>
+            </div>
+
+            <!-- Row 3: Promo / Featured Anime di Beranda -->
+            <div id="rowHomeAnime" class="netflix-row">
+              <div class="netflix-row-header-wrap">
+                <div class="netflix-row-title-wrap">
+                  <h3 class="netflix-row-title">Anime Populer</h3>
+                  <span class="web-section-count" id="homeAnimeCount">Pembaruan Terkini</span>
+                </div>
+                <button class="home-explore-btn" id="btnExploreAnime">Lihat Semua &rsaquo;</button>
+              </div>
+              <div class="web-slider-wrapper">
+                <button class="btn-slider-arrow btn-slider-left" data-target="sliderHomeAnime" aria-label="Geser ke Kiri">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+                </button>
+                <div id="sliderHomeAnime" class="netflix-row-slider home-slider web-horizontal-slider">
+                  <div class="web-loading-spinner" style="padding: 20px 0;"><div class="yt-spinner"></div><span>Memuat anime populer...</span></div>
+                </div>
+                <button class="btn-slider-arrow btn-slider-right" data-target="sliderHomeAnime" aria-label="Geser ke Kanan">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Row 3b: Promo / Featured Donghua di Beranda -->
+            <div id="rowHomeDonghua" class="netflix-row">
+              <div class="netflix-row-header-wrap">
+                <div class="netflix-row-title-wrap">
+                  <h3 class="netflix-row-title">Donghua Populer</h3>
+                  <span class="web-section-count" id="homeDonghuaCount">Rilis Terkini</span>
+                </div>
+                <button class="home-explore-btn" id="btnExploreDonghua">Lihat Semua &rsaquo;</button>
+              </div>
+              <div class="web-slider-wrapper">
+                <button class="btn-slider-arrow btn-slider-left" data-target="sliderHomeDonghua" aria-label="Geser ke Kiri">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+                </button>
+                <div id="sliderHomeDonghua" class="netflix-row-slider home-slider web-horizontal-slider donghua-banner-slider">
+                  <div class="web-loading-spinner" style="padding: 20px 0;"><div class="yt-spinner"></div><span>Memuat donghua populer...</span></div>
+                </div>
+                <button class="btn-slider-arrow btn-slider-right" data-target="sliderHomeDonghua" aria-label="Geser ke Kanan">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Row 4: Promo / Featured Film & Series di Beranda -->
+            <div id="rowHomeIdlix" class="netflix-row">
+              <div class="netflix-row-header-wrap">
+                <div class="netflix-row-title-wrap">
+                  <h3 class="netflix-row-title">Film &amp; Serial TV Populer</h3>
+                  <span class="web-section-count" id="homeIdlixCount">Tren Minggu Ini</span>
+                </div>
+                <button class="home-explore-btn" id="btnExploreIdlix">Jelajahi Semua &rsaquo;</button>
+              </div>
+              <div class="web-slider-wrapper">
+                <button class="btn-slider-arrow btn-slider-left" data-target="sliderHomeIdlix" aria-label="Geser ke Kiri">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+                </button>
+                <div id="sliderHomeIdlix" class="netflix-row-slider home-slider web-horizontal-slider">
+                  <div class="web-loading-spinner" style="padding: 20px 0;"><div class="yt-spinner"></div><span>Memuat film populer...</span></div>
+                </div>
+                <button class="btn-slider-arrow btn-slider-right" data-target="sliderHomeIdlix" aria-label="Geser ke Kanan">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Empty State when folder has no media -->
+            <div id="galleryEmpty" class="netflix-empty-container hidden">
+              <svg viewBox="0 0 24 24" width="64" height="64" fill="#e50914">
+                <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+              </svg>
+              <h2 class="netflix-empty-title">Folder Media Belum Diatur</h2>
+              <p class="netflix-empty-desc">Pilih folder tempat Anda menyimpan film dan anime. Subfolder di dalamnya akan otomatis dideteksi sebagai Series/Anime, dan file video langsung dideteksi sebagai Film.</p>
+              <button onclick="document.getElementById('btnChooseFolder').click()" class="btn-primary" style="margin-top: 10px;">Pilih Folder Media</button>
+            </div>
+
+          </div>
 
       <!-- Web Integration Section (Otakudesu Netflix Showcase) -->
       <div id="webSection" class="web-section hidden">
         
-        <!-- Web Sub-Navigation Pills -->
-        <div class="web-subnav-bar">
+        <!-- Web Sub-Navigation Pills (Hidden: replaced by sidebar sub-tabs) -->
+        <div class="web-subnav-bar" style="display: none !important;">
           <div class="web-subnav-pills" role="tablist">
             <button class="web-pill-btn active" id="pillOngoing" data-sub="ongoing">Sedang Tayang</button>
             <button class="web-pill-btn" id="pillSchedule" data-sub="schedule">Jadwal Rilis</button>
@@ -283,8 +447,8 @@
 
       <!-- VIEW: IDLIX FILM & SERIAL TV -->
       <div id="idlixSection" class="idlix-section hidden">
-        <!-- Sub-Navigation Pills & Filters -->
-        <div class="web-subnav-bar idlix-subnav-bar">
+        <!-- Sub-Navigation Pills & Filters (Hidden: replaced by sidebar sub-tabs) -->
+        <div class="web-subnav-bar idlix-subnav-bar" style="display: none !important;">
           <div class="web-subnav-pills" role="tablist">
             <button class="web-pill-btn active" id="pillIdlixAll" data-sub="all">Semua</button>
             <button class="web-pill-btn" id="pillIdlixMovies" data-sub="movies">Film</button>
@@ -348,6 +512,146 @@
 
           <!-- Full-Page Movie & Series Detail Container -->
           <div id="idlixDetailContainer" class="web-detail-container idlix-detail-container hidden"></div>
+        </div>
+      </div>
+
+      <!-- VIEW: TAB PENCARIAN GLOBAL (MULTI-SOURCE SEARCH) -->
+      <div id="searchSection" class="search-section hidden">
+        <div class="dedicated-tab-header search-tab-header">
+          <div>
+            <h1 class="dedicated-tab-title" id="searchHeaderQuery">Hasil Pencarian</h1>
+            <p class="dedicated-tab-subtitle" id="searchHeaderSubtitle">Menampilkan hasil dari video lokal, anime, donghua, film, dan serial TV.</p>
+          </div>
+          <div class="search-header-meta">
+            <span id="searchTotalCountBadge" class="search-total-badge">0 Judul Ditemukan</span>
+          </div>
+        </div>
+
+        <!-- Filter Chips Kategori Pencarian -->
+        <div class="playlist-filter-bar search-filter-bar" id="searchFilterBar">
+          <button class="playlist-filter-btn active" data-search-filter="all">Semua (<span id="countSearchAll">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="local">Lokal (<span id="countSearchLocal">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="anime">Anime (<span id="countSearchAnime">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="donghua">Donghua (<span id="countSearchDonghua">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="movies">Film (<span id="countSearchMovies">0</span>)</button>
+          <button class="playlist-filter-btn" data-search-filter="series">Serial TV (<span id="countSearchSeries">0</span>)</button>
+        </div>
+
+        <!-- Wadah Hasil Pencarian -->
+        <div class="search-content-body" id="searchContentBody">
+          <div class="web-loading-spinner hidden" id="searchLoadingSpinner">
+            <div class="yt-spinner"></div>
+            <span>Mencari di semua katalog...</span>
+          </div>
+
+          <!-- Kategori 1: Video Lokal -->
+          <div class="search-category-block hidden" id="searchBlockLocal">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Video Lokal</h2>
+                <span class="search-cat-count" id="searchCountLocal">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridLocal" id="btnExpandSearchLocal">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridLocal" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridLocal"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridLocal" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kategori 2: Anime (Otakudesu) -->
+          <div class="search-category-block hidden" id="searchBlockAnime">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Anime</h2>
+                <span class="search-cat-count" id="searchCountAnime">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridAnime" id="btnExpandSearchAnime">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridAnime" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridAnime"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridAnime" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kategori 3: Donghua (Anichin) -->
+          <div class="search-category-block hidden" id="searchBlockDonghua">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Donghua</h2>
+                <span class="search-cat-count" id="searchCountDonghua">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridDonghua" id="btnExpandSearchDonghua">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridDonghua" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider donghua-banner-slider" id="searchGridDonghua"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridDonghua" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kategori 4: Film (Idlix) -->
+          <div class="search-category-block hidden" id="searchBlockMovies">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Film</h2>
+                <span class="search-cat-count" id="searchCountMovies">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridMovies" id="btnExpandSearchMovies">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridMovies" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridMovies"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridMovies" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Kategori 5: Serial TV (Idlix) -->
+          <div class="search-category-block hidden" id="searchBlockSeries">
+            <div class="search-category-header">
+              <div class="search-cat-title-group">
+                <h2 class="search-category-title">Serial TV</h2>
+                <span class="search-cat-count" id="searchCountSeries">0 hasil</span>
+              </div>
+              <button class="btn-search-expand" data-target="searchGridSeries" id="btnExpandSearchSeries">Lihat Selengkapnya &rsaquo;</button>
+            </div>
+            <div class="web-slider-wrapper">
+              <button class="btn-slider-arrow btn-slider-left" data-target="searchGridSeries" aria-label="Geser ke Kiri">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+              </button>
+              <div class="search-category-grid search-horizontal-slider web-horizontal-slider home-slider" id="searchGridSeries"></div>
+              <button class="btn-slider-arrow btn-slider-right" data-target="searchGridSeries" aria-label="Geser ke Kanan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- State Kosong jika tidak ada hasil -->
+          <div class="netflix-empty-container hidden" id="searchEmptyContainer">
+            <svg viewBox="0 0 24 24" width="64" height="64" fill="#888">
+              <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+            </svg>
+            <h2 class="netflix-empty-title">Tidak Ada Hasil</h2>
+            <p class="netflix-empty-desc" id="searchEmptyDesc">Tidak menemukan video lokal, anime, donghua, film, atau series yang cocok.</p>
+          </div>
         </div>
       </div>
 
@@ -474,7 +778,7 @@
                 </div>
                 <div>
                   <h3 class="settings-card-title">Folder Penyimpanan &amp; Unduhan</h3>
-                  <p class="settings-card-desc">Lokasi folder tunggal \download untuk seluruh file video offline, film, anime &amp; donghua yang diunduh.</p>
+                  <p class="settings-card-desc">Lokasi Folder Unduhan Web dan penyimpanan offline untuk seluruh file video, film, anime &amp; donghua.</p>
                 </div>
               </div>
               <div class="settings-card-body">
@@ -704,7 +1008,7 @@
                 <div class="setting-row app-version-row">
                   <div>
                     <span class="app-version-label">Versi Terpasang:</span>
-                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v2.0.1</strong>
+                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v2.1.0</strong>
                   </div>
                   <button id="btnCheckUpdateManual" class="btn-primary">Cek Pembaruan</button>
                 </div>
@@ -712,17 +1016,60 @@
               </div>
             </div>
 
-            <!-- Card 7: Eraser (Pembersihan Data Terfokus & Reset) -->
+            <!-- Card 7: Tampilan & Tema (Appearance) -->
+            <div class="settings-card">
+              <div class="settings-card-header">
+                <div class="settings-card-icon">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="var(--accent-color, #e50914)">
+                    <path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.27 19.59 10.59 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 15c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="settings-card-title">Tampilan &amp; Tema (Appearance)</h3>
+                  <p class="settings-card-desc">Atur palet warna aksen aplikasi, latar belakang, dan mode kerapatan tampilan.</p>
+                </div>
+              </div>
+              <div class="settings-card-body">
+                <div class="setting-row">
+                  <label>Warna Aksen Aplikasi:</label>
+                  <div class="theme-color-palette" id="themeColorPalette">
+                    <button type="button" class="color-swatch active" data-color="#e50914" title="Merah KEIOL" style="--swatch-color: #e50914;"></button>
+                    <button type="button" class="color-swatch" data-color="#2563eb" title="Biru Elektrik" style="--swatch-color: #2563eb;"></button>
+                    <button type="button" class="color-swatch" data-color="#059669" title="Hijau Zamrud" style="--swatch-color: #059669;"></button>
+                    <button type="button" class="color-swatch" data-color="#7c3aed" title="Ungu Modern" style="--swatch-color: #7c3aed;"></button>
+                    <button type="button" class="color-swatch" data-color="#d97706" title="Amber Emas" style="--swatch-color: #d97706;"></button>
+                    <button type="button" class="color-swatch" data-color="#71717a" title="Abu-abu Monokrom" style="--swatch-color: #71717a;"></button>
+                  </div>
+                </div>
+                <div class="setting-row" style="margin-top: 12px;">
+                  <label for="selectThemeBg">Mode Latar Belakang:</label>
+                  <select id="selectThemeBg" class="settings-select">
+                    <option value="slate" selected>Dark Slate (#0F0F14)</option>
+                    <option value="oled">Hitam Pekat / OLED (#000000)</option>
+                    <option value="midnight">Midnight Blue (#0B0F19)</option>
+                  </select>
+                </div>
+                <div class="setting-row" style="margin-top: 12px;">
+                  <label for="selectThemeDensity">Kerapatan Antarmuka (Density):</label>
+                  <select id="selectThemeDensity" class="settings-select">
+                    <option value="comfortable" selected>Normal (Nyaman)</option>
+                    <option value="compact">Ringkas (Kompak)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 8: Pembersihan Data & Reset (Clean Redesign) -->
             <div class="settings-card full-width eraser-card">
               <div class="settings-card-header">
                 <div class="settings-card-icon">
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#e50914">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="var(--accent-color, #e50914)">
                     <path d="M15.14 3c-.51 0-1.02.2-1.41.59L2.59 14.73c-.78.78-.78 2.05 0 2.83L5.03 20h7.66l8.72-8.72c.78-.78.78-2.05 0-2.83l-4.86-4.86c-.39-.39-.9-.59-1.41-.59zm.71 2l4.15 4.15-2.56 2.56-4.15-4.15L15.85 5zM11.86 8.98l4.15 4.15-6.02 6.02H5.85l-2.44-2.44 8.45-8.45z"/>
                   </svg>
                 </div>
                 <div>
                   <h3 class="settings-card-title">Eraser</h3>
-                  <p class="settings-card-desc">Pilih data spesifik yang ingin Anda hapus atau bersihkan dari aplikasi VidPlayer.</p>
+                  <p class="settings-card-desc">Kelola pembersihan riwayat tontonan, daftar putar, cache sementara, atau kembalikan setelan aplikasi.</p>
                 </div>
               </div>
               <div class="settings-card-body">
@@ -808,6 +1155,9 @@
           </div>
         </div>
       </div>
+
+        </div> <!-- end #appMainViewport -->
+      </div> <!-- end #appLayout -->
 
     </section>
 

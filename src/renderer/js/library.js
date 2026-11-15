@@ -39,6 +39,18 @@ class LibraryManager {
     this.tabDownloads = document.getElementById('tabDownloads');
     this.tabSettings = document.getElementById('tabSettings');
     this.tabDownloadsBadge = document.getElementById('tabDownloadsBadge');
+    this.searchSection = document.getElementById('searchSection');
+    this.appSidebar = document.getElementById('appSidebar');
+    this.tabStates = {
+      home: { scrollTop: 0 },
+      playlist: { scrollTop: 0 },
+      history: { scrollTop: 0 },
+      web: { scrollTop: 0 },
+      idlix: { scrollTop: 0 },
+      downloads: { scrollTop: 0 },
+      settings: { scrollTop: 0 },
+      search: { scrollTop: 0 }
+    };
 
     // Sections
     this.playlistSection = document.getElementById('playlistSection');
@@ -210,12 +222,17 @@ class LibraryManager {
     if (this.btnRefreshLibrary) {
       this.btnRefreshLibrary.addEventListener('click', async () => {
         this.btnRefreshLibrary.classList.add('is-refreshing');
+        this._homePromoLoaded = false;
         try {
           if (this.activeNav === 'home') {
-            await this.scanAndRender();
+            await this.scanAndRender(null);
           } else if (this.activeNav === 'web') {
             if (window.otakudesuManager && typeof window.otakudesuManager.refreshCurrentSubTab === 'function') {
               await window.otakudesuManager.refreshCurrentSubTab();
+            }
+          } else if (this.activeNav === 'idlix') {
+            if (window.idlixManager && typeof window.idlixManager.loadCatalog === 'function') {
+              await window.idlixManager.loadCatalog(window.idlixManager.currentSubTab || 'all');
             }
           } else if (this.activeNav === 'downloads') {
             if (window.otakudesuManager && typeof window.otakudesuManager.renderDedicatedDownloadsTab === 'function') {
@@ -234,12 +251,10 @@ class LibraryManager {
       });
     }
 
-    // Search (hanya aktif untuk filter lokal saat berada di tab Beranda)
-    this.inputSearchAnime.addEventListener('input', (e) => {
-      if (this.activeNav !== 'home') return;
-      this.searchQuery = (e.target.value || '').toLowerCase().trim();
-      this.renderRows();
-    });
+    // Hubungkan Sidebar, Global Search, dan Appearance Settings
+    this.bindSidebarEvents();
+    this.initGlobalSearch();
+    this.initAppearanceSettings();
 
     // Navigation Tabs (Beranda, Daftar Putar, Riwayat, Web, Film & Series, Unduhan, Pengaturan)
     if (this.tabHome) {
@@ -858,7 +873,7 @@ class LibraryManager {
     });
   }
 
-  async scanAndRender() {
+  async scanAndRender(navSeq = null) {
     if (window.electronAPI) {
       window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: true } }));
       try {
@@ -869,26 +884,57 @@ class LibraryManager {
         window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
       }
     }
-    this.render();
+    if (navSeq !== null && this._navSequence !== navSeq) return;
+    if (this.activeNav !== 'home') return;
+    this.render(navSeq);
   }
 
-  render() {
-    const rootPath = this.libraryData.libraryPath || 'Pilih Folder Film & Series';
+  render(navSeq = null) {
+    const rootPath = this.libraryData?.libraryPath || 'Pilih Folder Film & Series';
     const folderShort = rootPath.split(/[\\/]/).pop() || rootPath;
-    this.libraryFolderText.textContent = `Folder: ${folderShort}`;
-    this.libraryFolderText.title = rootPath;
+    if (this.libraryFolderText) {
+      this.libraryFolderText.textContent = `Folder: ${folderShort}`;
+      this.libraryFolderText.title = rootPath;
+    }
 
     this.renderBillboard();
     this.renderRows();
+    this.loadHomePromoRows(navSeq);
   }
 
-  async switchNavTab(tabName) {
+  getTabScrollElement(tab) {
+    if (tab === 'home') return this.netflixContent;
+    if (tab === 'web') return this.webSection;
+    if (tab === 'idlix') return this.idlixSection;
+    if (tab === 'playlist' || tab === 'history') return this.playlistSection;
+    if (tab === 'downloads') return this.downloadsSection;
+    if (tab === 'settings') return this.settingsSection;
+    if (tab === 'search') return this.searchSection;
+    return document.getElementById('appMainViewport') || this.galleryView;
+  }
+
+  async switchNavTab(tabName, force = false) {
+    if (this.activeNav === tabName && !force) {
+      return;
+    }
+
+    this._navSequence = (this._navSequence || 0) + 1;
+    const currentNavSeq = this._navSequence;
+
     // Matikan player jika sedang berada di player view dan user klik tab navigasi
     if (this.playerView && !this.playerView.classList.contains('hidden')) {
       this.playerView.classList.add('hidden');
       this.galleryView.classList.remove('hidden');
       if (this.btnBackToGallery) this.btnBackToGallery.classList.add('hidden');
       if (this.player) this.player.stop();
+    }
+
+    // State preservation: Simpan posisi scroll tab sebelumnya
+    if (this.activeNav && this.tabStates) {
+      const prevEl = this.getTabScrollElement(this.activeNav);
+      if (prevEl) {
+        this.tabStates[this.activeNav] = { scrollTop: prevEl.scrollTop };
+      }
     }
 
     this.activeNav = tabName;
@@ -903,6 +949,35 @@ class LibraryManager {
     if (btnNavPlaylist) btnNavPlaylist.classList.toggle('active', tabName === 'playlist' || tabName === 'history');
     document.querySelectorAll('.netflix-series-tab').forEach(t => t.classList.remove('active'));
 
+    // Buka otomatis dropdown menu jika tab induk diklik & kelola active state sub-menu
+    const dropdownAnime = document.getElementById('dropdownAnime');
+    const dropdownIdlix = document.getElementById('dropdownIdlix');
+    if (tabName === 'web') {
+      if (dropdownAnime) {
+        dropdownAnime.classList.add('open');
+        const activeSub = (window.otakudesuManager && window.otakudesuManager.activeSub) || 'ongoing';
+        dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-sub') === activeSub);
+        });
+      }
+      if (this.tabWeb) this.tabWeb.classList.add('dropdown-open');
+    } else if (dropdownAnime) {
+      dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+    }
+
+    if (tabName === 'idlix') {
+      if (dropdownIdlix) {
+        dropdownIdlix.classList.add('open');
+        const activeSub = (window.idlixManager && (window.idlixManager.currentSubTab || window.idlixManager.activeSub)) || 'all';
+        dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-sub') === activeSub);
+        });
+      }
+      if (this.tabIdlix) this.tabIdlix.classList.add('dropdown-open');
+    } else if (dropdownIdlix) {
+      dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+    }
+
     // Sembunyikan semua section terlebih dahulu
     if (this.netflixContent) this.netflixContent.classList.add('hidden');
     if (this.playlistSection) this.playlistSection.classList.add('hidden');
@@ -910,6 +985,7 @@ class LibraryManager {
     if (this.idlixSection) this.idlixSection.classList.add('hidden');
     if (this.downloadsSection) this.downloadsSection.classList.add('hidden');
     if (this.settingsSection) this.settingsSection.classList.add('hidden');
+    if (this.searchSection) this.searchSection.classList.add('hidden');
     if (this.folderActionGroup) this.folderActionGroup.classList.add('hidden');
 
     // Sembunyikan search box di tab Pengaturan dan Unduhan (Item 6)
@@ -920,12 +996,16 @@ class LibraryManager {
     if (tabName === 'home') {
       if (this.netflixContent) this.netflixContent.classList.remove('hidden');
       if (this.folderActionGroup) this.folderActionGroup.classList.remove('hidden');
-      // Reset filter pencarian lokal jika sebelumnya user mengetik di tab web
       this.searchQuery = '';
-      if (this.inputSearchAnime) this.inputSearchAnime.value = '';
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
-      await this.scanAndRender();
+
+      if (this.libraryData && (this.libraryData.videos?.length > 0 || this.libraryData.series?.length > 0)) {
+        this.render(currentNavSeq);
+        if (this._navSequence !== currentNavSeq) return;
+      } else {
+        await this.scanAndRender(currentNavSeq);
+      }
     } else if (tabName === 'playlist') {
       this.activePlaylistSubTab = 'wishlist';
       if (this.btnSubTabWishlist) this.btnSubTabWishlist.classList.add('active');
@@ -962,6 +1042,19 @@ class LibraryManager {
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
       await this.renderSettingsTab();
+    } else if (tabName === 'search') {
+      if (this.searchSection) this.searchSection.classList.remove('hidden');
+      if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
+      if (window.idlixManager) window.idlixManager.onTabDeactivated();
+    }
+
+    // State preservation: Kembalikan posisi scroll tab tujuan
+    if (this.tabStates && this.tabStates[tabName]) {
+      const nextEl = this.getTabScrollElement(tabName);
+      if (nextEl) {
+        const savedScroll = this.tabStates[tabName].scrollTop || 0;
+        setTimeout(() => { nextEl.scrollTop = savedScroll; }, 15);
+      }
     }
   }
 
@@ -1498,6 +1591,781 @@ class LibraryManager {
     // 4. Hotkeys Table Sync
     if (window.shortcutsEngine && typeof window.shortcutsEngine.renderAllTables === 'function') {
       window.shortcutsEngine.renderAllTables();
+    }
+
+    // 5. Appearance Settings Sync
+    this.initAppearanceSettings();
+  }
+
+  bindSidebarEvents() {
+    // Sidebar toggle hamburger
+    const btnToggleSidebar = document.getElementById('btnToggleSidebar');
+    if (btnToggleSidebar && this.appSidebar) {
+      btnToggleSidebar.addEventListener('click', () => {
+        this.appSidebar.classList.toggle('collapsed');
+        try {
+          localStorage.setItem('keiol_sidebar_collapsed', this.appSidebar.classList.contains('collapsed'));
+        } catch (e) {}
+      });
+      try {
+        if (localStorage.getItem('keiol_sidebar_collapsed') === 'true') {
+          this.appSidebar.classList.add('collapsed');
+        }
+      } catch (e) {}
+    }
+
+    // Accordion chevrons
+    const chevronAnime = document.getElementById('btnToggleAnimeDropdown') || document.getElementById('chevronAnime');
+    const dropdownAnime = document.getElementById('dropdownAnime');
+    if (chevronAnime && dropdownAnime) {
+      chevronAnime.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dropdownAnime.classList.toggle('open');
+        if (this.tabWeb) this.tabWeb.classList.toggle('dropdown-open', dropdownAnime.classList.contains('open'));
+      });
+    }
+
+    const chevronIdlix = document.getElementById('btnToggleIdlixDropdown') || document.getElementById('chevronIdlix');
+    const dropdownIdlix = document.getElementById('dropdownIdlix');
+    if (chevronIdlix && dropdownIdlix) {
+      chevronIdlix.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dropdownIdlix.classList.toggle('open');
+        if (this.tabIdlix) this.tabIdlix.classList.toggle('dropdown-open', dropdownIdlix.classList.contains('open'));
+      });
+    }
+
+    // Anime dropdown sub-tab buttons
+    const animeSubBtns = dropdownAnime ? dropdownAnime.querySelectorAll('.sidebar-sub-btn') : [];
+    animeSubBtns.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        animeSubBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const sub = btn.getAttribute('data-sub') || 'ongoing';
+        if (window.otakudesuManager) {
+          window.otakudesuManager.closeSeriesDetail();
+          window.otakudesuManager.switchSubTab(sub);
+        }
+        this.switchNavTab('web');
+      });
+    });
+
+    // Idlix dropdown sub-tab buttons
+    const idlixSubBtns = dropdownIdlix ? dropdownIdlix.querySelectorAll('.sidebar-sub-btn') : [];
+    idlixSubBtns.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        idlixSubBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const sub = btn.getAttribute('data-sub') || 'all';
+        if (window.idlixManager) {
+          window.idlixManager.closeDetail();
+          window.idlixManager.switchSubTab(sub);
+        }
+        this.switchNavTab('idlix');
+      });
+    });
+
+    // Idlix sidebar genre filter
+    const selectGenre = document.getElementById('selectIdlixGenre');
+    if (selectGenre) {
+      selectGenre.addEventListener('change', (e) => {
+        this.switchNavTab('idlix');
+        if (window.idlixManager && typeof window.idlixManager.handleGenreSelect === 'function') {
+          window.idlixManager.handleGenreSelect(e.target.value);
+        }
+      });
+    }
+
+    // Beranda Promo Explore links
+    const btnHomeExploreAnime = document.getElementById('btnExploreAnime') || document.getElementById('btnHomeExploreAnime');
+    if (btnHomeExploreAnime) {
+      btnHomeExploreAnime.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (window.otakudesuManager) {
+          window.otakudesuManager.closeSeriesDetail();
+          window.otakudesuManager.switchSubTab('ongoing');
+        }
+        this.switchNavTab('web');
+      });
+    }
+
+    const btnHomeExploreDonghua = document.getElementById('btnExploreDonghua');
+    if (btnHomeExploreDonghua) {
+      btnHomeExploreDonghua.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (window.otakudesuManager) {
+          window.otakudesuManager.closeSeriesDetail();
+          window.otakudesuManager.switchSubTab('ongoing');
+          setTimeout(() => {
+            const sec = document.getElementById('webAnichinSection');
+            if (sec) sec.scrollIntoView({ behavior: 'smooth' });
+          }, 150);
+        }
+        this.switchNavTab('web');
+      });
+    }
+
+    const btnHomeExploreIdlix = document.getElementById('btnExploreIdlix') || document.getElementById('btnHomeExploreIdlix');
+    if (btnHomeExploreIdlix) {
+      btnHomeExploreIdlix.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (window.idlixManager) {
+          window.idlixManager.closeDetail();
+          window.idlixManager.switchSubTab('all');
+        }
+        this.switchNavTab('idlix');
+      });
+    }
+  }
+
+  async loadHomePromoRows(navSeq = null, force = false) {
+    const sliderAnime = document.getElementById('sliderHomeAnime');
+    const sliderDonghua = document.getElementById('sliderHomeDonghua');
+    const sliderIdlix = document.getElementById('sliderHomeIdlix');
+
+    if (!force && this._homePromoLoaded) {
+      if (sliderAnime && sliderAnime.children.length > 0 &&
+          sliderDonghua && sliderDonghua.children.length > 0 &&
+          sliderIdlix && sliderIdlix.children.length > 0) {
+        return;
+      }
+    }
+
+    // 1. Anime Populer Promo Slider (Otakudesu)
+    if (sliderAnime) {
+      try {
+        let animeItems = [];
+        if (window.otakudesuManager && window.otakudesuManager.cache) {
+          if (Array.isArray(window.otakudesuManager.cache.ongoing?.animeList)) {
+            animeItems = window.otakudesuManager.cache.ongoing.animeList.slice(0, 10);
+          }
+        }
+        if (animeItems.length === 0 && window.electronAPI && typeof window.electronAPI.otakudesuGetOngoing === 'function') {
+          const res = await window.electronAPI.otakudesuGetOngoing(1);
+          if (res?.animeList) animeItems = res.animeList.slice(0, 10);
+        }
+
+        if (animeItems.length > 0) {
+          if (navSeq !== null && this._navSequence !== navSeq) return;
+          if (this.activeNav !== 'home') return;
+          if (window.otakudesuManager && typeof window.otakudesuManager.renderAnimeCard === 'function') {
+            sliderAnime.innerHTML = animeItems.map(item => window.otakudesuManager.renderAnimeCard(item)).join('');
+            window.otakudesuManager.bindCardClicks(sliderAnime);
+          } else {
+            sliderAnime.innerHTML = animeItems.map(item => `
+              <div class="netflix-card otakudesu-card home-promo-card" data-slug="${this.escapeHtml(item.slug || '')}" data-url="${this.escapeHtml(item.url || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+                <div class="netflix-card-poster-wrap">
+                  <img class="netflix-card-poster" src="${this.escapeHtml(item.poster || 'styles/placeholder-poster.png')}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+                  <span class="card-ep-badge">${this.escapeHtml(item.currentEpisode || item.episode || 'Ongoing')}</span>
+                </div>
+                <div class="netflix-card-info">
+                  <h4 class="netflix-card-title">${this.escapeHtml(item.title || '')}</h4>
+                </div>
+              </div>
+            `).join('');
+            sliderAnime.querySelectorAll('.home-promo-card').forEach(card => {
+              card.addEventListener('click', () => {
+                const slug = card.getAttribute('data-slug');
+                const url = card.getAttribute('data-url');
+                this.switchNavTab('web');
+                if (window.otakudesuManager) window.otakudesuManager.openAnimeDetail(url || slug);
+              });
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Error loading home anime promo:', err);
+      }
+    }
+
+    // 2. Donghua Populer Promo Slider (Ani-Chin)
+    if (sliderDonghua) {
+      try {
+        let donghuaItems = [];
+        if (window.otakudesuManager && window.otakudesuManager.cache) {
+          if (Array.isArray(window.otakudesuManager.cache.anichinOngoing?.animeList)) {
+            donghuaItems = window.otakudesuManager.cache.anichinOngoing.animeList.slice(0, 10);
+          }
+        }
+        if (donghuaItems.length === 0 && window.electronAPI && typeof window.electronAPI.anichinGetOngoing === 'function') {
+          const res = await window.electronAPI.anichinGetOngoing(1);
+          if (res?.animeList) donghuaItems = res.animeList.slice(0, 10);
+        }
+
+        if (donghuaItems.length > 0) {
+          if (navSeq !== null && this._navSequence !== navSeq) return;
+          if (this.activeNav !== 'home') return;
+          if (window.otakudesuManager && typeof window.otakudesuManager.renderDonghuaBannerCard === 'function') {
+            sliderDonghua.innerHTML = donghuaItems.map(item => window.otakudesuManager.renderDonghuaBannerCard(item)).join('');
+            window.otakudesuManager.bindCardClicks(sliderDonghua);
+          } else {
+            sliderDonghua.innerHTML = donghuaItems.map(item => `
+              <div class="netflix-card donghua-banner-card home-promo-card" data-slug="${this.escapeHtml(item.slug || '')}" data-url="${this.escapeHtml(item.url || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+                <div class="netflix-card-poster-wrap">
+                  <img class="netflix-card-poster" src="${this.escapeHtml(item.poster || 'styles/placeholder-poster.png')}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+                  <span class="card-ep-badge">Donghua</span>
+                </div>
+                <div class="netflix-card-info">
+                  <h4 class="netflix-card-title">${this.escapeHtml(item.title || '')}</h4>
+                </div>
+              </div>
+            `).join('');
+            sliderDonghua.querySelectorAll('.home-promo-card').forEach(card => {
+              card.addEventListener('click', () => {
+                const slug = card.getAttribute('data-slug');
+                const url = card.getAttribute('data-url');
+                this.switchNavTab('web');
+                if (window.otakudesuManager) window.otakudesuManager.openAnichinDetail(url || slug);
+              });
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Error loading home donghua promo:', err);
+      }
+    }
+
+    // 3. Film & Series Promo Slider (Idlix)
+    if (sliderIdlix) {
+      try {
+        let idlixItems = [];
+        if (window.idlixManager && window.idlixManager.cacheTrending && window.idlixManager.cacheTrending.length > 0) {
+          idlixItems = window.idlixManager.cacheTrending.slice(0, 10);
+        }
+        if (idlixItems.length === 0 && window.electronAPI && typeof window.electronAPI.idlixGetTrending === 'function') {
+          const res = await window.electronAPI.idlixGetTrending();
+          if (Array.isArray(res)) idlixItems = res.slice(0, 10);
+          else if (Array.isArray(res?.data)) idlixItems = res.data.slice(0, 10);
+          else if (Array.isArray(res?.results)) idlixItems = res.results.slice(0, 10);
+        }
+
+        if (idlixItems.length > 0) {
+          if (navSeq !== null && this._navSequence !== navSeq) return;
+          if (this.activeNav !== 'home') return;
+          sliderIdlix.innerHTML = '';
+          if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
+            idlixItems.forEach(item => {
+              const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.isSeries;
+              const card = window.idlixManager.createMediaCard(item, isSeries);
+              sliderIdlix.appendChild(card);
+            });
+          } else {
+            sliderIdlix.innerHTML = idlixItems.map(item => {
+              const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.isSeries;
+              const posterUrl = item.posterPath
+                ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`)
+                : (item.poster || 'styles/placeholder-poster.png');
+              const ratingNum = item.voteAverage ? parseFloat(item.voteAverage).toFixed(1) : (item.rating || '-');
+              const rating = ratingNum !== '-' ? `★ ${ratingNum}` : '★ -';
+              const quality = item.quality || 'HD';
+              const metaText = isSeries ? 'Serial TV' : 'Film';
+              return `
+                <div class="idlix-card netflix-card home-promo-card" data-id="${this.escapeHtml(String(item.id || item.slug || ''))}" data-slug="${this.escapeHtml(item.slug || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+                  <div class="idlix-poster-wrap">
+                    <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+                    <div class="idlix-badge-rating">${rating}</div>
+                    <div class="idlix-badge-quality">${quality}</div>
+                  </div>
+                  <div class="idlix-card-info">
+                    <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
+                    <div class="idlix-card-meta">
+                      <span>${metaText}</span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('');
+            sliderIdlix.querySelectorAll('.home-promo-card').forEach(card => {
+              card.addEventListener('click', () => {
+                const id = card.getAttribute('data-id');
+                const slug = card.getAttribute('data-slug');
+                this.switchNavTab('idlix');
+                if (window.idlixManager) window.idlixManager.openDetail({ id, slug });
+              });
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Error loading home idlix promo:', err);
+      }
+    }
+
+    this._homePromoLoaded = true;
+
+    // Bind slider arrows and horizontal wheel scroll for Beranda
+    if (window.otakudesuManager && typeof window.otakudesuManager.bindSliderArrows === 'function') {
+      const netflixContent = document.getElementById('netflixContent');
+      if (netflixContent) {
+        window.otakudesuManager.bindSliderArrows(netflixContent);
+      }
+    }
+  }
+
+  escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  initGlobalSearch() {
+    this.searchSection = document.getElementById('searchSection');
+    this.searchQueryDisplay = document.getElementById('searchHeaderQuery') || document.getElementById('searchQueryDisplay');
+    this.searchStatusText = document.getElementById('searchHeaderSubtitle') || document.getElementById('searchStatusText');
+    this.searchResultsContainer = document.getElementById('searchContentBody') || document.getElementById('searchResultsContainer');
+    this.searchEmptyState = document.getElementById('searchEmptyContainer') || document.getElementById('searchEmptyState');
+    this.btnClearGlobalSearch = document.getElementById('btnClearGlobalSearch');
+
+    // Blocks
+    this.searchBlockLocal = document.getElementById('searchBlockLocal');
+    this.searchBlockAnime = document.getElementById('searchBlockAnime');
+    this.searchBlockDonghua = document.getElementById('searchBlockDonghua');
+    this.searchBlockMovies = document.getElementById('searchBlockMovies');
+    this.searchBlockSeries = document.getElementById('searchBlockSeries');
+
+    // Badges
+    this.countLocalSearch = document.getElementById('countSearchLocal') || document.getElementById('searchCountLocal');
+    this.countAnimeSearch = document.getElementById('countSearchAnime') || document.getElementById('searchCountAnime');
+    this.countDonghuaSearch = document.getElementById('countSearchDonghua') || document.getElementById('searchCountDonghua');
+    this.countMoviesSearch = document.getElementById('countSearchMovies') || document.getElementById('searchCountMovies');
+    this.countSeriesSearch = document.getElementById('countSearchSeries') || document.getElementById('searchCountSeries');
+    this.countAllSearch = document.getElementById('countSearchAll');
+    this.searchTotalBadge = document.getElementById('searchTotalCountBadge');
+
+    // Grids
+    this.gridLocalSearch = document.getElementById('searchGridLocal') || document.getElementById('gridLocalSearch');
+    this.gridAnimeSearch = document.getElementById('searchGridAnime') || document.getElementById('gridAnimeSearch');
+    this.gridDonghuaSearch = document.getElementById('searchGridDonghua') || document.getElementById('gridDonghuaSearch');
+    this.gridMoviesSearch = document.getElementById('searchGridMovies') || document.getElementById('gridMoviesSearch');
+    this.gridSeriesSearch = document.getElementById('searchGridSeries') || document.getElementById('gridSeriesSearch');
+
+    // Filter Chips
+    this.searchFilterChips = document.getElementById('searchFilterBar') || document.getElementById('searchFilterChips');
+    if (this.searchFilterChips) {
+      this.searchFilterChips.querySelectorAll('.playlist-filter-btn, .search-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          this.searchFilterChips.querySelectorAll('.playlist-filter-btn, .search-chip').forEach(c => c.classList.remove('active'));
+          chip.classList.add('active');
+          const filter = chip.getAttribute('data-search-filter') || chip.getAttribute('data-filter') || 'all';
+          this.applySearchFilter(filter);
+        });
+      });
+    }
+
+    // Input Search Handling
+    let searchDebounce = null;
+    if (this.inputSearchAnime) {
+      this.inputSearchAnime.addEventListener('input', (e) => {
+        const query = (e.target.value || '').trim();
+        if (this.btnClearGlobalSearch) {
+          this.btnClearGlobalSearch.classList.toggle('hidden', !query);
+        }
+        clearTimeout(searchDebounce);
+        if (!query) {
+          if (this.activeNav === 'search') {
+            this.switchNavTab('home');
+          }
+          return;
+        }
+        searchDebounce = setTimeout(() => {
+          if (query.length >= 2) {
+            this.executeGlobalSearch(query);
+          }
+        }, 350);
+      });
+
+      this.inputSearchAnime.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          clearTimeout(searchDebounce);
+          const query = (this.inputSearchAnime.value || '').trim();
+          if (query.length >= 1) {
+            this.executeGlobalSearch(query);
+          }
+        }
+      });
+    }
+
+    if (this.btnClearGlobalSearch) {
+      this.btnClearGlobalSearch.addEventListener('click', () => {
+        if (this.inputSearchAnime) {
+          this.inputSearchAnime.value = '';
+        }
+        this.btnClearGlobalSearch.classList.add('hidden');
+        this.switchNavTab('home');
+      });
+    }
+  }
+
+  applySearchFilter(filter) {
+    if (this.searchBlockLocal) this.searchBlockLocal.style.display = (filter === 'all' || filter === 'local') ? '' : 'none';
+    if (this.searchBlockAnime) this.searchBlockAnime.style.display = (filter === 'all' || filter === 'anime') ? '' : 'none';
+    if (this.searchBlockDonghua) this.searchBlockDonghua.style.display = (filter === 'all' || filter === 'donghua') ? '' : 'none';
+    if (this.searchBlockMovies) this.searchBlockMovies.style.display = (filter === 'all' || filter === 'movies') ? '' : 'none';
+    if (this.searchBlockSeries) this.searchBlockSeries.style.display = (filter === 'all' || filter === 'series') ? '' : 'none';
+  }
+
+  async executeGlobalSearch(query) {
+    this.switchNavTab('search');
+    if (this.searchQueryDisplay) this.searchQueryDisplay.textContent = `"${query}"`;
+    if (this.searchStatusText) this.searchStatusText.textContent = 'Mencari di seluruh video lokal, anime, donghua, film, dan series...';
+    if (this.searchEmptyState) this.searchEmptyState.classList.add('hidden');
+
+    // Reset grids
+    if (this.gridLocalSearch) this.gridLocalSearch.innerHTML = '';
+    if (this.gridAnimeSearch) this.gridAnimeSearch.innerHTML = '';
+    if (this.gridDonghuaSearch) this.gridDonghuaSearch.innerHTML = '';
+    if (this.gridMoviesSearch) this.gridMoviesSearch.innerHTML = '';
+    if (this.gridSeriesSearch) this.gridSeriesSearch.innerHTML = '';
+
+    // Parallel fetch across Local, Anime, Donghua, Movies, Series
+    const pLocal = (async () => {
+      const q = query.toLowerCase();
+      const results = [];
+      const seriesList = this.libraryData?.seriesList || [];
+      const movies = this.libraryData?.movies || [];
+
+      seriesList.forEach(s => {
+        if (s.title && s.title.toLowerCase().includes(q)) {
+          results.push({ title: s.title, poster: s.poster || (s.episodes && s.episodes[0]?.poster), path: s.episodes && s.episodes[0]?.path, isSeries: true });
+        }
+      });
+      movies.forEach(m => {
+        if ((m.title && m.title.toLowerCase().includes(q)) || (m.fileName && m.fileName.toLowerCase().includes(q))) {
+          results.push({ title: m.title || m.fileName, poster: m.poster, path: m.filePath || m.path, isSeries: false });
+        }
+      });
+      return results;
+    })();
+
+    const pAnime = (async () => {
+      try {
+        if (window.electronAPI && typeof window.electronAPI.otakudesuSearch === 'function') {
+          const res = await window.electronAPI.otakudesuSearch(query);
+          return Array.isArray(res) ? res : (res?.animeList || []);
+        }
+      } catch (e) {
+        console.warn('Otakudesu search error:', e);
+      }
+      return [];
+    })();
+
+    const pDonghua = (async () => {
+      try {
+        if (window.electronAPI && typeof window.electronAPI.anichinSearch === 'function') {
+          const res = await window.electronAPI.anichinSearch(query);
+          return Array.isArray(res) ? res : (res?.animeList || []);
+        }
+      } catch (e) {
+        console.warn('Anichin search error:', e);
+      }
+      return [];
+    })();
+
+    const pIdlix = (async () => {
+      try {
+        if (window.electronAPI && typeof window.electronAPI.idlixSearch === 'function') {
+          const res = await window.electronAPI.idlixSearch(query);
+          return Array.isArray(res) ? res : (res?.results || []);
+        }
+      } catch (e) {
+        console.warn('Idlix search error:', e);
+      }
+      return [];
+    })();
+
+    const [localRes, animeRes, donghuaRes, idlixRes] = await Promise.all([pLocal, pAnime, pDonghua, pIdlix]);
+
+    const moviesRes = idlixRes.filter(i => i.type === 'movie' || (!i.type && !i.isSeries));
+    const seriesRes = idlixRes.filter(i => i.type === 'tv' || i.type === 'series' || i.isSeries);
+
+    // Update counts (both filter chips and category block headers)
+    if (this.countLocalSearch) this.countLocalSearch.textContent = `${localRes.length}`;
+    if (this.countAnimeSearch) this.countAnimeSearch.textContent = `${animeRes.length}`;
+    if (this.countDonghuaSearch) this.countDonghuaSearch.textContent = `${donghuaRes.length}`;
+    if (this.countMoviesSearch) this.countMoviesSearch.textContent = `${moviesRes.length}`;
+    if (this.countSeriesSearch) this.countSeriesSearch.textContent = `${seriesRes.length}`;
+
+    const hdrLocal = document.getElementById('searchCountLocal');
+    const hdrAnime = document.getElementById('searchCountAnime');
+    const hdrDonghua = document.getElementById('searchCountDonghua');
+    const hdrMovies = document.getElementById('searchCountMovies');
+    const hdrSeries = document.getElementById('searchCountSeries');
+    if (hdrLocal) hdrLocal.textContent = `${localRes.length} hasil`;
+    if (hdrAnime) hdrAnime.textContent = `${animeRes.length} hasil`;
+    if (hdrDonghua) hdrDonghua.textContent = `${donghuaRes.length} hasil`;
+    if (hdrMovies) hdrMovies.textContent = `${moviesRes.length} hasil`;
+    if (hdrSeries) hdrSeries.textContent = `${seriesRes.length} hasil`;
+
+    if (this.searchBlockLocal) this.searchBlockLocal.classList.toggle('hidden', localRes.length === 0);
+    if (this.searchBlockAnime) this.searchBlockAnime.classList.toggle('hidden', animeRes.length === 0);
+    if (this.searchBlockDonghua) this.searchBlockDonghua.classList.toggle('hidden', donghuaRes.length === 0);
+    if (this.searchBlockMovies) this.searchBlockMovies.classList.toggle('hidden', moviesRes.length === 0);
+    if (this.searchBlockSeries) this.searchBlockSeries.classList.toggle('hidden', seriesRes.length === 0);
+
+    const totalCount = localRes.length + animeRes.length + donghuaRes.length + moviesRes.length + seriesRes.length;
+    if (this.countAllSearch) this.countAllSearch.textContent = `${totalCount}`;
+    if (this.searchTotalBadge) this.searchTotalBadge.textContent = `${totalCount} Judul Ditemukan`;
+    if (this.searchStatusText) {
+      this.searchStatusText.textContent = `Ditemukan ${totalCount} hasil pencarian untuk "${query}"`;
+    }
+
+    if (totalCount === 0 && this.searchEmptyState) {
+      this.searchEmptyState.classList.remove('hidden');
+    }
+
+    // Populate Grids
+    if (this.gridLocalSearch && localRes.length > 0) {
+      this.gridLocalSearch.innerHTML = localRes.map(item => `
+        <div class="netflix-card search-card-local" data-path="${this.escapeHtml(item.path || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+          <div class="netflix-card-poster-wrap">
+            <img class="netflix-card-poster" src="${this.escapeHtml(item.poster || 'styles/placeholder-poster.png')}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+            <span class="card-ep-badge">${item.isSeries ? 'Serial Lokal' : 'Film Lokal'}</span>
+          </div>
+          <div class="netflix-card-info">
+            <h4 class="netflix-card-title">${this.escapeHtml(item.title || '')}</h4>
+          </div>
+        </div>
+      `).join('');
+      this.gridLocalSearch.querySelectorAll('.search-card-local').forEach(c => {
+        c.addEventListener('click', () => {
+          const filePath = c.getAttribute('data-path');
+          if (filePath && window.playerCore) {
+            this.showPlayerView();
+            window.playerCore.loadFile(filePath);
+          }
+        });
+      });
+    }
+
+    if (this.gridAnimeSearch && animeRes.length > 0) {
+      if (window.otakudesuManager && typeof window.otakudesuManager.renderAnimeCard === 'function') {
+        this.gridAnimeSearch.innerHTML = animeRes.map(item => window.otakudesuManager.renderAnimeCard(item)).join('');
+        window.otakudesuManager.bindCardClicks(this.gridAnimeSearch);
+      } else {
+        this.gridAnimeSearch.innerHTML = animeRes.map(item => `
+          <div class="netflix-card search-card-anime otakudesu-card" data-slug="${this.escapeHtml(item.slug || '')}" data-url="${this.escapeHtml(item.url || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+            <div class="netflix-card-poster-wrap">
+              <img class="netflix-card-poster" src="${this.escapeHtml(item.poster || 'styles/placeholder-poster.png')}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+              <span class="card-ep-badge">${this.escapeHtml(item.status || item.currentEpisode || 'Anime')}</span>
+            </div>
+            <div class="netflix-card-info">
+              <h4 class="netflix-card-title">${this.escapeHtml(item.title || '')}</h4>
+            </div>
+          </div>
+        `).join('');
+        this.gridAnimeSearch.querySelectorAll('.search-card-anime').forEach(c => {
+          c.addEventListener('click', () => {
+            const slug = c.getAttribute('data-slug');
+            const url = c.getAttribute('data-url');
+            this.switchNavTab('web');
+            if (window.otakudesuManager) window.otakudesuManager.openAnimeDetail(url || slug);
+          });
+        });
+      }
+    }
+
+    if (this.gridDonghuaSearch && donghuaRes.length > 0) {
+      if (window.otakudesuManager && typeof window.otakudesuManager.renderDonghuaBannerCard === 'function') {
+        this.gridDonghuaSearch.innerHTML = donghuaRes.map(item => window.otakudesuManager.renderDonghuaBannerCard(item)).join('');
+        window.otakudesuManager.bindCardClicks(this.gridDonghuaSearch);
+      } else {
+        this.gridDonghuaSearch.innerHTML = donghuaRes.map(item => `
+          <div class="netflix-card search-card-donghua otakudesu-card" data-slug="${this.escapeHtml(item.slug || '')}" data-url="${this.escapeHtml(item.url || '')}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+            <div class="netflix-card-poster-wrap">
+              <img class="netflix-card-poster" src="${this.escapeHtml(item.poster || 'styles/placeholder-poster.png')}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+              <span class="card-ep-badge">Donghua</span>
+            </div>
+            <div class="netflix-card-info">
+              <h4 class="netflix-card-title">${this.escapeHtml(item.title || '')}</h4>
+            </div>
+          </div>
+        `).join('');
+        this.gridDonghuaSearch.querySelectorAll('.search-card-donghua').forEach(c => {
+          c.addEventListener('click', () => {
+            const slug = c.getAttribute('data-slug');
+            const url = c.getAttribute('data-url');
+            this.switchNavTab('web');
+            if (window.otakudesuManager) window.otakudesuManager.openAnichinDetail(url || slug);
+          });
+        });
+      }
+    }
+
+    if (this.gridMoviesSearch && moviesRes.length > 0) {
+      this.gridMoviesSearch.innerHTML = '';
+      if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
+        moviesRes.forEach(item => {
+          const card = window.idlixManager.createMediaCard(item, false);
+          this.gridMoviesSearch.appendChild(card);
+        });
+      } else {
+        this.gridMoviesSearch.innerHTML = moviesRes.map(item => {
+          const posterUrl = item.posterPath ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`) : (item.poster || 'styles/placeholder-poster.png');
+          return `
+            <div class="idlix-card netflix-card search-card-idlix" data-id="${this.escapeHtml(String(item.id || item.slug || ''))}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+              <div class="idlix-poster-wrap">
+                <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+                <span class="card-ep-badge">Film</span>
+              </div>
+              <div class="idlix-card-info">
+                <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
+              </div>
+            </div>
+          `;
+        }).join('');
+        this.gridMoviesSearch.querySelectorAll('.search-card-idlix').forEach(c => {
+          c.addEventListener('click', () => {
+            const id = c.getAttribute('data-id');
+            this.switchNavTab('idlix');
+            if (window.idlixManager) {
+              const found = moviesRes.find(m => String(m.id) === id || m.slug === id);
+              if (found) window.idlixManager.openDetail(found);
+            }
+          });
+        });
+      }
+    }
+
+    if (this.gridSeriesSearch && seriesRes.length > 0) {
+      this.gridSeriesSearch.innerHTML = '';
+      if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
+        seriesRes.forEach(item => {
+          const card = window.idlixManager.createMediaCard(item, true);
+          this.gridSeriesSearch.appendChild(card);
+        });
+      } else {
+        this.gridSeriesSearch.innerHTML = seriesRes.map(item => {
+          const posterUrl = item.posterPath ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`) : (item.poster || 'styles/placeholder-poster.png');
+          return `
+            <div class="idlix-card netflix-card search-card-idlix" data-id="${this.escapeHtml(String(item.id || item.slug || ''))}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
+              <div class="idlix-poster-wrap">
+                <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
+                <span class="card-ep-badge">Serial TV</span>
+              </div>
+              <div class="idlix-card-info">
+                <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
+              </div>
+            </div>
+          `;
+        }).join('');
+        this.gridSeriesSearch.querySelectorAll('.search-card-idlix').forEach(c => {
+          c.addEventListener('click', () => {
+            const id = c.getAttribute('data-id');
+            this.switchNavTab('idlix');
+            if (window.idlixManager) {
+              const found = seriesRes.find(s => String(s.id) === id || s.slug === id);
+              if (found) window.idlixManager.openDetail(found);
+            }
+          });
+        });
+      }
+    }
+
+    // Bind slider arrows and expand buttons in search results
+    if (this.searchSection) {
+      if (window.otakudesuManager && typeof window.otakudesuManager.bindSliderArrows === 'function') {
+        window.otakudesuManager.bindSliderArrows(this.searchSection);
+      }
+      this.bindSearchExpandButtons();
+    }
+  }
+
+  bindSearchExpandButtons() {
+    if (!this.searchSection) return;
+    this.searchSection.querySelectorAll('.btn-search-expand').forEach(btn => {
+      if (btn._expandBound) return;
+      btn._expandBound = true;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetId = btn.getAttribute('data-target');
+        const gridEl = document.getElementById(targetId);
+        if (!gridEl) return;
+
+        const isExpanded = gridEl.classList.toggle('search-full-grid');
+        gridEl.classList.toggle('search-horizontal-slider', !isExpanded);
+        gridEl.classList.toggle('web-horizontal-slider', !isExpanded);
+        gridEl.classList.toggle('home-slider', !isExpanded);
+        btn.textContent = isExpanded ? 'Tampilkan Baris ‹' : 'Lihat Selengkapnya ›';
+
+        const wrapper = gridEl.closest('.web-slider-wrapper');
+        if (wrapper) {
+          wrapper.querySelectorAll('.btn-slider-arrow').forEach(arr => {
+            arr.style.display = isExpanded ? 'none' : '';
+          });
+        }
+      });
+    });
+  }
+
+  initAppearanceSettings() {
+    const swatches = document.getElementById('themeColorPalette') || document.getElementById('swatchesAccent');
+    const selectThemeBg = document.getElementById('selectThemeBg');
+    const selectThemeDensity = document.getElementById('selectThemeDensity');
+
+    let savedColor = '#E50914';
+    let savedBg = 'slate';
+    let savedDensity = 'comfortable';
+    try {
+      savedColor = localStorage.getItem('keiol_theme_accent') || '#E50914';
+      savedBg = localStorage.getItem('keiol_theme_bg') || 'slate';
+      savedDensity = localStorage.getItem('keiol_theme_density') || 'comfortable';
+    } catch (e) {}
+
+    if (swatches) {
+      swatches.querySelectorAll('.color-swatch').forEach(btn => {
+        const btnCol = btn.getAttribute('data-color') || '';
+        btn.classList.toggle('active', btnCol.toLowerCase() === savedColor.toLowerCase());
+        btn.onclick = () => {
+          swatches.querySelectorAll('.color-swatch').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          const col = btn.getAttribute('data-color') || '#E50914';
+          document.documentElement.style.setProperty('--accent-color', col);
+          document.documentElement.style.setProperty('--accent-hover', col);
+          document.documentElement.style.setProperty('--netflix-red', col);
+          try {
+            localStorage.setItem('keiol_theme_accent', col);
+          } catch (e) {}
+          if (window.controlsManager && typeof window.controlsManager.showToast === 'function') {
+            window.controlsManager.showToast(`Warna aksen diubah: ${col}`);
+          }
+        };
+      });
+    }
+
+    if (selectThemeBg) {
+      selectThemeBg.value = savedBg;
+      selectThemeBg.onchange = () => {
+        const val = selectThemeBg.value;
+        if (val === 'oled') {
+          document.documentElement.style.setProperty('--bg-primary', '#000000');
+          document.documentElement.style.setProperty('--bg-secondary', '#050505');
+        } else if (val === 'midnight') {
+          document.documentElement.style.setProperty('--bg-primary', '#0B0F19');
+          document.documentElement.style.setProperty('--bg-secondary', '#111827');
+        } else {
+          document.documentElement.style.setProperty('--bg-primary', '#0F0F14');
+          document.documentElement.style.setProperty('--bg-secondary', '#141419');
+        }
+        try {
+          localStorage.setItem('keiol_theme_bg', val);
+        } catch (e) {}
+      };
+    }
+
+    if (selectThemeDensity) {
+      selectThemeDensity.value = savedDensity;
+      selectThemeDensity.onchange = () => {
+        const val = selectThemeDensity.value;
+        document.body.classList.toggle('density-compact', val === 'compact');
+        try {
+          localStorage.setItem('keiol_theme_density', val);
+        } catch (e) {}
+      };
     }
   }
 

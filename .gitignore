@@ -30,6 +30,16 @@ image.png
 *.ts
 *.webm
 
+# Root JSON files (ignore all user/runtime json, preserve release & config files)
+/*.json
+!/package.json
+!/package-lock.json
+!/version.json
+
+# Internal Documentation & Prompt Instructions
+DESIGN.md
+GEMINI.md
+
 # Package Manager Lockfiles & Scratch Files
 pnpm-lock.yaml
 pnpm-workspace.yaml
