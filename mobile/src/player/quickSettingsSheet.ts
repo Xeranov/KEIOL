@@ -1,0 +1,563 @@
+/**
+ * KEIOL Mobile - Quick Settings Bottom Sheet
+ * YouTube style bottom sheet modal for playback speed, quality, subtitles, audio tracks, and AniSkip
+ */
+
+export interface QualityLevel {
+  index: number;
+  height: number;
+  bitrate?: number;
+  label?: string;
+}
+
+export interface AudioTrackItem {
+  index: number;
+  name: string;
+  lang?: string;
+}
+
+export interface SubtitleTrackItem {
+  id: string;
+  label: string;
+}
+
+export interface QuickSettingsCallbacks {
+  getPlaybackRate: () => number;
+  setPlaybackRate: (rate: number) => void;
+  getQualityLevels: () => QualityLevel[];
+  getCurrentQuality: () => number; // -1 for auto
+  setQuality: (levelIndex: number) => void;
+  getAudioTracks: () => AudioTrackItem[];
+  getCurrentAudioTrack: () => number;
+  setAudioTrack: (trackIndex: number) => void;
+  getSubtitleTracks: () => SubtitleTrackItem[];
+  getCurrentSubtitleTrack: () => string; // 'off' | 'external' | trackId
+  setSubtitleTrack: (id: string) => void;
+  onImportSubtitle: (file: File) => Promise<void>;
+  getSubtitleOffset: () => number;
+  setSubtitleOffset: (offset: number) => void;
+  isAutoAniSkip: () => boolean;
+  setAutoAniSkip: (enabled: boolean) => void;
+}
+
+type SheetView = 'root' | 'speed' | 'quality' | 'subtitle' | 'audio';
+
+const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0];
+
+export class QuickSettingsSheet {
+  private backdropEl: HTMLElement | null;
+  private sheetEl: HTMLElement | null;
+  private menuListEl: HTMLElement | null;
+  private titleEl: HTMLElement | null;
+  private callbacks: QuickSettingsCallbacks;
+
+  private currentView: SheetView = 'root';
+  private fileInputEl: HTMLInputElement | null = null;
+
+  // Touch drag-to-dismiss tracking
+  private dragStartY = 0;
+  private currentDragY = 0;
+  private isDragging = false;
+
+  constructor(callbacks: QuickSettingsCallbacks) {
+    this.callbacks = callbacks;
+    this.backdropEl = document.getElementById('player-settings-sheet-backdrop');
+    this.sheetEl = document.getElementById('player-settings-sheet');
+    this.menuListEl = document.getElementById('settings-menu-list');
+
+    this.initElements();
+    this.initEvents();
+  }
+
+  private initElements(): void {
+    if (!this.sheetEl) return;
+
+    this.titleEl = this.sheetEl.querySelector('.settings-title');
+
+    // Buat hidden file input untuk import file subtitle SRT / VTT
+    this.fileInputEl = document.createElement('input');
+    this.fileInputEl.type = 'file';
+    this.fileInputEl.accept = '.srt,.vtt,text/vtt,application/x-subrip';
+    this.fileInputEl.style.display = 'none';
+    this.fileInputEl.addEventListener('change', async (e) => {
+      const target = e.target as HTMLInputElement;
+      if (target.files && target.files.length > 0) {
+        const file = target.files[0];
+        try {
+          await this.callbacks.onImportSubtitle(file);
+          this.render();
+        } catch (err) {
+          console.error('Gagal mengimpor file subtitle:', err);
+        }
+      }
+      target.value = '';
+    });
+    document.body.appendChild(this.fileInputEl);
+  }
+
+  private initEvents(): void {
+    if (this.backdropEl) {
+      this.backdropEl.addEventListener('click', () => this.close());
+    }
+
+    if (this.sheetEl) {
+      const dragHandle = this.sheetEl.querySelector('.sheet-drag-handle');
+      if (dragHandle) {
+        dragHandle.addEventListener('touchstart', (e: Event) => this.onDragStart(e as TouchEvent), { passive: true });
+        dragHandle.addEventListener('touchmove', (e: Event) => this.onDragMove(e as TouchEvent), { passive: false });
+        dragHandle.addEventListener('touchend', () => this.onDragEnd());
+        dragHandle.addEventListener('touchcancel', () => this.onDragEnd());
+      }
+    }
+  }
+
+  private onDragStart(e: TouchEvent): void {
+    if (e.touches.length !== 1) return;
+    this.dragStartY = e.touches[0].clientY;
+    this.currentDragY = this.dragStartY;
+    this.isDragging = true;
+    if (this.sheetEl) {
+      this.sheetEl.style.transition = 'none';
+    }
+  }
+
+  private onDragMove(e: TouchEvent): void {
+    if (!this.isDragging || !this.sheetEl || e.touches.length !== 1) return;
+    this.currentDragY = e.touches[0].clientY;
+    const deltaY = this.currentDragY - this.dragStartY;
+    if (deltaY > 0) {
+      e.preventDefault();
+      this.sheetEl.style.transform = `translateY(${deltaY}px)`;
+    }
+  }
+
+  private onDragEnd(): void {
+    if (!this.isDragging || !this.sheetEl) return;
+    this.isDragging = false;
+    this.sheetEl.style.transition = 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)';
+
+    const deltaY = this.currentDragY - this.dragStartY;
+    if (deltaY > 90) {
+      this.close();
+    } else {
+      this.sheetEl.style.transform = 'translateY(0)';
+    }
+  }
+
+  public open(): void {
+    this.currentView = 'root';
+    this.render();
+
+    if (this.backdropEl) {
+      this.backdropEl.classList.remove('hidden');
+    }
+    if (this.sheetEl) {
+      this.sheetEl.classList.remove('hidden');
+      this.sheetEl.style.transform = 'translateY(0)';
+    }
+  }
+
+  public close(): void {
+    if (this.sheetEl) {
+      this.sheetEl.style.transform = 'translateY(105%)';
+      setTimeout(() => {
+        if (this.sheetEl) this.sheetEl.classList.add('hidden');
+      }, 250);
+    }
+    if (this.backdropEl) {
+      this.backdropEl.classList.add('hidden');
+    }
+  }
+
+  public isOpen(): boolean {
+    return this.sheetEl ? !this.sheetEl.classList.contains('hidden') : false;
+  }
+
+  private render(): void {
+    if (!this.menuListEl) return;
+
+    this.menuListEl.innerHTML = '';
+
+    switch (this.currentView) {
+      case 'root':
+        this.renderRootMenu();
+        break;
+      case 'speed':
+        this.renderSpeedMenu();
+        break;
+      case 'quality':
+        this.renderQualityMenu();
+        break;
+      case 'subtitle':
+        this.renderSubtitleMenu();
+        break;
+      case 'audio':
+        this.renderAudioMenu();
+        break;
+    }
+  }
+
+  /**
+   * Render Root Menu Pengaturan Pemutaran
+   */
+  private renderRootMenu(): void {
+    if (this.titleEl) {
+      this.titleEl.textContent = 'Pengaturan Pemutaran';
+    }
+
+    const currentRate = this.callbacks.getPlaybackRate();
+    const rateLabel = currentRate === 1.0 ? '1.0x (Normal)' : `${currentRate}x`;
+
+    const currentQualityIndex = this.callbacks.getCurrentQuality();
+    const qualityLevels = this.callbacks.getQualityLevels();
+    let qualityLabel = 'Auto';
+    if (currentQualityIndex >= 0 && qualityLevels[currentQualityIndex]) {
+      const q = qualityLevels[currentQualityIndex];
+      qualityLabel = `${q.height}p`;
+    } else if (qualityLevels.length > 0) {
+      qualityLabel = `Auto (${qualityLevels[0].height}p)`;
+    }
+
+    const subTracks = this.callbacks.getSubtitleTracks();
+    const curSubId = this.callbacks.getCurrentSubtitleTrack();
+    let subLabel = 'Nonaktif';
+    if (curSubId === 'external') {
+      subLabel = 'File Eksternal';
+    } else if (curSubId !== 'off') {
+      const found = subTracks.find((t) => t.id === curSubId);
+      subLabel = found ? found.label : 'Aktif';
+    }
+
+    const audioTracks = this.callbacks.getAudioTracks();
+    const curAudioIndex = this.callbacks.getCurrentAudioTrack();
+    let audioLabel = 'Default';
+    if (audioTracks[curAudioIndex]) {
+      audioLabel = audioTracks[curAudioIndex].name || audioTracks[curAudioIndex].lang || 'Trek 1';
+    }
+
+    // 1. Item Kecepatan
+    this.addMenuItem({
+      icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`,
+      title: 'Kecepatan Pemutaran',
+      value: rateLabel,
+      onClick: () => {
+        this.currentView = 'speed';
+        this.render();
+      },
+    });
+
+    // 2. Item Kualitas / Resolusi
+    this.addMenuItem({
+      icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`,
+      title: 'Kualitas Video',
+      value: qualityLabel,
+      onClick: () => {
+        this.currentView = 'quality';
+        this.render();
+      },
+    });
+
+    // 3. Item Subtitle
+    this.addMenuItem({
+      icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="6" y1="15" x2="10" y2="15"></line><line x1="14" y1="15" x2="18" y2="15"></line><line x1="6" y1="11" x2="18" y2="11"></line></svg>`,
+      title: 'Teks Terjemahan (Subtitle)',
+      value: subLabel,
+      onClick: () => {
+        this.currentView = 'subtitle';
+        this.render();
+      },
+    });
+
+    // 4. Item Trek Audio (Jika ada)
+    if (audioTracks.length > 1) {
+      this.addMenuItem({
+        icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`,
+        title: 'Trek Audio',
+        value: audioLabel,
+        onClick: () => {
+          this.currentView = 'audio';
+          this.render();
+        },
+      });
+    }
+
+    // 5. Toggle AniSkip Auto Skip
+    const isAutoSkip = this.callbacks.isAutoAniSkip();
+    const toggleRow = document.createElement('div');
+    toggleRow.className = 'settings-item';
+    toggleRow.innerHTML = `
+      <div class="settings-item-left">
+        <div class="settings-item-icon">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 4 15 12 5 20 5 4"></polygon>
+            <line x1="19" y1="5" x2="19" y2="19"></line>
+          </svg>
+        </div>
+        <span>Lewati Otomatis AniSkip</span>
+      </div>
+      <label class="settings-toggle-switch">
+        <input type="checkbox" id="chk-auto-aniskip" ${isAutoSkip ? 'checked' : ''} />
+        <span class="slider-round"></span>
+      </label>
+    `;
+
+    const checkbox = toggleRow.querySelector('#chk-auto-aniskip') as HTMLInputElement;
+    if (checkbox) {
+      checkbox.addEventListener('change', () => {
+        this.callbacks.setAutoAniSkip(checkbox.checked);
+      });
+    }
+
+    this.menuListEl.appendChild(toggleRow);
+  }
+
+  /**
+   * Render Submenu Pilihan Kecepatan
+   */
+  private renderSpeedMenu(): void {
+    this.renderHeaderWithBack('Kecepatan Pemutaran');
+
+    const current = this.callbacks.getPlaybackRate();
+
+    for (const rate of SPEED_OPTIONS) {
+      const isSelected = Math.abs(current - rate) < 0.05;
+      const label = rate === 1.0 ? '1.0x (Normal)' : `${rate}x`;
+
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      btn.innerHTML = `
+        <span>${label}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setPlaybackRate(rate);
+        this.currentView = 'root';
+        this.render();
+      });
+      this.menuListEl?.appendChild(btn);
+    }
+  }
+
+  /**
+   * Render Submenu Kualitas Video (HLS Levels)
+   */
+  private renderQualityMenu(): void {
+    this.renderHeaderWithBack('Kualitas Video');
+
+    const currentLevel = this.callbacks.getCurrentQuality();
+    const levels = this.callbacks.getQualityLevels();
+
+    // Opsi Auto
+    const isAuto = currentLevel === -1;
+    const autoBtn = document.createElement('button');
+    autoBtn.className = `settings-option-item ${isAuto ? 'selected' : ''}`;
+    const autoEffective = levels.length > 0 ? ` (${levels[0].height}p)` : '';
+    autoBtn.innerHTML = `
+      <span>Otomatis (Disarankan)${autoEffective}</span>
+      ${isAuto ? this.getCheckmarkSvg() : ''}
+    `;
+    autoBtn.addEventListener('click', () => {
+      this.callbacks.setQuality(-1);
+      this.currentView = 'root';
+      this.render();
+    });
+    this.menuListEl?.appendChild(autoBtn);
+
+    // Opsi Resolusi Khusus
+    levels.forEach((lvl, idx) => {
+      const isSelected = currentLevel === lvl.index || currentLevel === idx;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      const desc = lvl.label || `${lvl.height}p`;
+      btn.innerHTML = `
+        <span>${desc}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setQuality(lvl.index);
+        this.currentView = 'root';
+        this.render();
+      });
+      this.menuListEl?.appendChild(btn);
+    });
+  }
+
+  /**
+   * Render Submenu Subtitle & Delay Offset
+   */
+  private renderSubtitleMenu(): void {
+    this.renderHeaderWithBack('Teks Terjemahan (Subtitle)');
+
+    const current = this.callbacks.getCurrentSubtitleTrack();
+    const tracks = this.callbacks.getSubtitleTracks();
+
+    // 1. Opsi Nonaktif
+    const isOff = current === 'off';
+    const offBtn = document.createElement('button');
+    offBtn.className = `settings-option-item ${isOff ? 'selected' : ''}`;
+    offBtn.innerHTML = `
+      <span>Nonaktif</span>
+      ${isOff ? this.getCheckmarkSvg() : ''}
+    `;
+    offBtn.addEventListener('click', () => {
+      this.callbacks.setSubtitleTrack('off');
+      this.renderSubtitleMenu();
+    });
+    this.menuListEl?.appendChild(offBtn);
+
+    // 2. Subtitle Bawaan
+    tracks.forEach((track) => {
+      const isSelected = current === track.id;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      btn.innerHTML = `
+        <span>${track.label}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setSubtitleTrack(track.id);
+        this.renderSubtitleMenu();
+      });
+      this.menuListEl?.appendChild(btn);
+    });
+
+    // 3. Tombol Impor File Subtitle
+    const importBtn = document.createElement('button');
+    importBtn.className = 'settings-option-item';
+    importBtn.style.color = '#e50914';
+    importBtn.style.fontWeight = '600';
+    importBtn.innerHTML = `
+      <span>+ Impor File Subtitle (SRT, VTT)</span>
+    `;
+    importBtn.addEventListener('click', () => {
+      this.fileInputEl?.click();
+    });
+    this.menuListEl?.appendChild(importBtn);
+
+    // 4. Pengaturan Offset / Delay Subtitle (-5s s.d +5s)
+    const offset = this.callbacks.getSubtitleOffset();
+    const offsetRow = document.createElement('div');
+    offsetRow.className = 'subtitle-stepper-row';
+    const offsetText = offset > 0 ? `+${offset.toFixed(1)}s` : `${offset.toFixed(1)}s`;
+    offsetRow.innerHTML = `
+      <span style="font-size: 14px; color: #e0e0e0; font-weight: 500;">Sinkronisasi Delay:</span>
+      <div class="stepper-controls">
+        <button id="btn-sub-minus" class="stepper-btn" aria-label="Kurangi 0.5 detik">-0.5s</button>
+        <span id="sub-offset-val" class="stepper-value">${offsetText}</span>
+        <button id="btn-sub-plus" class="stepper-btn" aria-label="Tambah 0.5 detik">+0.5s</button>
+        <button id="btn-sub-reset" class="stepper-btn" aria-label="Reset sinkronisasi">Reset</button>
+      </div>
+    `;
+
+    const btnMinus = offsetRow.querySelector('#btn-sub-minus') as HTMLButtonElement;
+    const btnPlus = offsetRow.querySelector('#btn-sub-plus') as HTMLButtonElement;
+    const btnReset = offsetRow.querySelector('#btn-sub-reset') as HTMLButtonElement;
+    const offsetVal = offsetRow.querySelector('#sub-offset-val') as HTMLSpanElement;
+
+    btnMinus.addEventListener('click', () => {
+      const cur = this.callbacks.getSubtitleOffset();
+      const updated = Math.max(-5.0, Math.round((cur - 0.5) * 10) / 10);
+      this.callbacks.setSubtitleOffset(updated);
+      offsetVal.textContent = updated > 0 ? `+${updated.toFixed(1)}s` : `${updated.toFixed(1)}s`;
+    });
+
+    btnPlus.addEventListener('click', () => {
+      const cur = this.callbacks.getSubtitleOffset();
+      const updated = Math.min(5.0, Math.round((cur + 0.5) * 10) / 10);
+      this.callbacks.setSubtitleOffset(updated);
+      offsetVal.textContent = updated > 0 ? `+${updated.toFixed(1)}s` : `${updated.toFixed(1)}s`;
+    });
+
+    btnReset.addEventListener('click', () => {
+      this.callbacks.setSubtitleOffset(0);
+      offsetVal.textContent = '0.0s';
+    });
+
+    this.menuListEl?.appendChild(offsetRow);
+  }
+
+  /**
+   * Render Submenu Trek Audio
+   */
+  private renderAudioMenu(): void {
+    this.renderHeaderWithBack('Trek Audio');
+
+    const current = this.callbacks.getCurrentAudioTrack();
+    const tracks = this.callbacks.getAudioTracks();
+
+    tracks.forEach((track) => {
+      const isSelected = current === track.index;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      const name = track.name || track.lang || `Trek ${track.index + 1}`;
+      btn.innerHTML = `
+        <span>${name}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setAudioTrack(track.index);
+        this.currentView = 'root';
+        this.render();
+      });
+      this.menuListEl?.appendChild(btn);
+    });
+  }
+
+  /**
+   * Helper Header dengan Tombol Kembali
+   */
+  private renderHeaderWithBack(title: string): void {
+    if (this.titleEl) {
+      this.titleEl.innerHTML = '';
+      const backBtn = document.createElement('button');
+      backBtn.className = 'settings-header-btn';
+      backBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+        <span>${title}</span>
+      `;
+      backBtn.addEventListener('click', () => {
+        this.currentView = 'root';
+        this.render();
+      });
+      this.titleEl.appendChild(backBtn);
+    }
+  }
+
+  private addMenuItem(item: { icon: string; title: string; value: string; onClick: () => void }): void {
+    if (!this.menuListEl) return;
+
+    const row = document.createElement('button');
+    row.className = 'settings-item';
+    row.innerHTML = `
+      <div class="settings-item-left">
+        <div class="settings-item-icon">${item.icon}</div>
+        <span>${item.title}</span>
+      </div>
+      <div class="settings-item-right">
+        <span>${item.value}</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    `;
+    row.addEventListener('click', item.onClick);
+    this.menuListEl.appendChild(row);
+  }
+
+  private getCheckmarkSvg(): string {
+    return `
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#e50914" stroke-width="2.5">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    `;
+  }
+
+  public destroy(): void {
+    if (this.fileInputEl && this.fileInputEl.parentNode) {
+      this.fileInputEl.parentNode.removeChild(this.fileInputEl);
+      this.fileInputEl = null;
+    }
+  }
+}

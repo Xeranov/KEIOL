@@ -1,0 +1,268 @@
+/**
+ * KEIOL Mobile - Watch History Storage
+ * Unified storage interface compatible with both synchronous player operations
+ * and the asynchronous historyStorageService.
+ */
+
+import { historyStorage as serviceHistoryStorage } from '../services/historyStorage';
+
+export interface HistoryItem {
+  episodeUrl: string;
+  animeSlug: string;
+  animeTitle: string;
+  episodeTitle: string;
+  currentTime: number;
+  duration: number;
+  completed: boolean;
+  lastWatched: number;
+  poster?: string;
+  source?: string;
+  // Comic specific optional fields
+  comicSlug?: string;
+  comicTitle?: string;
+  chapterUrl?: string;
+  chapterTitle?: string;
+  chapterNum?: string;
+  pageIndex?: number;
+  totalPages?: number;
+}
+
+export type ComicHistoryItem = HistoryItem;
+
+const STORAGE_KEY = 'keiol_mobile_watch_history';
+
+class HistoryStorage {
+  private cache: Record<string, HistoryItem> | null = null;
+
+  private load(): Record<string, HistoryItem> {
+    if (this.cache !== null) {
+      return this.cache;
+    }
+
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        this.cache = JSON.parse(raw);
+        return this.cache || {};
+      }
+    } catch (e) {
+      console.warn('Gagal memuat riwayat tontonan dari localStorage:', e);
+    }
+
+    this.cache = {};
+    return this.cache;
+  }
+
+  private persist(): void {
+    if (!this.cache) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.cache));
+    } catch (e) {
+      console.warn('Gagal menyimpan riwayat tontonan ke localStorage:', e);
+    }
+  }
+
+  /**
+   * Simpan progres tontonan terkini untuk sebuah episode
+   */
+  public saveProgress(data: {
+    episodeUrl: string;
+    animeSlug: string;
+    animeTitle: string;
+    episodeTitle: string;
+    currentTime: number;
+    duration: number;
+    poster?: string;
+    source?: string;
+  }): void {
+    if (!data.episodeUrl) return;
+
+    const all = this.load();
+    const isCompleted = data.duration > 0 && data.currentTime >= data.duration - 15;
+
+    const item: HistoryItem = {
+      episodeUrl: data.episodeUrl,
+      animeSlug: data.animeSlug || 'unknown',
+      animeTitle: data.animeTitle || 'Video',
+      episodeTitle: data.episodeTitle || 'Episode',
+      currentTime: Math.max(0, Math.floor(data.currentTime)),
+      duration: Math.max(0, Math.floor(data.duration)),
+      completed: isCompleted,
+      lastWatched: Date.now(),
+      poster: data.poster,
+      source: data.source,
+    };
+
+    all[data.episodeUrl] = item;
+    this.persist();
+
+    // Sinkronisasi juga ke serviceHistoryStorage
+    serviceHistoryStorage.saveWatchProgress({
+      id: data.episodeUrl,
+      mediaId: data.animeSlug || data.episodeUrl,
+      mediaType: 'anime',
+      title: data.animeTitle,
+      poster: data.poster || '',
+      episodeTitle: data.episodeTitle,
+      episodeUrl: data.episodeUrl,
+      timestamp: item.currentTime,
+      duration: item.duration,
+      source: data.source,
+    }).catch(() => {});
+  }
+
+  /**
+   * Simpan progres baca komik terkini
+   */
+  public saveComicProgress(data: {
+    comicSlug: string;
+    comicTitle: string;
+    chapterUrl: string;
+    chapterTitle: string;
+    chapterNum?: string;
+    pageIndex: number;
+    totalPages: number;
+    poster?: string;
+    source?: string;
+  }): void {
+    if (!data.comicSlug) return;
+    const all = this.load();
+    const id = `comic:${data.comicSlug}:${data.chapterUrl}`;
+
+    all[id] = {
+      episodeUrl: data.chapterUrl,
+      animeSlug: data.comicSlug,
+      animeTitle: data.comicTitle,
+      episodeTitle: data.chapterTitle,
+      currentTime: data.pageIndex + 1,
+      duration: data.totalPages,
+      completed: data.totalPages > 0 && data.pageIndex + 1 >= data.totalPages,
+      lastWatched: Date.now(),
+      poster: data.poster,
+      source: data.source,
+      comicSlug: data.comicSlug,
+      comicTitle: data.comicTitle,
+      chapterUrl: data.chapterUrl,
+      chapterTitle: data.chapterTitle,
+      chapterNum: data.chapterNum !== undefined ? String(data.chapterNum) : undefined,
+      pageIndex: data.pageIndex,
+      totalPages: data.totalPages,
+    };
+
+    this.persist();
+
+    serviceHistoryStorage.saveWatchProgress({
+      id,
+      mediaId: data.comicSlug,
+      mediaType: 'comic',
+      title: data.comicTitle,
+      poster: data.poster || '',
+      episodeTitle: data.chapterTitle,
+      episodeNumber: data.chapterNum,
+      episodeUrl: data.chapterUrl,
+      timestamp: data.pageIndex + 1,
+      duration: data.totalPages,
+      source: data.source,
+    }).catch(() => {});
+  }
+
+  /**
+   * Dapatkan progres tontonan berdasarkan episodeUrl
+   */
+  public getProgress(episodeUrl: string): HistoryItem | null {
+    if (!episodeUrl) return null;
+    const all = this.load();
+    return all[episodeUrl] || null;
+  }
+
+  /**
+   * Dapatkan progres komik berdasarkan slug komik
+   */
+  public getComicProgress(comicSlug: string): HistoryItem | null {
+    if (!comicSlug) return null;
+    const all = this.load();
+    for (const key of Object.keys(all)) {
+      const item = all[key];
+      if (item.animeSlug === comicSlug) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Dapatkan daftar komik yang baru-baru ini dibaca
+   */
+  public getRecentComicList(limit = 10): HistoryItem[] {
+    const all = this.load();
+    const comics = Object.values(all).filter((item) => item.episodeUrl?.includes('chapter') || item.episodeTitle?.toLowerCase().includes('chapter'));
+    comics.sort((a, b) => b.lastWatched - a.lastWatched);
+    return comics.slice(0, limit);
+  }
+
+  /**
+   * Dapatkan episode terakhir yang ditonton untuk anime tertentu
+   */
+  public getLatestForAnime(animeSlug: string): HistoryItem | null {
+    if (!animeSlug) return null;
+    const all = this.load();
+    let latest: HistoryItem | null = null;
+
+    for (const key of Object.keys(all)) {
+      const item = all[key];
+      if (item.animeSlug === animeSlug) {
+        if (!latest || item.lastWatched > latest.lastWatched) {
+          latest = item;
+        }
+      }
+    }
+
+    return latest;
+  }
+
+  /**
+   * Dapatkan seluruh riwayat tontonan
+   */
+  public getAllHistory(): Record<string, HistoryItem> {
+    return { ...this.load() };
+  }
+
+  /**
+   * Dapatkan daftar video yang baru-baru ini ditonton
+   */
+  public getRecentWatchList(limit = 10): HistoryItem[] {
+    const all = this.load();
+    const list = Object.values(all).filter((item) => !item.episodeUrl?.includes('chapter'));
+    list.sort((a, b) => b.lastWatched - a.lastWatched);
+    return list.slice(0, limit);
+  }
+
+  /**
+   * Hapus riwayat untuk episode tertentu
+   */
+  public remove(episodeUrl: string): void {
+    const all = this.load();
+    if (all[episodeUrl]) {
+      delete all[episodeUrl];
+      this.persist();
+    }
+  }
+
+  /**
+   * Bersihkan semua riwayat tontonan
+   */
+  public clear(): void {
+    this.cache = {};
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      console.warn('Gagal membersihkan riwayat tontonan:', e);
+    }
+  }
+
+  public clearAll(): void {
+    this.clear();
+  }
+}
+
+export const historyStorage = new HistoryStorage();

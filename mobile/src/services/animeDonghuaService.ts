@@ -1,0 +1,1144 @@
+/**
+ * Anime & Donghua Streaming Hub Service
+ * Scraper, catalog parser, episode resolver, and video streaming extraction
+ * for Japanese Anime and Chinese Donghua series.
+ */
+
+import httpClient from './httpClient';
+import {
+  MediaItem,
+  Episode,
+  StreamSource,
+  QualityOption,
+  DownloadOption,
+  ScheduleDay,
+  AlphabetGroup,
+  Genre
+} from '../types';
+
+const ANIME_BASE_URL = 'https://otakudesu.blog';
+const DONGHUA_BASE_URL = 'https://anichin.ro';
+
+function decodeBase64(str: string): string {
+  try {
+    return decodeURIComponent(escape(atob(str)));
+  } catch (_) {
+    try {
+      return atob(str);
+    } catch (_) {
+      return '';
+    }
+  }
+}
+
+class AnimeDonghuaService {
+  private animeBaseUrl = ANIME_BASE_URL;
+  private donghuaBaseUrl = DONGHUA_BASE_URL;
+
+  private ongoingPosterMap: Map<string, string> = new Map();
+  private donghuaCache = {
+    ongoing: null as MediaItem[] | null,
+    ongoingTimestamp: 0,
+    schedule: null as ScheduleDay[] | null,
+    scheduleTimestamp: 0
+  };
+  private readonly CACHE_TTL = 10 * 60 * 1000;
+
+  // -------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------
+
+  private cleanText(str: string): string {
+    if (!str) return '';
+    return str
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private extractSlug(url: string, baseUrl?: string): string {
+    if (!url) return '';
+    try {
+      const parsed = new URL(url, baseUrl || this.animeBaseUrl);
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      return parts[parts.length - 1] || '';
+    } catch (_) {
+      const cleaned = url.replace(/\/+$/, '');
+      const parts = cleaned.split('/');
+      return parts[parts.length - 1] || '';
+    }
+  }
+
+  private resolveUrl(url: string, baseUrl: string): string {
+    if (!url) return '';
+    try {
+      return new URL(url, baseUrl).href;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  /**
+   * Safe Dean Edwards unpacker without dangerous execution
+   */
+  public unpackJs(packed: string): string | null {
+    if (!packed) return null;
+    const match = packed.match(/}\s*\(\s*['"]([\s\S]*?)['"]\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*['"]([\s\S]*?)['"]\.split\(['"]\|['"]\)/);
+    if (!match) return null;
+
+    let [_, p, aStr, cStr, kStr] = match;
+    const a = parseInt(aStr, 10);
+    let c = parseInt(cStr, 10);
+    const k = kStr.split('|');
+
+    const baseDecode = (val: number, radix: number): string => {
+      const chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      if (radix <= 36) return val.toString(radix);
+      let res = '';
+      while (val > 0) {
+        res = chars[val % radix] + res;
+        val = Math.floor(val / radix);
+      }
+      return res || '0';
+    };
+
+    while (c--) {
+      const token = baseDecode(c, a);
+      if (k[c]) {
+        p = p.replace(new RegExp('\\b' + token + '\\b', 'g'), k[c]);
+      }
+    }
+    return p;
+  }
+
+  public async isStreamAlive(url: string, referer?: string): Promise<boolean> {
+    if (!url) return false;
+    const clean = url.replace(/&amp;/g, '&');
+    try {
+      const headers: Record<string, string> = {
+        'Referer': referer || this.animeBaseUrl
+      };
+      const res = await httpClient.head(clean, { headers, timeout: 4000 });
+      return res.status >= 200 && res.status < 400;
+    } catch (_) {
+      return true; // Default to allow attempt if HEAD check is unviable in client
+    }
+  }
+
+  // -------------------------------------------------------------
+  // 1. Ongoing Releases
+  // -------------------------------------------------------------
+
+  public async getOngoingAnime(page = 1): Promise<{ page: number; hasNextPage: boolean; animeList: MediaItem[] }> {
+    const path = page > 1 ? `/ongoing-anime/page/${page}/` : '/ongoing-anime/';
+    const url = `${this.animeBaseUrl}${path}`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const animeList: MediaItem[] = [];
+    const itemRegex = /<div class=['"]detpost['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/li>/gi;
+    let match;
+
+    while ((match = itemRegex.exec(html)) !== null) {
+      const block = match[1];
+
+      const epMatch = block.match(/<div class=['"]epz['"][^>]*>([\s\S]*?)<\/div>/i);
+      const dayMatch = block.match(/<div class=['"]epztipe['"][^>]*>([\s\S]*?)<\/div>/i);
+      const dateMatch = block.match(/<div class=['"]newnime['"][^>]*>([\s\S]*?)<\/div>/i);
+      const linkMatch = block.match(/<a href=['"]([^'"]+)['"][^>]*>/i);
+      const imgMatch = block.match(/<img[^>]+src=['"]([^'"]+)['"][^>]*>/i);
+      const titleMatch = block.match(/<h2 class=['"]jdlflm['"][^>]*>([^<]+)<\/h2>/i);
+
+      if (linkMatch && (titleMatch || imgMatch)) {
+        const itemSlug = this.extractSlug(linkMatch[1]);
+        const itemPoster = imgMatch ? imgMatch[1] : '';
+        if (itemSlug && itemPoster) {
+          this.ongoingPosterMap.set(itemSlug, itemPoster);
+        }
+
+        animeList.push({
+          title: titleMatch ? titleMatch[1].trim() : '',
+          url: linkMatch[1],
+          slug: itemSlug,
+          poster: itemPoster,
+          episode: epMatch ? this.cleanText(epMatch[1]) : '',
+          latestEpisode: epMatch ? this.cleanText(epMatch[1]) : '',
+          day: dayMatch ? this.cleanText(dayMatch[1]) : '',
+          date: dateMatch ? this.cleanText(dateMatch[1]) : '',
+          type: 'anime',
+          typeName: 'Anime',
+          isDonghua: false,
+          source: 'anime'
+        });
+      }
+    }
+
+    const hasNextPage = /class=['"]next page-numbers['"]/i.test(html) || /class=['"]pagenavix['"]/i.test(html);
+    return { page, hasNextPage, animeList };
+  }
+
+  public async getOngoingDonghua(page = 1): Promise<{ page: number; hasNextPage: boolean; animeList: MediaItem[] }> {
+    if (page === 1 && this.donghuaCache.ongoing && Date.now() - this.donghuaCache.ongoingTimestamp < this.CACHE_TTL) {
+      return { page: 1, hasNextPage: true, animeList: this.donghuaCache.ongoing };
+    }
+
+    const path = page > 1 ? `/anime?page=${page}` : '/';
+    const url = `${this.donghuaBaseUrl}${path}`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+
+    const items: MediaItem[] = [];
+    const articleRegex = /<article[^>]+class=['"]bs[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]+title=['"]([^'"]+)['"][\s\S]*?<img[^>]+src=['"]([^'"]+)['"][\s\S]*?<\/article>/gi;
+    let m;
+
+    while ((m = articleRegex.exec(html)) !== null) {
+      const rawUrl = m[1];
+      const rawTitle = m[2];
+      const rawPoster = m[3];
+
+      const epMatch = m[0].match(/<span[^>]*class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
+      const seriesTitleMatch = m[0].match(/<div[^>]*class=['"]tt['"][^>]*>([\s\S]*?)(?:<h2|$)/i);
+      const resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : this.cleanText(rawTitle);
+
+      items.push({
+        title: resolvedTitle,
+        url: this.resolveUrl(rawUrl, this.donghuaBaseUrl),
+        slug: this.extractSlug(rawUrl, this.donghuaBaseUrl),
+        poster: this.resolveUrl(rawPoster, this.donghuaBaseUrl),
+        latestEpisode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
+        episode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
+        type: 'donghua',
+        typeName: 'Donghua',
+        isDonghua: true,
+        source: 'donghua'
+      });
+    }
+
+    if (page === 1) {
+      this.donghuaCache.ongoing = items;
+      this.donghuaCache.ongoingTimestamp = Date.now();
+    }
+
+    return { page, hasNextPage: items.length >= 10, animeList: items };
+  }
+
+  public async getOngoing(page = 1, source: 'anime' | 'donghua' | 'all' = 'all'): Promise<MediaItem[]> {
+    if (source === 'anime') {
+      const res = await this.getOngoingAnime(page);
+      return res.animeList;
+    }
+    if (source === 'donghua') {
+      const res = await this.getOngoingDonghua(page);
+      return res.animeList;
+    }
+
+    // Combined: interleave or merge
+    const [animeRes, donghuaRes] = await Promise.allSettled([
+      this.getOngoingAnime(page),
+      this.getOngoingDonghua(page)
+    ]);
+
+    const aList = animeRes.status === 'fulfilled' ? animeRes.value.animeList : [];
+    const dList = donghuaRes.status === 'fulfilled' ? donghuaRes.value.animeList : [];
+
+    const merged: MediaItem[] = [];
+    const maxLen = Math.max(aList.length, dList.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < aList.length) merged.push(aList[i]);
+      if (i < dList.length) merged.push(dList[i]);
+    }
+    return merged;
+  }
+
+  // -------------------------------------------------------------
+  // 2. Weekly Release Schedule
+  // -------------------------------------------------------------
+
+  public async getSchedule(source: 'anime' | 'donghua' | 'all' = 'all'): Promise<ScheduleDay[]> {
+    if (source === 'donghua') {
+      return await this.getDonghuaSchedule();
+    }
+    if (source === 'anime') {
+      return await this.getAnimeSchedule();
+    }
+
+    const [animeSched, donghuaSched] = await Promise.allSettled([
+      this.getAnimeSchedule(),
+      this.getDonghuaSchedule()
+    ]);
+
+    const aDays = animeSched.status === 'fulfilled' ? animeSched.value : [];
+    const dDays = donghuaSched.status === 'fulfilled' ? donghuaSched.value : [];
+
+    // Merge by day name
+    const mergedMap = new Map<string, MediaItem[]>();
+    const dayOrder = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+    aDays.forEach(d => {
+      mergedMap.set(d.day, [...(mergedMap.get(d.day) || []), ...d.animeList]);
+    });
+    dDays.forEach(d => {
+      mergedMap.set(d.day, [...(mergedMap.get(d.day) || []), ...d.animeList]);
+    });
+
+    return dayOrder.map(day => ({
+      day,
+      animeList: mergedMap.get(day) || []
+    }));
+  }
+
+  private async getAnimeSchedule(): Promise<ScheduleDay[]> {
+    const url = `${this.animeBaseUrl}/jadwal-rilis/`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const scheduleDays: ScheduleDay[] = [];
+
+    const dayRegex = /<div class=['"]kglist321['"][^>]*>[\s\S]*?<h2>([^<]+)<\/h2>([\s\S]*?)<\/div>/gi;
+    let match;
+
+    while ((match = dayRegex.exec(html)) !== null) {
+      const dayName = match[1].trim();
+      const content = match[2];
+
+      const animeItems: MediaItem[] = [];
+      const linkRegex = /<a href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
+      let linkMatch;
+
+      while ((linkMatch = linkRegex.exec(content)) !== null) {
+        const title = linkMatch[2].trim();
+        const itemUrl = linkMatch[1];
+        const slug = this.extractSlug(itemUrl);
+        const poster = this.ongoingPosterMap.get(slug) || '';
+
+        animeItems.push({
+          title,
+          url: itemUrl,
+          slug,
+          poster,
+          type: 'anime',
+          typeName: 'Anime',
+          source: 'anime'
+        });
+      }
+
+      scheduleDays.push({
+        day: dayName,
+        animeList: animeItems
+      });
+    }
+
+    return scheduleDays;
+  }
+
+  private async getDonghuaSchedule(): Promise<ScheduleDay[]> {
+    if (this.donghuaCache.schedule && Date.now() - this.donghuaCache.scheduleTimestamp < this.CACHE_TTL) {
+      return this.donghuaCache.schedule;
+    }
+
+    const url = `${this.donghuaBaseUrl}/schedule`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+    const schedule: ScheduleDay[] = [];
+
+    const daySections = [
+      { key: 'monday', label: 'Senin', en: 'Monday' },
+      { key: 'tuesday', label: 'Selasa', en: 'Tuesday' },
+      { key: 'wednesday', label: 'Rabu', en: 'Wednesday' },
+      { key: 'thursday', label: 'Kamis', en: 'Thursday' },
+      { key: 'friday', label: 'Jumat', en: 'Friday' },
+      { key: 'saturday', label: 'Sabtu', en: 'Saturday' },
+      { key: 'sunday', label: 'Minggu', en: 'Sunday' }
+    ];
+
+    daySections.forEach(({ key, label, en }) => {
+      const regex = new RegExp(`class=['"]bixbox schedulepage sch_${key}['"][\\s\\S]*?class=['"]bixbox schedulepage|class=['"]bixbox schedulepage sch_${key}['"][\\s\\S]*?<div id=['"]footer['"]`, 'i');
+      const blockMatch = html.match(regex);
+      const blockHtml = blockMatch ? blockMatch[0] : '';
+
+      const animeList: MediaItem[] = [];
+      const itemRegex = /<div[^>]+class=['"]bsx['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]+title=['"]([^'"]+)['"][\s\S]*?<img[^>]+src=['"]([^'"]+)['"][\s\S]*?<\/div>/gi;
+      let m;
+
+      while ((m = itemRegex.exec(blockHtml)) !== null) {
+        const itemUrl = m[1];
+        const title = this.cleanText(m[2]);
+        const poster = m[3];
+        const epMatch = m[0].match(/<span[^>]*class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
+
+        animeList.push({
+          title,
+          url: this.resolveUrl(itemUrl, this.donghuaBaseUrl),
+          slug: this.extractSlug(itemUrl, this.donghuaBaseUrl),
+          poster: this.resolveUrl(poster, this.donghuaBaseUrl),
+          episode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
+          type: 'donghua',
+          typeName: 'Donghua',
+          source: 'donghua',
+          isDonghua: true
+        });
+      }
+
+      schedule.push({
+        day: label,
+        dayEn: en,
+        animeList
+      });
+    });
+
+    this.donghuaCache.schedule = schedule;
+    this.donghuaCache.scheduleTimestamp = Date.now();
+    return schedule;
+  }
+
+  // -------------------------------------------------------------
+  // 3. Genres & Catalog by Genre
+  // -------------------------------------------------------------
+
+  public async getGenres(): Promise<Genre[]> {
+    const url = `${this.animeBaseUrl}/genre-list/`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const genres: Genre[] = [];
+
+    const genreRegex = /<a href=['"](\/genres\/[^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
+    let match;
+
+    while ((match = genreRegex.exec(html)) !== null) {
+      const path = match[1];
+      const name = match[2].trim();
+      const slug = path.replace(/\/genres\//i, '').replace(/\//g, '');
+      genres.push({ name, slug });
+    }
+
+    return genres;
+  }
+
+  public async getAnimeByGenre(genreSlug: string, page = 1): Promise<{ genre: string; page: number; hasNextPage: boolean; animeList: MediaItem[] }> {
+    const cleanSlug = genreSlug.replace(/^\/genres\//, '').replace(/\//g, '');
+    const path = page > 1 ? `/genres/${cleanSlug}/page/${page}/` : `/genres/${cleanSlug}/`;
+    const url = `${this.animeBaseUrl}${path}`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const animeList: MediaItem[] = [];
+    const itemRegex = /<div class=['"]col-anime['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi;
+    let match;
+
+    while ((match = itemRegex.exec(html)) !== null) {
+      const block = match[1];
+      const titleMatch = block.match(/<div class=['"]col-anime-title['"][^>]*><a href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a>/i);
+      const imgMatch = block.match(/<img[^>]+src=['"]([^'"]+)['"][^>]*>/i);
+      const studioMatch = block.match(/<div class=['"]col-anime-studio['"][^>]*>([^<]+)<\/div>/i);
+      const epsMatch = block.match(/<div class=['"]col-anime-eps['"][^>]*>([^<]+)<\/div>/i);
+      const ratingMatch = block.match(/<div class=['"]col-anime-rating['"][^>]*>([^<]+)<\/div>/i);
+      const synopsisMatch = block.match(/<div class=['"]col-synopsis['"][^>]*>([\s\S]*?)<\/div>/i);
+
+      if (titleMatch) {
+        animeList.push({
+          title: titleMatch[2].trim(),
+          url: titleMatch[1],
+          slug: this.extractSlug(titleMatch[1]),
+          poster: imgMatch ? imgMatch[1] : '',
+          studio: studioMatch ? studioMatch[1].trim() : '',
+          totalEpisodes: epsMatch ? epsMatch[1].trim() : '',
+          rating: ratingMatch ? ratingMatch[1].trim() : '',
+          synopsis: synopsisMatch ? this.cleanText(synopsisMatch[1]) : '',
+          type: 'anime',
+          source: 'anime'
+        });
+      }
+    }
+
+    const hasNextPage = /class=['"]next page-numbers['"]/i.test(html);
+    return { genre: cleanSlug, page, hasNextPage, animeList };
+  }
+
+  // -------------------------------------------------------------
+  // 4. A-Z Directory
+  // -------------------------------------------------------------
+
+  public async getAnimeList(): Promise<AlphabetGroup[]> {
+    const url = `${this.animeBaseUrl}/anime-list/`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const groups: AlphabetGroup[] = [];
+
+    const blockRegex = /<div class=['"]bariskelom['"]>([\s\S]*?)(?=<div class=['"]bariskelom['"]|<div id=['"]footer['"]|$)/gi;
+    let match;
+
+    while ((match = blockRegex.exec(html)) !== null) {
+      const block = match[1];
+      const letterMatch = block.match(/<div class=['"]barispenz['"]>[\s\S]*?<a[^>]*>([^<]+)<\/a>/i);
+      if (!letterMatch) continue;
+      const letter = letterMatch[1].trim();
+
+      const items: MediaItem[] = [];
+      const linkRegex = /<a class=['"]hodebgst['"][^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+      let lMatch;
+
+      while ((lMatch = linkRegex.exec(block)) !== null) {
+        const itemUrl = lMatch[1];
+        const rawTitle = lMatch[2].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#8211;/g, '-').trim();
+        if (rawTitle) {
+          items.push({
+            title: rawTitle,
+            url: itemUrl,
+            slug: this.extractSlug(itemUrl),
+            poster: '',
+            type: 'anime',
+            source: 'anime'
+          });
+        }
+      }
+
+      if (items.length > 0) {
+        groups.push({ letter, items });
+      }
+    }
+
+    return groups;
+  }
+
+  // -------------------------------------------------------------
+  // 5. Search
+  // -------------------------------------------------------------
+
+  public async search(query: string, type: 'all' | 'anime' | 'donghua' = 'all'): Promise<MediaItem[]> {
+    if (!query || !query.trim()) return [];
+    const q = query.trim();
+
+    if (type === 'anime') {
+      return await this.searchAnime(q);
+    }
+    if (type === 'donghua') {
+      return await this.searchDonghua(q);
+    }
+
+    const [aRes, dRes] = await Promise.allSettled([
+      this.searchAnime(q),
+      this.searchDonghua(q)
+    ]);
+
+    const animeResults = aRes.status === 'fulfilled' ? aRes.value : [];
+    const donghuaResults = dRes.status === 'fulfilled' ? dRes.value : [];
+    return [...animeResults, ...donghuaResults];
+  }
+
+  private async searchAnime(query: string): Promise<MediaItem[]> {
+    const encoded = encodeURIComponent(query);
+    const url = `${this.animeBaseUrl}/?s=${encoded}&post_type=anime`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const results: MediaItem[] = [];
+    const liRegex = /<ul class=['"]chivsrc['"][^>]*>([\s\S]*?)<\/ul>/i;
+    const containerMatch = html.match(liRegex);
+
+    if (containerMatch) {
+      const itemRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+      let match;
+
+      while ((match = itemRegex.exec(containerMatch[1])) !== null) {
+        const block = match[1];
+        const imgMatch = block.match(/<img[^>]+src=['"]([^'"]+)['"][^>]*>/i);
+        const titleMatch = block.match(/<h2><a href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a><\/h2>/i);
+        const genresMatch = block.match(/<b>Genres<\/b>\s*:\s*([\s\S]*?)<\/div>/i);
+        const statusMatch = block.match(/<b>Status<\/b>\s*:\s*([^<]+)/i);
+        const ratingMatch = block.match(/<b>Rating<\/b>\s*:\s*([^<]+)/i);
+
+        if (titleMatch) {
+          results.push({
+            title: titleMatch[2].trim(),
+            url: titleMatch[1],
+            slug: this.extractSlug(titleMatch[1]),
+            poster: imgMatch ? imgMatch[1] : '',
+            status: statusMatch ? statusMatch[1].trim() : '',
+            rating: ratingMatch ? ratingMatch[1].trim() : '',
+            type: 'anime',
+            typeName: 'Anime',
+            source: 'anime'
+          });
+        }
+      }
+    }
+
+    return results;
+  }
+
+  private async searchDonghua(query: string): Promise<MediaItem[]> {
+    const url = `${this.donghuaBaseUrl}/?s=${encodeURIComponent(query)}`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+
+    const results: MediaItem[] = [];
+    const articleRegex = /<article[^>]+class=['"]bs[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]+title=['"]([^'"]+)['"][\s\S]*?<img[^>]+src=['"]([^'"]+)['"][\s\S]*?<\/article>/gi;
+    let m;
+
+    while ((m = articleRegex.exec(html)) !== null) {
+      const rawUrl = m[1];
+      const rawTitle = m[2];
+      const rawPoster = m[3];
+      const epMatch = m[0].match(/<span[^>]+class=['"]epx['"][^>]*>([\s\S]*?)<\/span>/i);
+      const seriesTitleMatch = m[0].match(/<div[^>]*class=['"]tt['"][^>]*>([\s\S]*?)(?:<h2|$)/i);
+      const resolvedTitle = seriesTitleMatch ? this.cleanText(seriesTitleMatch[1]) : this.cleanText(rawTitle);
+
+      results.push({
+        title: resolvedTitle,
+        url: this.resolveUrl(rawUrl, this.donghuaBaseUrl),
+        slug: this.extractSlug(rawUrl, this.donghuaBaseUrl),
+        poster: this.resolveUrl(rawPoster, this.donghuaBaseUrl),
+        latestEpisode: epMatch ? this.cleanText(epMatch[1]) : 'Donghua',
+        type: 'donghua',
+        typeName: 'Donghua',
+        source: 'donghua',
+        isDonghua: true
+      });
+    }
+
+    return results;
+  }
+
+  // -------------------------------------------------------------
+  // 6. Series Detail & Episode List
+  // -------------------------------------------------------------
+
+  public async getDetail(urlOrSlug: string, source: 'anime' | 'donghua' = 'anime'): Promise<MediaItem> {
+    if (source === 'donghua' || urlOrSlug.includes('anichin') || urlOrSlug.includes('/donghua/')) {
+      return await this.getDonghuaDetail(urlOrSlug);
+    }
+    return await this.getAnimeDetail(urlOrSlug);
+  }
+
+  private async getAnimeDetail(urlOrSlug: string): Promise<MediaItem> {
+    let url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/anime/${urlOrSlug.replace(/^\/anime\//, '')}/`;
+
+    if (url.includes('/episode/')) {
+      try {
+        const epHtml = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+        const parentMatch = epHtml.match(/<a[^>]+href=['"]([^'"]*\/anime\/[^'"]*)['"][^>]*>/i);
+        if (parentMatch && parentMatch[1]) {
+          url = parentMatch[1];
+        } else {
+          const epSlug = this.extractSlug(url);
+          const deducedSlug = epSlug.replace(/-episode-\d+.*$/, '');
+          url = `${this.animeBaseUrl}/anime/${deducedSlug}/`;
+        }
+      } catch (_) {}
+    }
+
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const posterMatch = html.match(/<div class=['"]fotoanime['"][^>]*>[\s\S]*?<img[^>]+src=['"]([^'"]+)['"]/i);
+    const infoBlock = html.match(/<div class=['"]infozin['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
+    const infoText = infoBlock ? infoBlock[1] : html;
+
+    const extractMeta = (field: string) => {
+      const reg = new RegExp(`<b>${field}<\\/b>\\s*:\\s*([^<\\n\\r]+)`, 'i');
+      const m = infoText.match(reg);
+      return m ? m[1].replace(/<\/span>|<\/p>/g, '').trim() : '';
+    };
+
+    const parsedTitle = extractMeta('Judul') || (html.match(/<h1[^>]*>([^<]+)<\/h1>/i) ? html.match(/<h1[^>]*>([^<]+)<\/h1>/i)![1] : '');
+    const japaneseTitle = extractMeta('Japanese');
+    const score = extractMeta('Skor');
+    const producer = extractMeta('Produser');
+    const type = extractMeta('Tipe');
+    const status = extractMeta('Status');
+    const totalEpisodes = extractMeta('Total Episode');
+    const duration = extractMeta('Durasi');
+    const releaseDate = extractMeta('Tanggal Rilis');
+    const studio = extractMeta('Studio');
+
+    const genres: Genre[] = [];
+    const genreBlock = infoText.match(/<b>Genre<\/b>\s*:\s*([\s\S]*?)<\/span>/i) || infoText.match(/<b>Genre<\/b>\s*:\s*([\s\S]*?)<\/p>/i);
+    if (genreBlock) {
+      const gRegex = /<a[^>]+href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
+      let gm;
+      while ((gm = gRegex.exec(genreBlock[1])) !== null) {
+        genres.push({
+          name: gm[2].trim(),
+          slug: this.extractSlug(gm[1])
+        });
+      }
+    }
+
+    const synBlock = html.match(/<div class=['"]sinopc['"][^>]*>([\s\S]*?)<\/div>/i);
+    const synopsis = synBlock ? this.cleanText(synBlock[1]) : '';
+
+    const episodes: Episode[] = [];
+    const epRegex = /<li>[\s\S]*?<span><a href=['"](https?:\/\/otakudesu\.blog\/episode\/[^'"]+)['"][^>]*>([^<]+)<\/a><\/span>(?:[\s\S]*?<span class=['"]zeebr['"][^>]*>([^<]+)<\/span>)?[\s\S]*?<\/li>/gi;
+    let em;
+    while ((em = epRegex.exec(html)) !== null) {
+      episodes.push({
+        title: em[2].trim(),
+        url: em[1],
+        slug: this.extractSlug(em[1]),
+        date: em[3] ? em[3].trim() : '',
+        source: 'anime'
+      });
+    }
+
+    // Sort ascending
+    episodes.sort((a, b) => {
+      const isOvaA = /ova|special|sp\b/i.test(a.title);
+      const isOvaB = /ova|special|sp\b/i.test(b.title);
+      const getNum = (ep: Episode) => {
+        const m = (ep.title + ' ' + ep.slug).match(/episode[-_\s]*([0-9]+(?:\.[0-9]+)?)/i) || 
+                  (ep.title + ' ' + ep.slug).match(/ep[-_\s]*([0-9]+(?:\.[0-9]+)?)/i);
+        return m ? parseFloat(m[1]) : 0;
+      };
+      const numA = getNum(a);
+      const numB = getNum(b);
+
+      if (!isOvaA && isOvaB) return -1;
+      if (isOvaA && !isOvaB) return 1;
+      if (numA > 0 && numB > 0 && numA !== numB) return numA - numB;
+      return 0;
+    });
+
+    return {
+      title: parsedTitle ? parsedTitle.replace('Subtitle Indonesia', '').trim() : '',
+      url,
+      slug: this.extractSlug(url),
+      poster: posterMatch ? posterMatch[1] : '',
+      japaneseTitle,
+      score,
+      rating: score,
+      producer,
+      type: 'anime',
+      typeName: type || 'Anime',
+      status,
+      totalEpisodes,
+      duration,
+      releaseDate,
+      studio,
+      genres,
+      synopsis,
+      episodes,
+      source: 'anime',
+      isDonghua: false
+    };
+  }
+
+  private async getDonghuaDetail(urlOrSlug: string): Promise<MediaItem> {
+    let url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.donghuaBaseUrl}/anime/${urlOrSlug.replace(/^\/anime\//, '')}`;
+    let html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+
+    if (!html.includes('class="eplister"') && !html.includes("class='eplister'")) {
+      const seriesLinkMatch = html.match(/<div[^>]*class=['"][^'"]*ts-breadcrumb[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]*\/anime\/[^'"]+)['"]/i) ||
+                              html.match(/<a[^>]+href=['"](https?:\/\/[^'"]*\/anime\/[^'"]+)['"][^>]*>/i);
+      if (seriesLinkMatch) {
+        const rawSeriesUrl = seriesLinkMatch[1];
+        url = this.resolveUrl(rawSeriesUrl, this.donghuaBaseUrl);
+        html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+      }
+    }
+
+    const titleMatch = html.match(/<h1[^>]*class=['"]entry-title['"][^>]*>([\s\S]*?)<\/h1>/i);
+    const title = titleMatch ? this.cleanText(titleMatch[1].replace(/Subtitle Indonesia.*$/i, '')) : 'Donghua Series';
+
+    const posterMatch = html.match(/<div[^>]*class=['"]thumb['"][^>]*>\s*<img[^>]+src=['"]([^'"]+)['"]/i);
+    const poster = posterMatch ? this.resolveUrl(posterMatch[1], this.donghuaBaseUrl) : '';
+
+    const synMatch = html.match(/<div[^>]*class=['"]desc mindes['"][^>]*>([\s\S]*?)<\/div>/i) ||
+                     html.match(/<div[^>]*class=['"]entry-content['"][^>]*>([\s\S]*?)<\/div>/i);
+    const synopsis = synMatch ? this.cleanText(synMatch[1]) : '';
+
+    const rateMatch = html.match(/Rating\s*([0-9.]+)/i) || html.match(/<div class=['"]numscore['"][^>]*>([0-9.]+)<\/div>/i);
+    const score = rateMatch ? rateMatch[1] : '8.5';
+
+    const statusMatch = html.match(/<b>Status:<\/b>\s*([^<]+)/i);
+    const status = statusMatch ? this.cleanText(statusMatch[1]) : 'Ongoing';
+
+    const genres: Genre[] = [];
+    const genxedMatch = html.match(/<div[^>]*class=['"][^'"]*genxed[^'"]*['"][^>]*>([\s\S]*?)<\/div>/i);
+    const genreRegex = /<a[^>]+href=['"](?:https?:\/\/[^'"]+)?\/genres\/([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+    let gm;
+    while ((gm = genreRegex.exec(genxedMatch ? genxedMatch[1] : html)) !== null) {
+      genres.push({
+        name: this.cleanText(gm[2]),
+        slug: this.extractSlug(gm[1], this.donghuaBaseUrl)
+      });
+    }
+
+    const episodes: Episode[] = [];
+    const epRegex = /<li[^>]*data-index=['"]([^'"]+)['"][^>]*>[\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]*>[\s\S]*?<div[^>]+class=['"]epl-num['"][^>]*>([\s\S]*?)<\/div>[\s\S]*?<div[^>]+class=['"]epl-title['"][^>]*>([\s\S]*?)<\/div>/gi;
+    let em;
+    while ((em = epRegex.exec(html)) !== null) {
+      episodes.push({
+        index: em[1],
+        url: this.resolveUrl(em[2], this.donghuaBaseUrl),
+        slug: this.extractSlug(em[2], this.donghuaBaseUrl),
+        episodeNumber: em[3].trim(),
+        title: this.cleanText(em[4]) || `${title} Episode ${em[3].trim()}`,
+        source: 'donghua'
+      });
+    }
+
+    episodes.sort((a, b) => {
+      const numA = parseFloat(String(a.episodeNumber || 0)) || 0;
+      const numB = parseFloat(String(b.episodeNumber || 0)) || 0;
+      return numA - numB;
+    });
+
+    return {
+      title,
+      url,
+      slug: this.extractSlug(url, this.donghuaBaseUrl),
+      poster,
+      score,
+      rating: score,
+      status,
+      type: 'donghua',
+      typeName: 'Donghua',
+      genres,
+      synopsis,
+      episodes,
+      source: 'donghua',
+      isDonghua: true
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 7. Video Stream Resolvers
+  // -------------------------------------------------------------
+
+  public async getEpisodeStream(urlOrSlug: string, source: 'anime' | 'donghua' = 'anime'): Promise<StreamSource> {
+    if (source === 'donghua' || urlOrSlug.includes('anichin') || urlOrSlug.includes('/donghua/')) {
+      return await this.getDonghuaEpisodeStream(urlOrSlug);
+    }
+    return await this.getAnimeEpisodeStream(urlOrSlug);
+  }
+
+  private async getAnimeEpisodeStream(urlOrSlug: string): Promise<StreamSource> {
+    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/episode/${urlOrSlug.replace(/^\/episode\//, '')}/`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const titleMatch = html.match(/<h1 class=['"]posttl['"][^>]*>([^<]+)<\/h1>/i) ||
+                       html.match(/<h1 class=['"]entry-title['"][^>]*>([^<]+)<\/h1>/i);
+    const episodeTitle = titleMatch ? titleMatch[1].trim() : '';
+
+    const iframeMatch = html.match(/<div class=['"]responsive-embed-stream['"][^>]*>[\s\S]*?<iframe[^>]+src=['"]([^'"]+)['"]/i) ||
+                        html.match(/<iframe[^>]+src=['"](https?:\/\/desustream\.[^'"]+)['"]/i);
+    const embedUrl = iframeMatch ? iframeMatch[1] : null;
+
+    let streamUrl: string | null = null;
+    let streamType: 'direct' | 'hls' | 'iframe' | null = null;
+
+    if (embedUrl) {
+      try {
+        const resolved = await this.resolveDesuStream(embedUrl);
+        if (resolved) {
+          streamUrl = resolved;
+          streamType = resolved.includes('.m3u8') ? 'hls' : 'direct';
+        }
+      } catch (_) {}
+    }
+
+    // Mirror downloads extraction
+    const downloadOptions: DownloadOption[] = [];
+    const dlSection = html.match(/<div class=['"]download['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
+    if (dlSection) {
+      const liRegex = /<li[^>]*>[\s\S]*?<strong>([^<]+)<\/strong>([\s\S]*?)<\/li>/gi;
+      let liMatch;
+      while ((liMatch = liRegex.exec(dlSection[1])) !== null) {
+        const formatQuality = liMatch[1].trim();
+        const linksBlock = liMatch[2];
+        const sizeMatch = linksBlock.match(/<i>([^<]+)<\/i>/i) || linksBlock.match(/([\d.]+\s*(?:MB|GB))/i);
+        const size = sizeMatch ? sizeMatch[1].trim() : '';
+
+        const mirrors: Array<{ host: string; url: string }> = [];
+        const aRegex = /<a href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
+        let aMatch;
+        while ((aMatch = aRegex.exec(linksBlock)) !== null) {
+          mirrors.push({
+            host: aMatch[2].trim(),
+            url: aMatch[1]
+          });
+        }
+
+        if (mirrors.length > 0) {
+          downloadOptions.push({ quality: formatQuality, size, mirrors });
+        }
+      }
+    }
+
+    // Fallback direct Pixeldrain stream check
+    if (!streamUrl && downloadOptions.length > 0) {
+      for (const opt of downloadOptions) {
+        const pdMirror = opt.mirrors.find(m => /pixeldrain|pdrain/i.test(m.host));
+        if (pdMirror) {
+          const directPd = this.resolvePixeldrainDirectUrl(pdMirror.url);
+          if (directPd) {
+            streamUrl = directPd;
+            streamType = 'direct';
+            break;
+          }
+        }
+      }
+    }
+
+    if (!streamUrl && embedUrl) {
+      streamUrl = embedUrl;
+      streamType = 'iframe';
+    }
+
+    const availableQualities: QualityOption[] = [];
+    if (streamUrl) {
+      availableQualities.push({
+        quality: '720p',
+        label: '720p HD (Server Cepat & Stabil)',
+        streamUrl,
+        isDefault: true,
+        streamType: streamType || 'direct'
+      });
+    }
+
+    // Navigation
+    const prevMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>Previous Eps\.<\/a>/i);
+    const nextMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>Next Eps\.<\/a>/i);
+    const allEpsMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>See All Episodes<\/a>/i);
+
+    return {
+      title: episodeTitle,
+      url,
+      streamUrl,
+      embedUrl,
+      streamType,
+      availableQualities,
+      currentQuality: availableQualities[0]?.quality || '720p',
+      downloadOptions,
+      navigation: {
+        prev: prevMatch ? prevMatch[1] : null,
+        next: nextMatch ? nextMatch[1] : null,
+        allEpisodes: allEpsMatch ? allEpsMatch[1] : null
+      },
+      source: 'anime'
+    };
+  }
+
+  private async getDonghuaEpisodeStream(urlOrSlug: string): Promise<StreamSource> {
+    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.donghuaBaseUrl}/${urlOrSlug}`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+
+    const epIdMatch = html.match(/id=['"]as-servers['"][^>]+data-episode=['"]([^'"]+)['"]/i) ||
+                      html.match(/data-episode=['"]([^'"]+)['"]/i);
+    const episodeId = epIdMatch ? epIdMatch[1] : null;
+
+    let streamUrl: string | null = null;
+    let streamType: 'direct' | 'hls' | 'iframe' = 'hls';
+    let chosenServer = 'Server Utama';
+    const availableServers: Array<{ name: string; embedUrl: string; type: string }> = [];
+    const downloadOptions: DownloadOption[] = [];
+
+    if (episodeId) {
+      try {
+        const apiUrl = `${this.donghuaBaseUrl}/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
+        const serverData = await httpClient.get<any>(apiUrl, {
+          headers: { 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' }
+        });
+
+        const serverHtml = (serverData && serverData.html) || '';
+        const downloadHtml = (serverData && serverData.downloads) || '';
+
+        const serverRegex = /<div class=['"]server-item['"]>\s*<a[^>]+data-hash=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+        let sm;
+        const availableHashes: Array<{ hash: string; name: string }> = [];
+        while ((sm = serverRegex.exec(serverHtml)) !== null) {
+          availableHashes.push({
+            hash: sm[1],
+            name: this.cleanText(sm[2])
+          });
+        }
+
+        for (const s of availableHashes) {
+          try {
+            const hashUrl = `${this.donghuaBaseUrl}/api/theme/episode/source?get=${encodeURIComponent(s.hash)}`;
+            const srcRes = await httpClient.get<any>(hashUrl, {
+              headers: { 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' }
+            });
+
+            if (srcRes && srcRes.url) {
+              availableServers.push({
+                name: s.name,
+                embedUrl: srcRes.url,
+                type: srcRes.type || 'iframe'
+              });
+
+              if (!streamUrl) {
+                // Check OK.ru or Vidhide
+                if (/ok\.ru\/videoembed/i.test(srcRes.url)) {
+                  const okHtml = await httpClient.getText(srcRes.url, { headers: { 'Referer': this.donghuaBaseUrl } });
+                  const optMatch = okHtml.match(/data-options="([^"]+)"/);
+                  if (optMatch) {
+                    const raw = optMatch[1].replace(/&quot;/g, '"');
+                    const opt = JSON.parse(raw);
+                    const meta = typeof opt.flashvars?.metadata === 'string' ? JSON.parse(opt.flashvars.metadata) : opt.flashvars?.metadata;
+                    if (meta && meta.hlsManifestUrl) {
+                      streamUrl = meta.hlsManifestUrl;
+                      streamType = 'hls';
+                      chosenServer = s.name;
+                    }
+                  }
+                } else if (/vidhide/i.test(srcRes.url)) {
+                  const vhHtml = await httpClient.getText(srcRes.url, { headers: { 'Referer': this.donghuaBaseUrl } });
+                  const packedMatch = vhHtml.match(new RegExp('(?:eval)' + '\\(function\\(p,a,c,k,e,d\\)[\\s\\S]*?\\.split\\(\\\'\\|\\\'\\)\\)'));
+                  if (packedMatch) {
+                    const unpacked = this.unpackJs(packedMatch[0]);
+                    if (unpacked) {
+                      const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
+                      if (m3u8Match) {
+                        streamUrl = m3u8Match[0].replace(/&amp;/g, '&');
+                        streamType = 'hls';
+                        chosenServer = s.name;
+                      }
+                    }
+                  }
+                }
+
+                if (!streamUrl) {
+                  streamUrl = srcRes.url;
+                  streamType = 'iframe';
+                  chosenServer = s.name;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        // Downloads
+        const soraRegex = /<div class=['"]soraurlx['"]>[\s\S]*?<strong>([^<]+)<\/strong>([\s\S]*?)<\/div>/gi;
+        let dm;
+        while ((dm = soraRegex.exec(downloadHtml)) !== null) {
+          const quality = this.cleanText(dm[1]);
+          const linkBlock = dm[2];
+          const mirrors: Array<{ host: string; url: string }> = [];
+          const linkRegex = /<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+          let lm;
+          while ((lm = linkRegex.exec(linkBlock)) !== null) {
+            mirrors.push({
+              host: this.cleanText(lm[2]),
+              url: lm[1]
+            });
+          }
+          if (mirrors.length > 0) {
+            downloadOptions.push({ quality, mirrors });
+          }
+        }
+      } catch (_) {}
+    }
+
+    const availableQualities: QualityOption[] = [];
+    if (streamUrl) {
+      availableQualities.push({
+        quality: '720p',
+        label: `720p HD (${chosenServer})`,
+        streamUrl,
+        isDefault: true,
+        streamType
+      });
+    }
+
+    return {
+      streamUrl: streamUrl || (availableServers[0]?.embedUrl || null),
+      embedUrl: availableServers[0]?.embedUrl || null,
+      streamType: streamUrl ? streamType : (availableServers[0] ? 'iframe' : null),
+      availableQualities,
+      currentQuality: '720p',
+      chosenServer,
+      availableServers,
+      downloadOptions,
+      source: 'donghua'
+    };
+  }
+
+  private async resolveDesuStream(embedUrl: string): Promise<string | null> {
+    if (!embedUrl) return null;
+
+    if (embedUrl.includes('vidhide') || embedUrl.includes('odvidhide')) {
+      try {
+        const vhHtml = await httpClient.getText(embedUrl, { headers: { 'Referer': this.animeBaseUrl } });
+        const packedMatch = vhHtml.match(new RegExp('(?:eval)' + '\\(function\\(p,a,c,k,e,d\\)[\\s\\S]*?\\.split\\(\\\'\\|\\\'\\)\\)'));
+        if (packedMatch) {
+          const unpacked = this.unpackJs(packedMatch[0]);
+          if (unpacked) {
+            const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
+            if (m3u8Match) return m3u8Match[0].replace(/&amp;/g, '&');
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const html = await httpClient.getText(embedUrl, { headers: { 'Referer': this.animeBaseUrl } });
+      const videoUrlMatch = html.match(/const\s+videoURL\s*=\s*["']([^"']+)["']/i);
+      if (videoUrlMatch) return videoUrlMatch[1].replace(/&amp;/g, '&');
+
+      const sourceMatch = html.match(/<source[^>]+src=['"]([^'"]+)['"]/i);
+      if (sourceMatch) return sourceMatch[1].replace(/&amp;/g, '&');
+
+      const fileMatch = html.match(/file\s*:\s*["']([^"']+\.(?:mp4|m3u8)[^"']*)["']/i);
+      if (fileMatch) return fileMatch[1].replace(/&amp;/g, '&');
+
+      const videoTagMatch = html.match(/<video[^>]+src=['"]([^'"]+)['"]/i);
+      if (videoTagMatch) return videoTagMatch[1].replace(/&amp;/g, '&');
+    } catch (_) {}
+
+    return null;
+  }
+
+  private resolvePixeldrainDirectUrl(url: string): string | null {
+    if (!url) return null;
+    const match = url.match(/pixeldrain\.com\/(?:u|api\/file)\/([a-zA-Z0-9]+)/i);
+    return match ? `https://pixeldrain.com/api/file/${match[1]}` : null;
+  }
+
+  // -------------------------------------------------------------
+  // 8. Batch Downloads
+  // -------------------------------------------------------------
+
+  public async getBatchDetails(urlOrSlug: string): Promise<{ title: string; url: string; batchOptions: DownloadOption[] }> {
+    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/batch/${urlOrSlug.replace(/^\/batch\//, '')}/`;
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+
+    const titleMatch = html.match(/<h1 class=['"]posttl['"][^>]*>([^<]+)<\/h1>/i) ||
+                       html.match(/<h1 class=['"]entry-title['"][^>]*>([^<]+)<\/h1>/i);
+
+    const batchOptions: DownloadOption[] = [];
+    const dlSection = html.match(/<div class=['"]download['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i) ||
+                      html.match(/<div class=['"]batchlink['"][^>]*>([\s\S]*?)<\/div>/i);
+
+    if (dlSection) {
+      const liRegex = /<li[^>]*>[\s\S]*?<strong>([^<]+)<\/strong>([\s\S]*?)<\/li>/gi;
+      let liMatch;
+
+      while ((liMatch = liRegex.exec(dlSection[1])) !== null) {
+        const quality = liMatch[1].trim();
+        const linksBlock = liMatch[2];
+        const sizeMatch = linksBlock.match(/<i>([^<]+)<\/i>/i) || linksBlock.match(/([\d.]+\s*(?:MB|GB))/i);
+        const size = sizeMatch ? sizeMatch[1].trim() : '';
+
+        const mirrors: Array<{ host: string; url: string }> = [];
+        const aRegex = /<a href=['"]([^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
+        let aMatch;
+
+        while ((aMatch = aRegex.exec(linksBlock)) !== null) {
+          mirrors.push({
+            host: aMatch[2].trim(),
+            url: aMatch[1]
+          });
+        }
+
+        if (mirrors.length > 0) {
+          batchOptions.push({ quality, size, mirrors });
+        }
+      }
+    }
+
+    return {
+      title: titleMatch ? titleMatch[1].trim() : '',
+      url,
+      batchOptions
+    };
+  }
+}
+
+export const animeDonghuaService = new AnimeDonghuaService();
+export default animeDonghuaService;
