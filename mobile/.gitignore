@@ -3,6 +3,12 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+*.apk
+local.properties
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/
 
 # Unignore TypeScript files for mobile app
 !*.ts
