@@ -4,6 +4,9 @@
  */
 
 import Hls, { type HlsConfig, type Level } from 'hls.js';
+import { ScreenOrientation } from '@capacitor/screen-orientation';
+import { StatusBar } from '@capacitor/status-bar';
+import { Capacitor } from '@capacitor/core';
 import { PlayerGestures } from './playerGestures';
 import { QuickSettingsSheet, type QualityLevel, type AudioTrackItem, type SubtitleTrackItem } from './quickSettingsSheet';
 import { parseSubtitleText, getActiveSubtitleText, type SubtitleCue } from './subtitleParser';
@@ -105,6 +108,7 @@ export class MobilePlayer {
 
   private currentOptions: PlayerOpenOptions | null = null;
   private isScreenLocked = false;
+  private isFullscreen = false;
   private aspectRatioMode: 'fit' | 'fill' = 'fit';
   private autoAniSkipEnabled = false;
   private originalPlaybackRate = 1.0;
@@ -278,6 +282,30 @@ export class MobilePlayer {
     this.skip85sBtnEl?.addEventListener('click', () => {
       this.seekBy(85);
       this.showToast('Lewati 85 detik (+85s)');
+    });
+
+    // Bottom Controls (YouTube Suite)
+    const btnBottomPlay = document.getElementById('btn-bottom-play');
+    btnBottomPlay?.addEventListener('click', () => this.togglePlayPause());
+
+    const btnBottomNext = document.getElementById('btn-bottom-next');
+    btnBottomNext?.addEventListener('click', () => {
+      if (this.currentOptions?.onNextEpisode) {
+        this.saveCurrentProgress();
+        this.currentOptions.onNextEpisode();
+      }
+    });
+
+    const btnBottomVol = document.getElementById('btn-bottom-volume');
+    btnBottomVol?.addEventListener('click', () => this.toggleMute());
+
+    const btnBottomSubs = document.getElementById('btn-bottom-subtitles');
+    btnBottomSubs?.addEventListener('click', () => this.toggleSubtitlesQuick());
+
+    const btnBottomSettings = document.getElementById('btn-bottom-settings');
+    btnBottomSettings?.addEventListener('click', () => {
+      this.quickSettings?.open();
+      this.hideControls();
     });
 
     // Scrubber Seekbar
@@ -531,6 +559,10 @@ export class MobilePlayer {
     }
   }
 
+  public isOpen(): boolean {
+    return !!this.containerEl && !this.containerEl.classList.contains('hidden');
+  }
+
   // ==========================================
   // Video Controls
   // ==========================================
@@ -611,19 +643,47 @@ export class MobilePlayer {
     this.showToast(nextMode === 'fill' ? 'Mode Layar Penuh (Fill)' : 'Mode Asli (Fit)');
   }
 
+  public toggleMute(): void {
+    if (!this.videoEl) return;
+    this.videoEl.muted = !this.videoEl.muted;
+    this.updateVolumeIcons();
+    this.showToast(this.videoEl.muted ? 'Audio Dibisukan (Muted)' : 'Audio Aktif (Unmuted)');
+  }
+
+  private updateVolumeIcons(): void {
+    const volOn = document.getElementById('icon-bottom-vol-on');
+    const volMuted = document.getElementById('icon-bottom-vol-muted');
+    if (!this.videoEl) return;
+    if (this.videoEl.muted || this.videoEl.volume === 0) {
+      volOn?.classList.add('hidden');
+      volMuted?.classList.remove('hidden');
+    } else {
+      volOn?.classList.remove('hidden');
+      volMuted?.classList.add('hidden');
+    }
+  }
+
   /**
    * Fullscreen / Layar Penuh Otomatis untuk Pengalaman Mobile Optimal
    */
   public async enterFullscreen(): Promise<void> {
     try {
-      if (!document.fullscreenElement) {
+      this.isFullscreen = true;
+      this.containerEl?.classList.add('fullscreen-mode');
+
+      const enterIcon = document.getElementById('icon-fs-enter');
+      const exitIcon = document.getElementById('icon-fs-exit');
+      if (enterIcon) enterIcon.classList.add('hidden');
+      if (exitIcon) exitIcon.classList.remove('hidden');
+
+      if (Capacitor.isNativePlatform()) {
+        await StatusBar.hide().catch(() => {});
+        await ScreenOrientation.lock({ orientation: 'landscape' }).catch(() => {});
+      } else {
         if (this.containerEl?.requestFullscreen) {
           await this.containerEl.requestFullscreen().catch(() => {});
         } else if ((this.containerEl as any)?.webkitRequestFullscreen) {
           await (this.containerEl as any).webkitRequestFullscreen().catch(() => {});
-        }
-        if (screen.orientation && typeof (screen.orientation as any).lock === 'function') {
-          await (screen.orientation as any).lock('landscape').catch(() => {});
         }
       }
     } catch (_e) {}
@@ -631,19 +691,29 @@ export class MobilePlayer {
 
   public async exitFullscreen(): Promise<void> {
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
-      } else if ((document as any).webkitExitFullscreen) {
-        await (document as any).webkitExitFullscreen().catch(() => {});
-      }
-      if (screen.orientation && typeof (screen.orientation as any).unlock === 'function') {
-        (screen.orientation as any).unlock();
+      this.isFullscreen = false;
+      this.containerEl?.classList.remove('fullscreen-mode');
+
+      const enterIcon = document.getElementById('icon-fs-enter');
+      const exitIcon = document.getElementById('icon-fs-exit');
+      if (enterIcon) enterIcon.classList.remove('hidden');
+      if (exitIcon) exitIcon.classList.add('hidden');
+
+      if (Capacitor.isNativePlatform()) {
+        await StatusBar.show().catch(() => {});
+        await ScreenOrientation.unlock().catch(() => {});
+      } else {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen().catch(() => {});
+        } else if ((document as any).webkitExitFullscreen) {
+          await (document as any).webkitExitFullscreen().catch(() => {});
+        }
       }
     } catch (_e) {}
   }
 
   public async toggleFullscreen(): Promise<void> {
-    if (!document.fullscreenElement) {
+    if (!this.isFullscreen) {
       await this.enterFullscreen();
     } else {
       await this.exitFullscreen();
@@ -651,11 +721,9 @@ export class MobilePlayer {
   }
 
   /**
-   * Loading Screen Overlay Management
+   * Loading Screen Overlay Management (Clean Centered Spinner, No Blur, No Screen Block)
    */
-  public showLoading(title?: string, status?: string): void {
-    if (this.loadingTitleEl && title) this.loadingTitleEl.textContent = title;
-    if (this.loadingStatusEl && status) this.loadingStatusEl.textContent = status;
+  public showLoading(_title?: string, _status?: string): void {
     this.loadingOverlayEl?.classList.remove('hidden');
   }
 
@@ -843,12 +911,18 @@ export class MobilePlayer {
   }
 
   private updatePlayPauseIcon(isPlaying: boolean): void {
+    const bottomPlayIcon = document.getElementById('icon-bottom-play');
+    const bottomPauseIcon = document.getElementById('icon-bottom-pause');
     if (isPlaying) {
       this.playIconEl?.classList.add('hidden');
       this.pauseIconEl?.classList.remove('hidden');
+      bottomPlayIcon?.classList.add('hidden');
+      bottomPauseIcon?.classList.remove('hidden');
     } else {
       this.playIconEl?.classList.remove('hidden');
       this.pauseIconEl?.classList.add('hidden');
+      bottomPlayIcon?.classList.remove('hidden');
+      bottomPauseIcon?.classList.add('hidden');
     }
   }
 

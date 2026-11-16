@@ -43,6 +43,10 @@ export function setActiveTab(tabId: NavTabId): void {
   switchTab(tabId);
 }
 
+export function getActiveTab(): NavTabId {
+  return currentTab;
+}
+
 function switchTab(tabId: NavTabId, callback?: (tab: NavTabId) => void): void {
   currentTab = tabId;
   const tabMeta = TABS[tabId];

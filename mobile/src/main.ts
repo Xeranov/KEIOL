@@ -3,8 +3,8 @@
  */
 
 import { initTopBar } from './components/topBar';
-import { initBottomNav, NavTabId } from './components/bottomNav';
-import { initDetailSheet } from './components/detailSheet';
+import { initBottomNav, NavTabId, getActiveTab, setActiveTab } from './components/bottomNav';
+import { initDetailSheet, isDetailSheetOpen, closeDetailSheet } from './components/detailSheet';
 import { renderAnimeDonghuaView } from './views/animeDonghuaView';
 import { renderFilmSeriesView } from './views/filmSeriesView';
 import { renderKomikView } from './views/komikView';
@@ -14,12 +14,34 @@ import { mobilePlayer } from './player/mobilePlayer';
 import { animeDonghuaService } from './services/animeDonghuaService';
 import { filmSeriesService } from './services/filmSeriesService';
 import { showToast } from './components/toast';
+import { App } from '@capacitor/app';
 
 document.addEventListener('DOMContentLoaded', () => {
   // Initialize Global UI Components
   initTopBar();
   initDetailSheet();
   comicReader.init();
+
+  // Register Android Hardware Back Button listener
+  App.addListener('backButton', () => {
+    if (mobilePlayer.isOpen()) {
+      mobilePlayer.close();
+      return;
+    }
+    if (comicReader.isOpen()) {
+      comicReader.close();
+      return;
+    }
+    if (isDetailSheetOpen()) {
+      closeDetailSheet();
+      return;
+    }
+    if (getActiveTab() !== 'anime') {
+      setActiveTab('anime');
+      return;
+    }
+    App.exitApp();
+  });
 
   // Reference view containers
   const animeContainer = document.getElementById('view-anime');
@@ -89,8 +111,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
-          const contentType = media.type === 'movie' ? 'movie' : 'episode';
-          const contentId = media.type === 'movie' ? (media.id || media.slug) : (episode?.id || media.id || media.slug);
+          const isMovie = media.type === 'movie';
+          const contentType = isMovie ? 'movie' : 'episode';
+          let contentId = isMovie ? (media.id || media.slug) : episode?.id;
+
+          // If series and no specific episode was chosen, resolve season 1 episode 1
+          if (!isMovie && !contentId) {
+            try {
+              const seasonData = await filmSeriesService.getSeasonEpisodes(media.slug || media.id, 1);
+              const eps = seasonData?.season?.episodes || seasonData?.episodes || [];
+              if (eps.length > 0) {
+                contentId = eps[0].id;
+                subtitleText = eps[0].title || `Episode ${eps[0].episodeNumber || 1}`;
+              }
+            } catch (epErr) {
+              console.warn('Gagal mengambil episode pertama serial:', epErr);
+            }
+            if (!contentId) contentId = media.id || media.slug;
+          }
+
           const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId);
           if (streamRes && streamRes.streamUrl) {
             videoUrl = streamRes.streamUrl;

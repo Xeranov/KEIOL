@@ -24,7 +24,7 @@ const ANON_CREDENTIALS = {
   password: 'KeiolPass2026!'
 };
 
-const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU; did=4449a8022e6f44629f720188b567757b';
+const DEFAULT_ANON_COOKIE_HEADER = 'access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0Nzg4NDQ4LCJpYXQiOjE3OTQ3ODc1NDh9.qt26t9mz6Jn79HiEHD_n_TiIuX7o-AAHm3Rs8MuFMLA; refresh_token=z0FuEyIPfyYmkvSRcqsFIrcBLLtNYPI6MjUI3q6mkQQ; has_session=1; has_access=1; refresh_recovery=c6-BH1_fFNTa1ygJKTIlYEFpjDhdwy7nujoCDI5iJAk; did=4449a8022e6f44629f720188b567757b';
 
 export interface CatalogFilterParams {
   page?: number;
@@ -55,7 +55,7 @@ class FilmSeriesService {
 
   private async request<T = any>(
     endpoint: string,
-    options: { method?: 'GET' | 'POST'; body?: any; timeoutMs?: number; _isRetry?: boolean } = {}
+    options: { method?: 'GET' | 'POST'; body?: any; timeoutMs?: number; useCookies?: boolean; _isRetry?: boolean } = {}
   ): Promise<T> {
     const url = endpoint.startsWith('http') ? endpoint : `${this.apiBase}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
     const method = options.method || 'GET';
@@ -69,9 +69,9 @@ class FilmSeriesService {
     try {
       let res: T;
       if (method === 'POST') {
-        res = await httpClient.post<T>(url, options.body, { headers, timeout });
+        res = await httpClient.post<T>(url, options.body, { headers, timeout, useCookies: options.useCookies });
       } else {
-        res = await httpClient.get<T>(url, { headers, timeout });
+        res = await httpClient.get<T>(url, { headers, timeout, useCookies: options.useCookies });
       }
 
       // If token expired and not retry, attempt session refresh
@@ -289,6 +289,11 @@ class FilmSeriesService {
       playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`);
     }
 
+    // Safe fallback matching desktop idlixService: try without cookies as clean guest so playback never breaks
+    if (playInfo && playInfo.error) {
+      playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { useCookies: false });
+    }
+
     if (playInfo && playInfo.error) {
       throw new Error(playInfo.error);
     }
@@ -350,12 +355,14 @@ class FilmSeriesService {
     }
 
     // Step 3: Redeem claim dari CDN streaming
+    const isInternalRedeem = !claimData.redeemUrl.startsWith('http') || claimData.redeemUrl.includes('idlixku.com');
     const redeemData: any = await this.request(claimData.redeemUrl, {
       method: 'POST',
       body: {
         claim: claimData.claim,
         mode: 'browser'
-      }
+      },
+      useCookies: isInternalRedeem
     });
 
     if (!redeemData || redeemData.code !== 'ok' || !redeemData.url) {

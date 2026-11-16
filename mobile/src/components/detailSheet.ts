@@ -89,6 +89,11 @@ export async function openDetailSheet(item: MediaItem): Promise<void> {
   await fetchLiveDetails(item, content);
 }
 
+export function isDetailSheetOpen(): boolean {
+  const sheet = document.getElementById('detail-sheet');
+  return !!sheet && !sheet.classList.contains('hidden');
+}
+
 export function closeDetailSheet(): void {
   const backdrop = document.getElementById('detail-sheet-backdrop');
   const sheet = document.getElementById('detail-sheet');

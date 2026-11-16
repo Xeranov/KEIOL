@@ -140,11 +140,9 @@
       </svg>
     </button>
 
-    <!-- Dedicated Player Loading Screen -->
+    <!-- Dedicated Player Loading Screen (Clean Centered Spinner, No Text, No Screen Blur) -->
     <div id="player-loading-overlay" class="player-loading-overlay hidden">
       <div class="player-loading-spinner"></div>
-      <div id="player-loading-title" class="player-loading-title">Memuat Video</div>
-      <div id="player-loading-status" class="player-loading-status">Menghubungkan ke siaran...</div>
     </div>
 
     <!-- Player Controls Overlay (Auto-Hides) -->
@@ -199,13 +197,6 @@
           </svg>
           <span class="seek-label">10</span>
         </button>
-        <button id="btn-seek-backward-5" class="icon-btn center-seek-btn seek-5s" aria-label="Mundur 5 detik">
-          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M1 4v6h6"></path>
-            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-          </svg>
-          <span class="seek-label">5</span>
-        </button>
         <button id="btn-play-pause" class="icon-btn main-play-btn" aria-label="Putar / Jeda">
           <svg id="icon-play" viewBox="0 0 24 24" width="46" height="46" fill="currentColor">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -214,13 +205,6 @@
             <rect x="6" y="4" width="4" height="16"></rect>
             <rect x="14" y="4" width="4" height="16"></rect>
           </svg>
-        </button>
-        <button id="btn-seek-forward-5" class="icon-btn center-seek-btn seek-5s" aria-label="Maju 5 detik">
-          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M23 4v6h-6"></path>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-          </svg>
-          <span class="seek-label">5</span>
         </button>
         <button id="btn-seek-forward" class="icon-btn center-seek-btn" aria-label="Maju 10 detik">
           <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2">
@@ -242,25 +226,79 @@
         Lewati Intro (AniSkip) &rarr;
       </button>
 
-      <!-- Player Bottom Bar -->
+      <!-- Player Bottom Bar (YouTube Style Controls Suite) -->
       <div class="player-bottom-bar">
-        <div class="time-row">
-          <span id="time-current" class="time-label">00:00</span>
-          <span class="time-sep">/</span>
-          <span id="time-duration" class="time-label">00:00</span>
-        </div>
+        <!-- Scrubber Seek Bar -->
         <div class="scrubber-container">
           <input type="range" id="player-scrubber" min="0" max="100" value="0" step="0.1" aria-label="Durasi video" />
           <div id="scrubber-progress" class="scrubber-progress"></div>
         </div>
-        <div class="bottom-actions-row">
-          <button id="btn-skip-85s" class="text-pill-btn" aria-label="Lewati 85 Detik">+85s</button>
-          <button id="btn-aspect-ratio" class="text-pill-btn">Fit</button>
-          <button id="btn-fullscreen-toggle" class="icon-btn" aria-label="Layar Penuh">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
-            </svg>
-          </button>
+
+        <!-- Controls Row -->
+        <div class="bottom-controls-row">
+          <!-- Left Controls (Play, Next, Volume, Time) -->
+          <div class="bottom-left-controls">
+            <button id="btn-bottom-play" class="icon-btn bottom-icon-btn" aria-label="Putar / Jeda">
+              <svg id="icon-bottom-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <svg id="icon-bottom-pause" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+            </button>
+            <button id="btn-bottom-next" class="icon-btn bottom-icon-btn" aria-label="Episode Selanjutnya">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                <line x1="19" y1="5" x2="19" y2="19"></line>
+              </svg>
+            </button>
+            <button id="btn-bottom-volume" class="icon-btn bottom-icon-btn" aria-label="Audio / Suara">
+              <svg id="icon-bottom-vol-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <svg id="icon-bottom-vol-muted" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+            <div class="time-row">
+              <span id="time-current" class="time-label">00:00</span>
+              <span class="time-sep">/</span>
+              <span id="time-duration" class="time-label">00:00</span>
+            </div>
+          </div>
+
+          <!-- Right Controls (Skip 85s, CC, Settings, Fit, Fullscreen) -->
+          <div class="bottom-right-controls">
+            <button id="btn-skip-85s" class="text-pill-btn skip-85-pill" aria-label="Lewati 85 Detik">+85s</button>
+            <button id="btn-bottom-subtitles" class="icon-btn bottom-icon-btn" aria-label="Subtitle (CC)">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="5" width="18" height="14" rx="2" ry="2"></rect>
+                <line x1="7" y1="15" x2="7.01" y2="15"></line>
+                <line x1="11" y1="15" x2="13" y2="15"></line>
+                <line x1="7" y1="11" x2="17" y2="11"></line>
+              </svg>
+            </button>
+            <button id="btn-bottom-settings" class="icon-btn bottom-icon-btn" aria-label="Pengaturan">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+            <button id="btn-aspect-ratio" class="text-pill-btn fit-pill" aria-label="Mode Layar">Fit</button>
+            <button id="btn-fullscreen-toggle" class="icon-btn bottom-icon-btn" aria-label="Layar Penuh">
+              <svg id="icon-fs-enter" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+              </svg>
+              <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>

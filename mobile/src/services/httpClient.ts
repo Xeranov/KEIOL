@@ -14,6 +14,7 @@ export interface RequestOptions {
   data?: any;
   timeout?: number;
   responseType?: 'text' | 'json' | 'arraybuffer' | 'blob';
+  useCookies?: boolean;
 }
 
 export interface ClientResponse<T = any> {
@@ -72,15 +73,19 @@ class HttpClient {
 
   public setCookieString(cookieString: string): void {
     if (!cookieString) return;
-    const parts = cookieString.split(';');
-    for (const part of parts) {
-      const trimmed = part.trim();
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx > 0) {
-        const k = trimmed.substring(0, eqIdx).trim();
-        const v = trimmed.substring(eqIdx + 1).trim();
-        if (k && !k.toLowerCase().startsWith('expires') && !k.toLowerCase().startsWith('path') && !k.toLowerCase().startsWith('domain') && !k.toLowerCase().startsWith('samesite')) {
-          this.cookieJar.set(k, v);
+    const ignoredAttributes = new Set(['path', 'domain', 'expires', 'max-age', 'samesite', 'httponly', 'secure']);
+    const tokens = cookieString.split(/;|\r?\n/);
+    for (const token of tokens) {
+      const parts = token.split(',');
+      for (const part of parts) {
+        const trimmed = part.trim();
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx > 0) {
+          const k = trimmed.substring(0, eqIdx).trim();
+          const v = trimmed.substring(eqIdx + 1).trim();
+          if (k && !ignoredAttributes.has(k.toLowerCase()) && !k.toLowerCase().startsWith('expires')) {
+            this.cookieJar.set(k, v);
+          }
         }
       }
     }
@@ -170,10 +175,22 @@ class HttpClient {
       ...(options.headers || {})
     };
 
-    // Inject cookies if available and not explicitly provided
-    if (!headers['Cookie'] && this.cookieJar.size > 0) {
-      const cookieStr = this.getCookieString();
-      if (cookieStr) headers['Cookie'] = cookieStr;
+    // Ensure Content-Type is set for POST/PUT/PATCH with body data
+    if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && options.data !== undefined) {
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+    }
+
+    // Inject cookies if available, not disabled, and not explicitly provided
+    if (options.useCookies !== false) {
+      if (!headers['Cookie'] && !headers['cookie'] && this.cookieJar.size > 0) {
+        const cookieStr = this.getCookieString();
+        if (cookieStr) headers['Cookie'] = cookieStr;
+      }
+    } else {
+      delete headers['Cookie'];
+      delete headers['cookie'];
     }
 
     // Try native CapacitorHttp first on native devices
