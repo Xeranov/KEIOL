@@ -12,13 +12,16 @@ import javax.net.ssl.*;
  * Local Media Server & DNS-over-HTTPS Proxy for KEIOL Mobile
  * Runs a lightweight embedded HTTP proxy on 127.0.0.1:9876 inside the Android process.
  * 
- * Features:
- * 1. Bypasses Indonesian ISP DNS hijacking/poisoning by routing streaming API requests
+ * Safety & Resilience:
+ * 1. Startup and socket operations run strictly in background daemon threads,
+ *    guaranteeing ZERO NetworkOnMainThreadException on Android UI thread.
+ * 2. Catches all Throwable exceptions in each connection handler to guarantee
+ *    no worker thread crashes can ever compromise the host application process.
+ * 3. Bypasses Indonesian ISP DNS hijacking/poisoning by routing streaming API requests
  *    directly to Cloudflare edge IPs with valid TLS SNI and certificate verification.
- * 2. Proxies HLS master playlists, variant playlists, and video segments (.ts/fMP4)
+ * 4. Proxies HLS master playlists, variant playlists, and video segments (.ts/fMP4)
  *    injecting required Referer and Origin headers to avoid CDN 403 Forbidden.
- * 3. Provides HTTP 206 Partial Content / Range request streaming to the WebView HTML5 video player.
- * 4. Enables universal CORS (Access-Control-Allow-Origin: *) for all local webview requests.
+ * 5. Provides HTTP 206 Partial Content / Range request streaming to the WebView HTML5 video player.
  */
 public class LocalMediaServer {
     private static final String TAG = "LocalMediaServer";
@@ -50,62 +53,75 @@ public class LocalMediaServer {
         return INSTANCE;
     }
 
-    public synchronized void start(int preferredPort) {
+    /**
+     * Start the server asynchronously on a dedicated background thread.
+     * Guaranteed safe to call from Activity.onCreate() on Main Thread.
+     */
+    public synchronized void start(final int preferredPort) {
         if (isRunning) return;
-
-        threadPool = Executors.newCachedThreadPool();
-        int port = preferredPort > 0 ? preferredPort : DEFAULT_PORT;
-
-        try {
-            serverSocket = new ServerSocket();
-            serverSocket.setReuseAddress(true);
-            serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 100);
-            activePort = port;
-        } catch (IOException e) {
-            Log.w(TAG, "Port " + port + " unavailable, falling back to dynamic port: " + e.getMessage());
-            try {
-                serverSocket = new ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"));
-                activePort = serverSocket.getLocalPort();
-            } catch (IOException ex) {
-                Log.e(TAG, "Failed to bind LocalMediaServer socket", ex);
-                return;
-            }
-        }
-
         isRunning = true;
-        Log.i(TAG, "LocalMediaServer running on 127.0.0.1:" + activePort);
+        activePort = preferredPort > 0 ? preferredPort : DEFAULT_PORT;
 
-        // Background dynamic DoH resolver
-        threadPool.execute(this::resolveDohAsync);
+        new Thread(() -> {
+            try {
+                threadPool = Executors.newCachedThreadPool();
+                int port = activePort;
 
-        // Main accept loop
-        threadPool.execute(() -> {
-            while (isRunning && !serverSocket.isClosed()) {
                 try {
-                    Socket clientSocket = serverSocket.accept();
-                    clientSocket.setSoTimeout(30000);
-                    clientSocket.setTcpNoDelay(true);
-                    threadPool.execute(() -> handleClient(clientSocket));
-                } catch (IOException e) {
-                    if (!isRunning) break;
-                    Log.w(TAG, "Accept error: " + e.getMessage());
+                    serverSocket = new ServerSocket();
+                    serverSocket.setReuseAddress(true);
+                    serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 100);
+                    activePort = port;
+                } catch (Throwable e) {
+                    Log.w(TAG, "Port " + port + " unavailable, falling back to dynamic port: " + e.getMessage());
+                    try {
+                        serverSocket = new ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"));
+                        activePort = serverSocket.getLocalPort();
+                    } catch (Throwable ex) {
+                        Log.e(TAG, "Failed to bind LocalMediaServer socket", ex);
+                        isRunning = false;
+                        return;
+                    }
                 }
+
+                Log.i(TAG, "LocalMediaServer running on 127.0.0.1:" + activePort);
+
+                // Background dynamic DoH resolver
+                threadPool.execute(this::resolveDohAsync);
+
+                // Main accept loop
+                while (isRunning && serverSocket != null && !serverSocket.isClosed()) {
+                    try {
+                        Socket clientSocket = serverSocket.accept();
+                        clientSocket.setSoTimeout(30000);
+                        clientSocket.setTcpNoDelay(true);
+                        threadPool.execute(() -> handleClient(clientSocket));
+                    } catch (Throwable e) {
+                        if (!isRunning) break;
+                        Log.w(TAG, "Accept error: " + e.getMessage());
+                    }
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "Fatal error in LocalMediaServer startup", t);
+                isRunning = false;
             }
-        });
+        }, "LocalMediaServer-Thread").start();
     }
 
     public synchronized void stop() {
         isRunning = false;
-        if (serverSocket != null) {
-            try {
+        try {
+            if (serverSocket != null) {
                 serverSocket.close();
-            } catch (IOException ignored) {}
-            serverSocket = null;
-        }
-        if (threadPool != null) {
-            threadPool.shutdownNow();
-            threadPool = null;
-        }
+                serverSocket = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (threadPool != null) {
+                threadPool.shutdownNow();
+                threadPool = null;
+            }
+        } catch (Throwable ignored) {}
         Log.i(TAG, "LocalMediaServer stopped");
     }
 
@@ -150,7 +166,7 @@ public class LocalMediaServer {
                     Log.i(TAG, "DoH resolved " + TARGET_HOST + " to: " + newIps);
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "DoH resolution skipped, using static Cloudflare IPs: " + e.getMessage());
         }
     }
@@ -219,12 +235,12 @@ public class LocalMediaServer {
             } else {
                 sendSimpleResponse(out, 404, "text/plain", "Not Found\n".getBytes(StandardCharsets.UTF_8));
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Client handle exception: " + e.getMessage());
+        } catch (Throwable e) {
+            Log.w(TAG, "Client handle notice: " + e.getMessage());
         } finally {
             try {
                 socket.close();
-            } catch (IOException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -320,12 +336,12 @@ public class LocalMediaServer {
                 clientOut.write(responseData);
             }
             clientOut.flush();
-        } catch (Exception e) {
-            Log.e(TAG, "API proxy error: " + e.getMessage(), e);
+        } catch (Throwable e) {
+            Log.e(TAG, "API proxy notice: " + e.getMessage());
             try {
                 byte[] errData = ("{\"error\":\"Proxy error: " + e.getMessage() + "\"}").getBytes(StandardCharsets.UTF_8);
                 sendSimpleResponse(clientOut, 502, "application/json", errData);
-            } catch (IOException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -398,11 +414,11 @@ public class LocalMediaServer {
 
             byte[] outBytes = rewritten.toString().getBytes(StandardCharsets.UTF_8);
             sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl", outBytes);
-        } catch (Exception e) {
-            Log.e(TAG, "Master proxy error: " + e.getMessage(), e);
+        } catch (Throwable e) {
+            Log.e(TAG, "Master proxy notice: " + e.getMessage());
             try {
                 sendSimpleResponse(clientOut, 502, "text/plain", ("Master proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -477,11 +493,11 @@ public class LocalMediaServer {
 
             byte[] outBytes = rewritten.toString().getBytes(StandardCharsets.UTF_8);
             sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl", outBytes);
-        } catch (Exception e) {
-            Log.e(TAG, "Playlist proxy error: " + e.getMessage(), e);
+        } catch (Throwable e) {
+            Log.e(TAG, "Playlist proxy notice: " + e.getMessage());
             try {
                 sendSimpleResponse(clientOut, 502, "text/plain", ("Playlist proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -548,7 +564,7 @@ public class LocalMediaServer {
                     clientOut.flush();
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "Segment stream notice: " + e.getMessage());
         }
     }
@@ -582,10 +598,10 @@ public class LocalMediaServer {
             String cType = conn.getContentType();
 
             sendSimpleResponse(clientOut, status, cType != null ? cType : "text/plain", data);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             try {
                 sendSimpleResponse(clientOut, 502, "text/plain", ("Media proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
-            } catch (IOException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -602,7 +618,7 @@ public class LocalMediaServer {
                     String k = URLDecoder.decode(pair.substring(0, eq), "UTF-8");
                     String v = URLDecoder.decode(pair.substring(eq + 1), "UTF-8");
                     map.put(k, v);
-                } catch (Exception ignored) {}
+                } catch (Throwable ignored) {}
             }
         }
         return map;
@@ -611,7 +627,7 @@ public class LocalMediaServer {
     private static String resolveRelativeUrl(String baseUrl, String relUrl) {
         try {
             return new URL(new URL(baseUrl), relUrl).toString();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return relUrl;
         }
     }
@@ -639,7 +655,18 @@ public class LocalMediaServer {
         public DnsBypassSocketFactory(String targetHost, List<String> targetIps) {
             this.defaultFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
             this.targetHost = targetHost;
-            this.targetIps = targetIps;
+            if (targetIps != null && !targetIps.isEmpty()) {
+                this.targetIps = targetIps;
+            } else {
+                this.targetIps = Arrays.asList(STATIC_CLOUDFLARE_IPS);
+            }
+        }
+
+        private String getNextIp() {
+            int size = targetIps.size();
+            if (size == 0) return STATIC_CLOUDFLARE_IPS[0];
+            int idx = (ipIndex++ & 0x7FFFFFFF) % size;
+            return targetIps.get(idx);
         }
 
         @Override
@@ -660,7 +687,7 @@ public class LocalMediaServer {
         @Override
         public Socket createSocket(String host, int port) throws IOException {
             if (host.equalsIgnoreCase(targetHost) || host.endsWith("." + targetHost)) {
-                String ip = targetIps.get(Math.abs(ipIndex++) % targetIps.size());
+                String ip = getNextIp();
                 Socket rawSocket = new Socket();
                 rawSocket.connect(new InetSocketAddress(ip, port), 10000);
                 return defaultFactory.createSocket(rawSocket, host, port, true);
@@ -671,7 +698,7 @@ public class LocalMediaServer {
         @Override
         public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
             if (host.equalsIgnoreCase(targetHost) || host.endsWith("." + targetHost)) {
-                String ip = targetIps.get(Math.abs(ipIndex++) % targetIps.size());
+                String ip = getNextIp();
                 Socket rawSocket = new Socket();
                 rawSocket.bind(new InetSocketAddress(localHost, localPort));
                 rawSocket.connect(new InetSocketAddress(ip, port), 10000);

@@ -15,6 +15,7 @@ export interface RequestOptions {
   timeout?: number;
   responseType?: 'text' | 'json' | 'arraybuffer' | 'blob';
   useCookies?: boolean;
+  _isRetry?: boolean;
 }
 
 export interface ClientResponse<T = any> {
@@ -252,6 +253,13 @@ class HttpClient {
           url: res.url || targetUrl
         };
       } catch (capErr: any) {
+        // Jika server lokal 127.0.0.1:9876 baru saja dimulai saat cold launch, tunggu sejenak dan coba kembali
+        if (targetUrl.includes('127.0.0.1:9876') && !options._isRetry) {
+          await new Promise(r => setTimeout(r, 200));
+          try {
+            return await this.request<T>(url, { ...options, _isRetry: true });
+          } catch (_) {}
+        }
         // Fallback to fetch if CapacitorHttp throws on hybrid
         return await this.fallbackFetch<T>(targetUrl, method, headers, options, responseType, timeoutMs);
       }
