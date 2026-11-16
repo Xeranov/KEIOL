@@ -15,141 +15,6 @@ import { ComicItem, ComicChapter } from '../types';
 
 export type ComicFilterType = 'all' | 'popular' | 'latest' | 'manga' | 'manhwa' | 'manhua';
 
-// Fallback data komik populer berkualitas tinggi untuk offline / mode demo
-export const mockComicFallbackList: ComicItem[] = [
-  {
-    id: 'comic-solo-leveling',
-    title: 'Solo Leveling',
-    url: 'https://bacakomik.my/komik/solo-leveling/',
-    slug: 'solo-leveling',
-    poster: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop&q=80',
-    type: 'Manhwa',
-    rating: '9.8',
-    status: 'Tamat',
-    author: 'Chugong',
-    latestChapter: 'Chapter 200',
-    genres: ['Aksi', 'Fantasi', 'Supernatural'],
-    synopsis: 'Sung Jinwoo yang dijuluki Hunter terlemah di dunia, terbangun dengan antarmuka video game magis misterius yang memungkinkannya menaikkan level tanpa batas.',
-    chaptersCount: 200,
-    source: 'standard',
-    chapters: [
-      { number: '200', title: 'Chapter 200 (Epilog Akhir)', url: 'https://bacakomik.my/solo-leveling-chapter-200/', slug: 'solo-leveling-chapter-200', releaseDate: 'Tamat' },
-      { number: '199', title: 'Chapter 199 (Epilog Bagian 2)', url: 'https://bacakomik.my/solo-leveling-chapter-199/', slug: 'solo-leveling-chapter-199', releaseDate: '1 bulan lalu' },
-      { number: '198', title: 'Chapter 198 (Epilog Bagian 1)', url: 'https://bacakomik.my/solo-leveling-chapter-198/', slug: 'solo-leveling-chapter-198', releaseDate: '1 bulan lalu' },
-      { number: '3', title: 'Chapter 3: Aturan Tiga Perintah', url: 'https://bacakomik.my/solo-leveling-chapter-3/', slug: 'solo-leveling-chapter-3', releaseDate: '2023' },
-      { number: '2', title: 'Chapter 2: Dungeon Ganda Mencekam', url: 'https://bacakomik.my/solo-leveling-chapter-2/', slug: 'solo-leveling-chapter-2', releaseDate: '2023' },
-      { number: '1', title: 'Chapter 1: Kebangkitan Hunter Terlemah', url: 'https://bacakomik.my/solo-leveling-chapter-1/', slug: 'solo-leveling-chapter-1', releaseDate: '2023' }
-    ]
-  },
-  {
-    id: 'comic-one-piece',
-    title: 'One Piece',
-    url: 'https://bacakomik.my/komik/one-piece/',
-    slug: 'one-piece',
-    poster: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&auto=format&fit=crop&q=80',
-    type: 'Manga',
-    rating: '9.9',
-    status: 'Ongoing',
-    author: 'Eiichiro Oda',
-    latestChapter: 'Chapter 1114',
-    genres: ['Petualangan', 'Aksi', 'Komedi', 'Shounen'],
-    synopsis: 'Monkey D. Luffy bersama kru Bajak Laut Topi Jerami mengarungi Grand Line untuk menemukan harta karun terbesar legendaris One Piece dan menjadi Raja Bajak Laut.',
-    chaptersCount: 1114,
-    source: 'standard',
-    chapters: [
-      { number: '1114', title: 'Chapter 1114: Siaran Pesan Vegapunk', url: 'https://bacakomik.my/one-piece-chapter-1114/', slug: 'one-piece-chapter-1114', releaseDate: '3 hari lalu' },
-      { number: '1113', title: 'Chapter 1113: Rahasia Lautan yang Tenggelam', url: 'https://bacakomik.my/one-piece-chapter-1113/', slug: 'one-piece-chapter-1113', releaseDate: '1 minggu lalu' },
-      { number: '1112', title: 'Chapter 1112: Pelarian Pulau Masa Depan', url: 'https://bacakomik.my/one-piece-chapter-1112/', slug: 'one-piece-chapter-1112', releaseDate: '2 minggu lalu' },
-      { number: '2', title: 'Chapter 2: Mereka Menyebutnya Pemburu Bajak Laut', url: 'https://bacakomik.my/one-piece-chapter-2/', slug: 'one-piece-chapter-2', releaseDate: '1997' },
-      { number: '1', title: 'Chapter 1: Romance Dawn', url: 'https://bacakomik.my/one-piece-chapter-1/', slug: 'one-piece-chapter-1', releaseDate: '1997' }
-    ]
-  },
-  {
-    id: 'comic-jujutsu-kaisen',
-    title: 'Jujutsu Kaisen',
-    url: 'https://bacakomik.my/komik/jujutsu-kaisen/',
-    slug: 'jujutsu-kaisen',
-    poster: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=500&auto=format&fit=crop&q=80',
-    type: 'Manga',
-    rating: '9.2',
-    status: 'Ongoing',
-    author: 'Gege Akutami',
-    latestChapter: 'Chapter 260',
-    genres: ['Supranatural', 'Aksi', 'Shounen'],
-    synopsis: 'Yuji Itadori menelan jari terkutuk Raja Kutukan Ryomen Sukuna untuk menyelamatkan temannya, dan memasuki Sekolah Sihir Jujutsu Tokyo demi melindungi umat manusia.',
-    chaptersCount: 260,
-    source: 'standard',
-    chapters: [
-      { number: '260', title: 'Chapter 260: Kembalinya Bayangan Terkuat', url: 'https://bacakomik.my/jujutsu-kaisen-chapter-260/', slug: 'jujutsu-kaisen-chapter-260', releaseDate: '4 hari lalu' },
-      { number: '259', title: 'Chapter 259: Domain Expansion Terakhir', url: 'https://bacakomik.my/jujutsu-kaisen-chapter-259/', slug: 'jujutsu-kaisen-chapter-259', releaseDate: '11 hari lalu' },
-      { number: '1', title: 'Chapter 1: Ryomen Sukuna', url: 'https://bacakomik.my/jujutsu-kaisen-chapter-1/', slug: 'jujutsu-kaisen-chapter-1', releaseDate: '2018' }
-    ]
-  },
-  {
-    id: 'comic-magic-emperor',
-    title: 'Magic Emperor',
-    url: 'https://bacakomik.my/komik/magic-emperor/',
-    slug: 'magic-emperor',
-    poster: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=500&auto=format&fit=crop&q=80',
-    type: 'Manhua',
-    rating: '9.4',
-    status: 'Ongoing',
-    author: 'Wuer Manhua',
-    latestChapter: 'Chapter 545',
-    genres: ['Kultivasi', 'Reinkarnasi', 'Aksi', 'Fantasi'],
-    synopsis: 'Kaisar Iblis Zhuo Yifan dikhianati oleh murid kepercayaannya dan bereinkarnasi sebagai pelayan setia keluarga Luo yang terancam hancur.',
-    chaptersCount: 545,
-    source: 'standard',
-    chapters: [
-      { number: '545', title: 'Chapter 545: Strategi Pertahanan Lembah Luo', url: 'https://bacakomik.my/magic-emperor-chapter-545/', slug: 'magic-emperor-chapter-545', releaseDate: 'Kemarin' },
-      { number: '544', title: 'Chapter 544: Taktik Menjebak Tetua Faksi', url: 'https://bacakomik.my/magic-emperor-chapter-544/', slug: 'magic-emperor-chapter-544', releaseDate: '3 hari lalu' },
-      { number: '1', title: 'Chapter 1: Reinkarnasi Kaisar Iblis', url: 'https://bacakomik.my/magic-emperor-chapter-1/', slug: 'magic-emperor-chapter-1', releaseDate: '2019' }
-    ]
-  },
-  {
-    id: 'comic-nanomachine',
-    title: 'Nano Machine',
-    url: 'https://bacakomik.my/komik/nano-machine/',
-    slug: 'nano-machine',
-    poster: 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=500&auto=format&fit=crop&q=80',
-    type: 'Manhwa',
-    rating: '9.5',
-    status: 'Ongoing',
-    author: 'Jeolmu Hyeon',
-    latestChapter: 'Chapter 210',
-    genres: ['Murim', 'Sci-Fi', 'Aksi', 'Balas Dendam'],
-    synopsis: 'Cheon Yeo-woon yang terpinggirkan di Sekte Iblis disuntikkan teknologi nano futuristik oleh keturunannya dari masa depan untuk mengubah nasib hidupnya.',
-    chaptersCount: 210,
-    source: 'standard',
-    chapters: [
-      { number: '210', title: 'Chapter 210: Pertarungan Para Master Enam Pedang', url: 'https://bacakomik.my/nano-machine-chapter-210/', slug: 'nano-machine-chapter-210', releaseDate: '5 hari lalu' },
-      { number: '209', title: 'Chapter 209: Analisis Jalur Energi Inti', url: 'https://bacakomik.my/nano-machine-chapter-209/', slug: 'nano-machine-chapter-209', releaseDate: '12 hari lalu' },
-      { number: '1', title: 'Chapter 1: Hadiah dari Masa Depan', url: 'https://bacakomik.my/nano-machine-chapter-1/', slug: 'nano-machine-chapter-1', releaseDate: '2020' }
-    ]
-  },
-  {
-    id: 'comic-martial-peak',
-    title: 'Martial Peak',
-    url: 'https://bacakomik.my/komik/martial-peak/',
-    slug: 'martial-peak',
-    poster: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&auto=format&fit=crop&q=80',
-    type: 'Manhua',
-    rating: '9.1',
-    status: 'Ongoing',
-    author: 'Momo',
-    latestChapter: 'Chapter 3750',
-    genres: ['Kultivasi', 'Seni Bela Diri', 'Petualangan'],
-    synopsis: 'Perjalanan menuju puncak bela diri adalah jalan yang sunyi dan berbahaya. Yang Kai, seorang murid pembersih Paviliun Lingxiao, menemukan Kitab Hitam tanpa kata.',
-    chaptersCount: 3750,
-    source: 'standard',
-    chapters: [
-      { number: '3750', title: 'Chapter 3750: Wilayah Bintang Kuno', url: 'https://bacakomik.my/martial-peak-chapter-3750/', slug: 'martial-peak-chapter-3750', releaseDate: 'Hari ini' },
-      { number: '3749', title: 'Chapter 3749: Terobosan Tingkat Open Heaven', url: 'https://bacakomik.my/martial-peak-chapter-3749/', slug: 'martial-peak-chapter-3749', releaseDate: 'Kemarin' },
-      { number: '1', title: 'Chapter 1: Murid Pembersih Paviliun', url: 'https://bacakomik.my/martial-peak-chapter-1/', slug: 'martial-peak-chapter-1', releaseDate: '2018' }
-    ]
-  }
-];
-
 let activeFilter: ComicFilterType = 'all';
 let searchQuery: string = '';
 let searchDebounceTimer: any = null;
@@ -159,6 +24,20 @@ let currentComicSource: 'standard' | 'mature' = 'standard';
 let isMatureUnlocked = false;
 let isMatureAgeConfirmed = false;
 let easterEggListenerAttached = false;
+
+/**
+ * Reset total status Easter Egg saat keluar/pindah tab atau aplikasi ditutup
+ */
+export function resetKomikEasterEgg(): void {
+  isMatureUnlocked = false;
+  isMatureAgeConfirmed = false;
+  currentComicSource = 'standard';
+  updateTopBarTitle('Perpustakaan Komik');
+  const komikContainer = document.getElementById('view-komik');
+  if (komikContainer && !komikContainer.classList.contains('hidden')) {
+    renderKomikView(komikContainer);
+  }
+}
 
 export function renderKomikView(container: HTMLElement): void {
   container.innerHTML = '';
@@ -178,10 +57,14 @@ export function renderKomikView(container: HTMLElement): void {
 
     window.addEventListener('keiol-tab-change', ((e: CustomEvent) => {
       if (e.detail?.tab !== 'komik') {
-        // Reset status rahasia saat berpindah ke tab lain (efemeral)
+        // Reset status rahasia seketika saat beralih ke tab lain (efemeral)
         isMatureUnlocked = false;
         currentComicSource = 'standard';
         isMatureAgeConfirmed = false;
+        const komikContainer = document.getElementById('view-komik');
+        if (komikContainer) {
+          renderKomikView(komikContainer);
+        }
       }
     }) as EventListener);
   }
@@ -518,18 +401,11 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
     let comics: ComicItem[] = [];
 
     if (query && query.trim()) {
-      // Pencarian langsung
-      const searchRes = await komikService.search(query, 1, currentComicSource === 'mature' ? 'mature' : 'all');
+      // Pencarian langsung dari server resmi
+      const searchRes = await komikService.search(query, 1, currentComicSource === 'mature' ? 'mature' : 'standard');
       comics = searchRes.items;
-      if (comics.length === 0 && currentComicSource !== 'mature') {
-        // Cek fallback
-        comics = mockComicFallbackList.filter(c =>
-          c.title.toLowerCase().includes(query.toLowerCase()) ||
-          (c.genres && c.genres.some(g => (typeof g === 'string' ? g : g.name).toLowerCase().includes(query.toLowerCase())))
-        );
-      }
     } else {
-      // Ambil katalog berdasarkan filter
+      // Ambil katalog berdasarkan filter langsung dari server resmi
       if (filter === 'popular') {
         const home = await komikService.getHome(currentComicSource);
         comics = home.popular;
@@ -543,11 +419,6 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
         const home = await komikService.getHome(currentComicSource);
         comics = [...home.popular, ...home.latest];
       }
-
-      // Merge dengan mock items jika data dari scraper kosong dan bukan mature
-      if (comics.length === 0 && currentComicSource !== 'mature') {
-        comics = filterFallbackList(filter);
-      }
     }
 
     if (comics.length === 0) {
@@ -557,26 +428,9 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
 
     renderComicGrid(container, comics);
   } catch (err) {
-    console.warn('Gagal memuat katalog komik dari server, menampilkan koleksi lokal:', err);
-    const fallback = query
-      ? mockComicFallbackList.filter(c => c.title.toLowerCase().includes(query.toLowerCase()))
-      : filterFallbackList(filter);
-
-    if (fallback.length === 0) {
-      renderErrorState(container);
-    } else {
-      renderComicGrid(container, fallback);
-    }
+    console.warn('Gagal memuat katalog komik resmi:', err);
+    renderErrorState(container);
   }
-}
-
-function filterFallbackList(filter: ComicFilterType): ComicItem[] {
-  if (filter === 'manga') return mockComicFallbackList.filter(c => c.type.toLowerCase().includes('manga'));
-  if (filter === 'manhwa') return mockComicFallbackList.filter(c => c.type.toLowerCase().includes('manhwa'));
-  if (filter === 'manhua') return mockComicFallbackList.filter(c => c.type.toLowerCase().includes('manhua'));
-  if (filter === 'popular') return mockComicFallbackList.slice(0, 3);
-  if (filter === 'latest') return [...mockComicFallbackList].reverse();
-  return mockComicFallbackList;
 }
 
 function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
@@ -817,29 +671,13 @@ export async function openComicDetailModal(comic: ComicItem): Promise<void> {
   });
 
   try {
-    // Ambil metadata detail lengkap & seluruh chapter
+    // Ambil metadata detail lengkap & seluruh chapter langsung dari server
     let fullDetail = comic;
     if (!comic.chapters || comic.chapters.length === 0) {
       try {
         fullDetail = await komikService.getDetail(comic.url || comic.slug, (comic.source as any) || currentComicSource || 'standard');
-      } catch (_) {
-        // Gunakan fallback mock chapters
-        const matched = mockComicFallbackList.find(m => m.slug === comic.slug || m.title === comic.title);
-        if (matched) {
-          fullDetail = { ...comic, ...matched };
-        } else {
-          fullDetail = {
-            ...comic,
-            chaptersCount: 15,
-            chapters: Array.from({ length: 15 }, (_, i) => ({
-              number: String(15 - i),
-              title: `Chapter ${15 - i}`,
-              url: `${comic.url || 'https://bacakomik.my'}/chapter-${15 - i}/`,
-              slug: `chapter-${15 - i}`,
-              releaseDate: `${i + 1} hari lalu`
-            }))
-          };
-        }
+      } catch (e: any) {
+        console.warn('Gagal memuat chapter lengkap:', e);
       }
     }
 

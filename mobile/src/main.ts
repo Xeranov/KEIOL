@@ -7,7 +7,7 @@ import { initBottomNav, NavTabId, getActiveTab, setActiveTab } from './component
 import { initDetailSheet, isDetailSheetOpen, closeDetailSheet } from './components/detailSheet';
 import { renderAnimeDonghuaView } from './views/animeDonghuaView';
 import { renderFilmSeriesView } from './views/filmSeriesView';
-import { renderKomikView } from './views/komikView';
+import { renderKomikView, resetKomikEasterEgg } from './views/komikView';
 import { renderProfileView } from './views/profileView';
 import { comicReader } from './reader/comicReader';
 import { mobilePlayer } from './player/mobilePlayer';
@@ -22,7 +22,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initDetailSheet();
   comicReader.init();
 
-  // Register Android Hardware Back Button listener
+  // Register Android Hardware Back Button listener (Fitur Back 2x untuk keluar)
+  let lastBackPressTime = 0;
   App.addListener('backButton', () => {
     if (mobilePlayer.isOpen()) {
       mobilePlayer.close();
@@ -40,7 +41,15 @@ document.addEventListener('DOMContentLoaded', () => {
       setActiveTab('anime');
       return;
     }
-    App.exitApp();
+
+    // Berada di tab utama: Periksa ketukan ganda dalam 2 detik
+    const now = Date.now();
+    if (now - lastBackPressTime < 2000) {
+      App.exitApp();
+    } else {
+      lastBackPressTime = now;
+      showToast('Tekan sekali lagi untuk keluar dari aplikasi', 'info');
+    }
   });
 
   // Reference view containers
@@ -65,6 +74,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Initialize Bottom Navigation with view switching callback
   initBottomNav((tabId: NavTabId) => {
+    // Reset status Easter Egg seketika setiap kali pengguna beralih tab
+    if (tabId !== 'komik') {
+      resetKomikEasterEgg();
+    }
+
     if (tabId === 'anime' && animeContainer && !renderedViews.anime) {
       renderAnimeDonghuaView(animeContainer);
       renderedViews.anime = true;
@@ -105,16 +119,16 @@ document.addEventListener('DOMContentLoaded', () => {
     let resolvedStreamType: 'direct' | 'hls' | 'iframe' | null = null;
     let streamSubtitles: any[] = [];
     if (!videoUrl || videoUrl.includes('test-streams.mux.dev')) {
-      showToast('Menghubungkan ke siaran langsung...', 'info');
-
-      // Tampilkan player loading screen segera agar pengguna tidak menunggu di layar kosong
-      mobilePlayer.showLoading(media.title, 'Menghubungkan ke siaran langsung...');
+      // Buka player loading screen dengan progress bar segera saat user meng-klik film
+      mobilePlayer.showLoadingProgress(media.title, 'Menghubungkan ke siaran langsung...', 15);
 
       try {
         if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
           const isMovie = media.type === 'movie';
           const contentType = isMovie ? 'movie' : 'episode';
           let contentId = isMovie ? (media.id || media.slug) : episode?.id;
+
+          mobilePlayer.updateLoadingProgress('Menginisiasi sesi streaming 1080p...', 30);
 
           // If series and no specific episode was chosen, resolve season 1 episode 1
           if (!isMovie && !contentId) {
@@ -132,8 +146,12 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId, (sec) => {
-            mobilePlayer.showLoading(media.title, `Mempersiapkan siaran (${sec}s)...`);
+            const countdownProgress = Math.min(80, Math.round(35 + ((15 - sec) / 15) * 45));
+            mobilePlayer.updateLoadingProgress(`Menyiapkan tiket siaran (${sec}s)...`, countdownProgress);
           });
+
+          mobilePlayer.updateLoadingProgress('Mendapatkan link siaran HLS...', 85);
+
           if (streamRes && streamRes.streamUrl) {
             videoUrl = streamRes.streamUrl;
             resolvedStreamType = 'hls';
@@ -143,9 +161,9 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         } else {
           // Anime atau Donghua
+          mobilePlayer.updateLoadingProgress('Mengambil rincian episode...', 35);
           let epTargetUrl = episode?.url;
           if (!epTargetUrl) {
-            // Ambil detail live untuk mengambil episode pertama/terbaru
             const fullDetail = await animeDonghuaService.getDetail(media.url || media.slug);
             if (fullDetail && fullDetail.episodes && fullDetail.episodes.length > 0) {
               const ep = fullDetail.episodes[0];
@@ -156,10 +174,12 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           if (epTargetUrl) {
+            mobilePlayer.updateLoadingProgress('Mencari server video terbaik...', 60);
             const streamSource = await animeDonghuaService.getEpisodeStream(
               epTargetUrl,
               media.source === 'donghua' ? 'donghua' : 'anime'
             );
+            mobilePlayer.updateLoadingProgress('Mendapatkan link siaran langsung...', 85);
             if (streamSource && streamSource.streamUrl) {
               videoUrl = streamSource.streamUrl;
               resolvedStreamType = streamSource.streamType;
@@ -185,6 +205,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('Siaran langsung belum tersedia untuk judul ini', 'error');
       return;
     }
+
+    mobilePlayer.updateLoadingProgress('Memulai pemutaran video...', 95);
 
     const isFilmSeries = media.source === 'film' || media.type === 'movie' || media.type === 'series';
     const filmContentType = isFilmSeries ? (media.type === 'movie' ? 'movie' : 'episode') : undefined;

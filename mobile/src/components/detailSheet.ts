@@ -373,23 +373,45 @@ function renderTabContentHtml(item: MediaItem, episodes: any[]): string {
   }
 
   return `
-    <div class="sheet-episodes-list">
-      ${episodes.map((ep, idx) => `
-        <div class="sheet-episode-row" data-ep-id="${escapeHtml(ep.id || String(idx))}" data-ep-url="${escapeHtml(ep.url || ep.streamUrl || '')}">
-          <div class="sheet-ep-thumb-wrap">
-            <img class="sheet-ep-thumb" src="${escapeHtml(ep.thumbnail || item.backdrop || item.poster || '')}" alt="${escapeHtml(ep.title)}" loading="lazy" />
-            <div class="sheet-ep-play-btn">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
+    <div class="netflix-episodes-list">
+      ${episodes.map((ep, idx) => {
+        const epNum = ep.number || idx + 1;
+        const epTitle = ep.title ? (ep.title.toLowerCase().startsWith('episode') ? ep.title : `${epNum}. ${ep.title}`) : `Episode ${epNum}`;
+        const epThumb = ep.thumbnail || item.backdrop || item.poster || 'https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=400&auto=format&fit=crop&q=80';
+        const epDuration = ep.duration || (item.type === 'movie' ? '1j 45m' : '24m');
+        const epOverview = ep.overview || ep.synopsis || item.synopsis || `Tonton tayangan resmi ${epTitle} dalam resolusi Full HD.`;
+        const epId = ep.id || String(idx);
+        const epUrl = ep.url || ep.streamUrl || '';
+
+        return `
+          <div class="netflix-episode-card" data-ep-id="${escapeHtml(epId)}" data-ep-url="${escapeHtml(epUrl)}">
+            <div class="netflix-ep-top-row">
+              <div class="netflix-ep-thumb-box">
+                <img class="netflix-ep-thumb" src="${escapeHtml(epThumb)}" alt="${escapeHtml(epTitle)}" loading="lazy" />
+                <div class="netflix-ep-play-overlay">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                    <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                  </svg>
+                </div>
+              </div>
+              <div class="netflix-ep-meta-box">
+                <div class="netflix-ep-title">${escapeHtml(epTitle)}</div>
+                <div class="netflix-ep-duration">${escapeHtml(epDuration)}</div>
+              </div>
+              <button class="netflix-ep-download-btn icon-btn" aria-label="Simpan episode" data-ep-id="${escapeHtml(epId)}">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+            <div class="netflix-ep-synopsis">
+              ${escapeHtml(epOverview)}
             </div>
           </div>
-          <div class="sheet-ep-info">
-            <div class="sheet-ep-title">${escapeHtml(ep.title || `Episode ${ep.number || idx + 1}`)}</div>
-            <div class="sheet-ep-duration">${escapeHtml(ep.duration || '24m')}</div>
-          </div>
-        </div>
-      `).join('')}
+        `;
+      }).join('')}
     </div>
   `;
 }
@@ -404,10 +426,15 @@ function attachEventHandlers(container: HTMLElement, item: MediaItem, episodes: 
     dispatchPlayEvent(item, episodes[0]?.id);
   });
 
-  // Episode row click
-  container.querySelectorAll('.sheet-episode-row').forEach(row => {
-    row.addEventListener('click', () => {
-      const epId = row.getAttribute('data-ep-id');
+  // Netflix Episode Card click
+  container.querySelectorAll('.netflix-episode-card').forEach(card => {
+    card.addEventListener('click', (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.netflix-ep-download-btn')) {
+        e.stopPropagation();
+        showToast('Fitur unduhan video sedang disiapkan', 'info');
+        return;
+      }
+      const epId = card.getAttribute('data-ep-id');
       closeDetailSheet();
       dispatchPlayEvent(item, epId);
     });
@@ -472,9 +499,14 @@ function attachEventHandlers(container: HTMLElement, item: MediaItem, episodes: 
 }
 
 function attachEpisodeRowListeners(container: Element, item: MediaItem): void {
-  container.querySelectorAll('.sheet-episode-row').forEach(row => {
-    row.addEventListener('click', () => {
-      const epId = row.getAttribute('data-ep-id');
+  container.querySelectorAll('.netflix-episode-card').forEach(card => {
+    card.addEventListener('click', (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.netflix-ep-download-btn')) {
+        e.stopPropagation();
+        showToast('Fitur unduhan video sedang disiapkan', 'info');
+        return;
+      }
+      const epId = card.getAttribute('data-ep-id');
       closeDetailSheet();
       dispatchPlayEvent(item, epId);
     });

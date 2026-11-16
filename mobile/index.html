@@ -140,9 +140,19 @@
       </svg>
     </button>
 
-    <!-- Dedicated Player Loading Screen (Clean Centered Spinner, No Text, No Screen Blur) -->
+    <!-- Dedicated Player Loading Screen with Progress Bar & Percentage -->
     <div id="player-loading-overlay" class="player-loading-overlay hidden">
-      <div class="player-loading-spinner"></div>
+      <div class="player-loading-box">
+        <div class="player-loading-spinner"></div>
+        <div id="player-loading-title" class="player-loading-title">Memuat Tayangan...</div>
+        <div class="player-loading-bar-wrap">
+          <div id="player-loading-bar-fill" class="player-loading-bar-fill" style="width: 15%;"></div>
+        </div>
+        <div class="player-loading-meta-row">
+          <span id="player-loading-status" class="player-loading-status">Menghubungkan ke siaran...</span>
+          <span id="player-loading-percent" class="player-loading-percent">15%</span>
+        </div>
+      </div>
     </div>
 
     <!-- Player Controls Overlay (Auto-Hides) -->

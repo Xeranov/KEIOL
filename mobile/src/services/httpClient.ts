@@ -153,6 +153,9 @@ class HttpClient {
     if (rawUrl.startsWith('https://bacakomik.my')) {
       return rawUrl.replace('https://bacakomik.my', '/proxy-komik');
     }
+    if (rawUrl.startsWith('https://komiktap.info')) {
+      return rawUrl.replace('https://komiktap.info', '/proxy-komiktap');
+    }
     return rawUrl;
   }
 

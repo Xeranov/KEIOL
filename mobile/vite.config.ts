@@ -5,12 +5,51 @@ function curlFilmProxyPlugin(): Plugin {
   const COOKIES = 'has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU';
   const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
   const BASE_URL = 'https://z2.idlixku.com';
+  const MATURE_COMIC_BASE = 'https://komiktap.info';
+  const MATURE_RESOLVE_IP = '192.124.249.160';
 
   return {
     name: 'curl-film-proxy',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url || !req.url.startsWith('/proxy-film')) {
+        if (!req.url) return next();
+
+        // Proxy khusus Komik Alternatif Dewasa (Komiktap) dengan Cloudflare IP resolve bypass
+        if (req.url.startsWith('/proxy-komiktap')) {
+          const rawSubPath = req.url.replace(/^\/proxy-komiktap/, '') || '/';
+          const targetUrl = rawSubPath.startsWith('http')
+            ? rawSubPath
+            : `${MATURE_COMIC_BASE}${rawSubPath.startsWith('/') ? '' : '/'}${rawSubPath}`;
+
+          const args = [
+            '-s',
+            '-L',
+            '-m', '25',
+            '-A', USER_AGENT,
+            '-H', `Referer: ${MATURE_COMIC_BASE}/`,
+            '-H', 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            '-H', 'Accept-Language: id,en-US;q=0.9,en;q=0.8',
+            '--resolve', `komiktap.info:443:${MATURE_RESOLVE_IP}`,
+            targetUrl
+          ];
+
+          execFile('curl.exe', args, { maxBuffer: 15 * 1024 * 1024 }, (err, stdout) => {
+            if (err) {
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+              res.end(`Komiktap Proxy Error: ${err.message}`);
+              return;
+            }
+
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.end(stdout);
+          });
+          return;
+        }
+
+        if (!req.url.startsWith('/proxy-film')) {
           return next();
         }
 

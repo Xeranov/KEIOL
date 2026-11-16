@@ -153,6 +153,8 @@ export class MobilePlayer {
   private loadingOverlayEl: HTMLElement | null = null;
   private loadingTitleEl: HTMLElement | null = null;
   private loadingStatusEl: HTMLElement | null = null;
+  private loadingBarFillEl: HTMLElement | null = null;
+  private loadingPercentEl: HTMLElement | null = null;
   private skip85sBtnEl: HTMLElement | null = null;
 
   // Header Elements
@@ -228,6 +230,8 @@ export class MobilePlayer {
     this.loadingOverlayEl = document.getElementById('player-loading-overlay');
     this.loadingTitleEl = document.getElementById('player-loading-title');
     this.loadingStatusEl = document.getElementById('player-loading-status');
+    this.loadingBarFillEl = document.getElementById('player-loading-bar-fill');
+    this.loadingPercentEl = document.getElementById('player-loading-percent');
     this.skip85sBtnEl = document.getElementById('btn-skip-85s');
 
     this.backBtnEl = document.getElementById('btn-player-back');
@@ -510,15 +514,20 @@ export class MobilePlayer {
       }
     }
 
-    // Reset video surface
+    // Reset video surface dan sembunyikan frame sebelumnya
     if (this.videoEl) {
+      this.videoEl.style.opacity = '0';
       this.videoEl.pause();
+      while (this.videoEl.firstChild) {
+        this.videoEl.removeChild(this.videoEl.firstChild);
+      }
       this.videoEl.removeAttribute('src');
+      this.videoEl.src = '';
       this.videoEl.load();
     }
 
-    // Tampilkan loading screen segera saat membuka player
-    this.showLoading(options.title || 'Memuat Video', 'Menghubungkan ke siaran langsung...');
+    // Tampilkan loading screen dengan progress bar segera saat membuka player
+    this.showLoadingProgress(options.title || 'Memuat Video', 'Menghubungkan ke siaran langsung...', 35);
 
     // Otomatis aktifkan fullscreen saat tayangan diputar
     this.enterFullscreen();
@@ -685,15 +694,32 @@ export class MobilePlayer {
     }
 
     if (this.videoEl) {
+      this.videoEl.style.opacity = '0';
       this.videoEl.pause();
+      while (this.videoEl.firstChild) {
+        this.videoEl.removeChild(this.videoEl.firstChild);
+      }
       this.videoEl.removeAttribute('src');
+      this.videoEl.src = '';
       this.videoEl.load();
     }
 
     if (this.iframeEl) {
+      this.iframeEl.removeAttribute('src');
       this.iframeEl.src = 'about:blank';
       this.iframeEl.classList.add('hidden');
     }
+
+    if (this.titleEl) this.titleEl.textContent = '';
+    if (this.subtitleEl) this.subtitleEl.textContent = '';
+    if (this.timeCurrentEl) this.timeCurrentEl.textContent = '00:00';
+    if (this.timeDurationEl) this.timeDurationEl.textContent = '00:00';
+    if (this.scrubberEl) this.scrubberEl.value = '0';
+    if (this.scrubberProgressEl) this.scrubberProgressEl.style.width = '0%';
+    if (this.subtitleDisplayEl) this.subtitleDisplayEl.innerHTML = '';
+    this.externalSubtitles = [];
+    this.activeSubtitleTrackId = 'off';
+    this.currentOptions = null;
 
     if (this.quickSettings?.isOpen()) {
       this.quickSettings.close();
@@ -870,14 +896,64 @@ export class MobilePlayer {
   }
 
   /**
-   * Loading Screen Overlay Management (Clean Centered Spinner, No Blur, No Screen Block)
+   * Loading Screen Overlay Management with Progress Bar & Percentage
    */
-  public showLoading(_title?: string, _status?: string): void {
-    this.loadingOverlayEl?.classList.remove('hidden');
+  public showLoadingProgress(title: string, status: string, percent: number = 15): void {
+    if (this.containerEl) {
+      this.containerEl.classList.remove('hidden');
+    }
+    if (this.loadingOverlayEl) {
+      this.loadingOverlayEl.classList.remove('hidden');
+    }
+    if (this.loadingTitleEl) {
+      this.loadingTitleEl.textContent = title || 'Memuat Tayangan';
+    }
+    if (this.loadingStatusEl) {
+      this.loadingStatusEl.textContent = status || 'Menghubungkan...';
+    }
+    const safePercent = Math.min(100, Math.max(5, Math.round(percent)));
+    if (this.loadingBarFillEl) {
+      this.loadingBarFillEl.style.width = `${safePercent}%`;
+    }
+    if (this.loadingPercentEl) {
+      this.loadingPercentEl.textContent = `${safePercent}%`;
+    }
+    if (this.videoEl) {
+      this.videoEl.style.opacity = '0';
+    }
+    this.enterFullscreen();
+  }
+
+  public updateLoadingProgress(status: string, percent: number): void {
+    if (this.loadingStatusEl) {
+      this.loadingStatusEl.textContent = status;
+    }
+    const safePercent = Math.min(100, Math.max(5, Math.round(percent)));
+    if (this.loadingBarFillEl) {
+      this.loadingBarFillEl.style.width = `${safePercent}%`;
+    }
+    if (this.loadingPercentEl) {
+      this.loadingPercentEl.textContent = `${safePercent}%`;
+    }
+  }
+
+  public showLoading(title?: string, status?: string): void {
+    this.showLoadingProgress(title || 'Memuat Video', status || 'Menghubungkan ke siaran...', 35);
   }
 
   public hideLoading(): void {
-    this.loadingOverlayEl?.classList.add('hidden');
+    if (this.loadingBarFillEl) {
+      this.loadingBarFillEl.style.width = '100%';
+    }
+    if (this.loadingPercentEl) {
+      this.loadingPercentEl.textContent = '100%';
+    }
+    setTimeout(() => {
+      this.loadingOverlayEl?.classList.add('hidden');
+      if (this.videoEl) {
+        this.videoEl.style.opacity = '1';
+      }
+    }, 250);
   }
 
   /**
