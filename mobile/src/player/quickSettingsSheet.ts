@@ -3,6 +3,8 @@
  * YouTube style bottom sheet modal for playback speed, quality, subtitles, audio tracks, and AniSkip
  */
 
+import { subtitleSettingsManager } from './subtitleSettings';
+
 export interface QualityLevel {
   index: number;
   height: number;
@@ -40,7 +42,7 @@ export interface QuickSettingsCallbacks {
   setAutoAniSkip: (enabled: boolean) => void;
 }
 
-type SheetView = 'root' | 'speed' | 'quality' | 'subtitle' | 'audio';
+type SheetView = 'root' | 'speed' | 'quality' | 'subtitle' | 'audio' | 'sub-style';
 
 const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0];
 
@@ -193,6 +195,9 @@ export class QuickSettingsSheet {
         break;
       case 'audio':
         this.renderAudioMenu();
+        break;
+      case 'sub-style':
+        this.renderSubtitleStyleMenu();
         break;
     }
   }
@@ -421,7 +426,34 @@ export class QuickSettingsSheet {
       this.menuListEl?.appendChild(btn);
     });
 
-    // 3. Tombol Impor File Subtitle
+    // 3. Tombol Kustomisasi Tampilan Subtitle (Desktop Parity)
+    const styleBtn = document.createElement('button');
+    styleBtn.className = 'settings-option-item';
+    styleBtn.style.color = '#38bdf8';
+    styleBtn.style.fontWeight = '600';
+    styleBtn.innerHTML = `
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="m4.93 4.93 4.24 4.24"></path>
+          <path d="m14.83 9.17 4.24-4.24"></path>
+          <path d="m14.83 14.83 4.24 4.24"></path>
+          <path d="m9.17 14.83-4.24 4.24"></path>
+          <circle cx="12" cy="12" r="4"></circle>
+        </svg>
+        <span>🎨 Kustomisasi Tampilan Subtitle</span>
+      </div>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="9 18 15 12 9 6"></polyline>
+      </svg>
+    `;
+    styleBtn.addEventListener('click', () => {
+      this.currentView = 'sub-style';
+      this.render();
+    });
+    this.menuListEl?.appendChild(styleBtn);
+
+    // 4. Tombol Impor File Subtitle
     const importBtn = document.createElement('button');
     importBtn.className = 'settings-option-item';
     importBtn.style.color = '#e50914';
@@ -434,7 +466,7 @@ export class QuickSettingsSheet {
     });
     this.menuListEl?.appendChild(importBtn);
 
-    // 4. Pengaturan Offset / Delay Subtitle (-5s s.d +5s)
+    // 5. Pengaturan Offset / Delay Subtitle (-5s s.d +5s)
     const offset = this.callbacks.getSubtitleOffset();
     const offsetRow = document.createElement('div');
     offsetRow.className = 'subtitle-stepper-row';
@@ -504,9 +536,174 @@ export class QuickSettingsSheet {
   }
 
   /**
+   * Render Submenu Kustomisasi Tampilan Subtitle (Desktop Parity)
+   */
+  private renderSubtitleStyleMenu(): void {
+    this.renderHeaderWithBack('Kustomisasi Subtitle', () => {
+      this.currentView = 'subtitle';
+      this.render();
+    });
+
+    if (!this.menuListEl) return;
+
+    // 1. Live Subtitle Preview Container
+    const previewWrapper = document.createElement('div');
+    previewWrapper.className = 'sub-style-preview-container';
+    previewWrapper.innerHTML = `
+      <div class="sub-style-preview-stage">
+        <span id="sub-style-preview-text">Contoh Teks Subtitle KEIOL</span>
+      </div>
+    `;
+    this.menuListEl.appendChild(previewWrapper);
+
+    const previewTextEl = previewWrapper.querySelector('#sub-style-preview-text') as HTMLElement;
+    const updatePreview = () => {
+      if (previewTextEl) {
+        subtitleSettingsManager.applyToElement(previewTextEl, true);
+      }
+    };
+    updatePreview();
+
+    const current = subtitleSettingsManager.getSettings();
+
+    // Group 1: Ukuran Huruf (Font Size)
+    const sizeOptions = [
+      { label: '50%', value: 50 },
+      { label: '75%', value: 75 },
+      { label: '100%', value: 100 },
+      { label: '125%', value: 125 },
+      { label: '150%', value: 150 },
+      { label: '200%', value: 200 },
+    ];
+    this.addPillGroup('Ukuran Huruf', sizeOptions, current.fontSize, (val) => {
+      subtitleSettingsManager.updateSetting('fontSize', val);
+      updatePreview();
+    });
+
+    // Group 2: Warna Teks (Font Color)
+    const colorOptions = [
+      { label: 'Putih', value: '#ffffff', colorDot: '#ffffff' },
+      { label: 'Kuning', value: '#ffff00', colorDot: '#ffff00' },
+      { label: 'Hijau', value: '#00ff00', colorDot: '#00ff00' },
+      { label: 'Cyan', value: '#00ffff', colorDot: '#00ffff' },
+      { label: 'Merah', value: '#ff0000', colorDot: '#ff0000' },
+    ];
+    this.addPillGroup('Warna Teks', colorOptions, current.fontColor.toLowerCase(), (val) => {
+      subtitleSettingsManager.updateSetting('fontColor', val);
+      updatePreview();
+    });
+
+    // Group 3: Gaya Tepi (Edge Style)
+    const edgeOptions = [
+      { label: 'Bayangan', value: 'drop-shadow' },
+      { label: 'Garis Luar', value: 'outline' },
+      { label: 'Timbul', value: 'raised' },
+      { label: 'Tenggelam', value: 'depressed' },
+      { label: 'Tanpa Efek', value: 'none' },
+    ];
+    this.addPillGroup('Gaya Tepi', edgeOptions, current.edgeStyle, (val) => {
+      subtitleSettingsManager.updateSetting('edgeStyle', val);
+      updatePreview();
+    });
+
+    // Group 4: Latar Belakang (Background)
+    const bgOptions = [
+      { label: 'Hitam 75%', value: '#000000:75' },
+      { label: 'Hitam 100%', value: '#000000:100' },
+      { label: 'Transparan', value: 'none:0' },
+      { label: 'Biru 75%', value: '#0000ff:75' },
+    ];
+    const currentBgKey = `${current.backgroundColor.toLowerCase()}:${current.backgroundOpacity}`;
+    this.addPillGroup('Latar Belakang', bgOptions, currentBgKey, (val) => {
+      const parts = String(val).split(':');
+      const hex = parts[0];
+      const op = parseInt(parts[1], 10) || 0;
+      subtitleSettingsManager.updateAll({
+        backgroundColor: hex,
+        backgroundOpacity: op,
+      });
+      updatePreview();
+    });
+
+    // Group 5: Jenis Huruf (Font Family)
+    const fontOptions = [
+      { label: 'Default', value: 'proportional-sans' },
+      { label: 'Monospace', value: 'monospace-sans' },
+      { label: 'Serif', value: 'proportional-serif' },
+      { label: 'Casual', value: 'casual' },
+      { label: 'Cursive', value: 'cursive' },
+    ];
+    this.addPillGroup('Jenis Huruf', fontOptions, current.fontFamily, (val) => {
+      subtitleSettingsManager.updateSetting('fontFamily', val);
+      updatePreview();
+    });
+
+    // Group 6: Tombol Reset ke Default
+    const resetWrapper = document.createElement('div');
+    resetWrapper.style.padding = '12px 14px 24px 14px';
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'sub-reset-btn';
+    resetBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+      <span>Reset ke Pengaturan Default</span>
+    `;
+    resetBtn.addEventListener('click', () => {
+      subtitleSettingsManager.resetToDefaults();
+      this.render();
+    });
+    resetWrapper.appendChild(resetBtn);
+    this.menuListEl.appendChild(resetWrapper);
+  }
+
+  private addPillGroup<T extends string | number>(
+    title: string,
+    options: Array<{ label: string; value: T; colorDot?: string }>,
+    currentValue: T,
+    onSelect: (val: T) => void
+  ): void {
+    if (!this.menuListEl) return;
+
+    const groupEl = document.createElement('div');
+    groupEl.className = 'sub-setting-group';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'sub-setting-title';
+    titleEl.textContent = title;
+    groupEl.appendChild(titleEl);
+
+    const pillsRow = document.createElement('div');
+    pillsRow.className = 'sub-pills-row';
+
+    options.forEach((opt) => {
+      const isSelected = opt.value === currentValue;
+      const pillBtn = document.createElement('button');
+      pillBtn.className = `sub-pill-btn ${isSelected ? 'active' : ''}`;
+
+      let dotHtml = '';
+      if (opt.colorDot) {
+        dotHtml = `<span class="sub-color-dot" style="background-color: ${opt.colorDot};"></span>`;
+      }
+      pillBtn.innerHTML = `${dotHtml}<span>${opt.label}</span>`;
+
+      pillBtn.addEventListener('click', () => {
+        pillsRow.querySelectorAll('.sub-pill-btn').forEach((p) => p.classList.remove('active'));
+        pillBtn.classList.add('active');
+        onSelect(opt.value);
+      });
+      pillsRow.appendChild(pillBtn);
+    });
+
+    groupEl.appendChild(pillsRow);
+    this.menuListEl.appendChild(groupEl);
+  }
+
+  /**
    * Helper Header dengan Tombol Kembali
    */
-  private renderHeaderWithBack(title: string): void {
+  private renderHeaderWithBack(title: string, onBack?: () => void): void {
     if (this.titleEl) {
       this.titleEl.innerHTML = '';
       const backBtn = document.createElement('button');
@@ -518,8 +715,12 @@ export class QuickSettingsSheet {
         <span>${title}</span>
       `;
       backBtn.addEventListener('click', () => {
-        this.currentView = 'root';
-        this.render();
+        if (onBack) {
+          onBack();
+        } else {
+          this.currentView = 'root';
+          this.render();
+        }
       });
       this.titleEl.appendChild(backBtn);
     }

@@ -10,6 +10,7 @@ import { Capacitor } from '@capacitor/core';
 import { PlayerGestures } from './playerGestures';
 import { QuickSettingsSheet, type QualityLevel, type AudioTrackItem, type SubtitleTrackItem } from './quickSettingsSheet';
 import { parseSubtitleText, getActiveSubtitleText, type SubtitleCue } from './subtitleParser';
+import { subtitleSettingsManager } from './subtitleSettings';
 import { historyStorage } from '../storage/historyStorage';
 import { aniSkipService } from '../services/aniSkipService';
 import { httpClient } from '../services/httpClient';
@@ -226,6 +227,7 @@ export class MobilePlayer {
     this.videoEl = document.getElementById('main-video') as HTMLVideoElement;
     this.iframeEl = document.getElementById('main-iframe') as HTMLIFrameElement;
     this.subtitleDisplayEl = document.getElementById('subtitle-display');
+    subtitleSettingsManager.applyToDisplay();
     this.controlsEl = document.getElementById('player-controls');
     this.unlockBtnEl = document.getElementById('btn-unlock-screen');
     this.loadingOverlayEl = document.getElementById('player-loading-overlay');
@@ -465,6 +467,7 @@ export class MobilePlayer {
     this.externalSubtitles = [];
     this.activeSubtitleTrackId = 'off';
     this.subtitleOffsetSeconds = 0;
+    subtitleSettingsManager.applyToDisplay();
 
     // Tampilkan container player
     if (this.containerEl) {
@@ -545,10 +548,11 @@ export class MobilePlayer {
     // Otomatis aktifkan fullscreen saat tayangan diputar
     this.enterFullscreen();
 
-    // Inisialisasi Stream (HLS, Direct MP4, atau Iframe Embed)
-    const isIframe = options.streamType === 'iframe' ||
+    // Inisialisasi Stream (HLS atau Direct MP4). Jangan pernah memuat halaman artikel / web source.
+    const isWebPage = options.videoUrl.includes('/episode/') || options.videoUrl.includes('otakudesu.blog') || options.videoUrl.startsWith('/watch/');
+    const isIframe = !isWebPage && (options.streamType === 'iframe' ||
       (!options.videoUrl.includes('.m3u8') && !options.videoUrl.includes('.mp4') &&
-       (options.videoUrl.includes('embed') || options.videoUrl.includes('desustream') || options.videoUrl.includes('/beta/')));
+       (options.videoUrl.includes('embed') || options.videoUrl.includes('desustream') || options.videoUrl.includes('/beta/'))));
 
     const effectiveUrl = httpClient.resolveMediaUrl(options.videoUrl, isIframe);
 
@@ -635,6 +639,8 @@ export class MobilePlayer {
           });
           if (this.hls) {
             this.hls.currentLevel = maxLevelIdx;
+            this.hls.loadLevel = maxLevelIdx;
+            this.hls.nextLevel = maxLevelIdx;
           }
         }
         this.videoEl?.play().catch(() => {
@@ -1203,21 +1209,8 @@ export class MobilePlayer {
   private onVideoError(e: Event): void {
     if (this.isClosed || !this.isOpen()) return;
     console.error('Terjadi kesalahan pada elemen video:', e);
-    // If an embed / iframe fallback is available and not currently shown, switch to iframe
-    const fallbackUrl = this.currentOptions?.episodeUrl;
-    if (fallbackUrl && this.iframeEl && this.iframeEl.classList.contains('hidden')) {
-      console.warn('Direct playback failed, switching to iframe fallback:', fallbackUrl);
-      if (this.videoEl) {
-        this.videoEl.pause();
-        this.videoEl.removeAttribute('src');
-        this.videoEl.classList.add('hidden');
-      }
-      this.iframeEl.classList.remove('hidden');
-      this.iframeEl.src = httpClient.resolveMediaUrl(fallbackUrl, true);
-      setTimeout(() => this.hideLoading(), 1500);
-      return;
-    }
-    this.showLoading('Gagal Memuat Video', 'Server siaran tidak merespons atau sedang sibuk.');
+    // Tampilkan pesan error dan opsi coba lagi, jangan pernah memuat web source ke dalam player
+    this.showLoading('Gagal Memuat Video', 'Server siaran tidak merespons atau sedang sibuk. Silakan coba kembali.');
   }
 
   private updatePlayPauseIcon(isPlaying: boolean): void {
@@ -1365,10 +1358,13 @@ export class MobilePlayer {
     if (trackId === 'off') {
       if (this.subtitleDisplayEl) this.subtitleDisplayEl.textContent = '';
       this.showToast('Subtitle Dinonaktifkan');
-    } else if (trackId === 'external') {
-      this.showToast('Subtitle Eksternal Aktif');
     } else {
-      this.showToast(`Subtitle: ${trackId}`);
+      subtitleSettingsManager.applyToDisplay();
+      if (trackId === 'external') {
+        this.showToast('Subtitle Eksternal Aktif');
+      } else {
+        this.showToast(`Subtitle: ${trackId}`);
+      }
     }
   }
 

@@ -18,13 +18,13 @@ import {
 const API_BASE = 'https://z2.idlixku.com/api';
 const REFERER = 'https://z2.idlixku.com/';
 
-// Default anonymous guest session credentials for stream unlock
+// Default anonymous account credentials for 1080p stream unlock (Desktop parity)
 const ANON_CREDENTIALS = {
   identifier: 'keioluser74880',
   password: 'KeiolPass2026!'
 };
 
-const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; did=9d221dda491d477d95b6f7a3c4289cdf; refresh_token=I2yx7nGVwhOVi2BM3nN_O92TT1ZtTT2TJLyA2V_SA-M; access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODA1NjA3LCJpYXQiOjE3OTQ4MDQ3MDd9.cgTK6j91wyfCnNZGr38DkAfwnesMPzFZjwF-pXjAUbs';
+const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU; access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzkyNjgyMjkzLCJpYXQiOjE3OTI2ODEzOTN9.IMQhS9UG1VgqSdzDBkNkOTAiGYYvQuUXdm5ncuvwn0A';
 
 export interface CatalogFilterParams {
   page?: number;
@@ -48,7 +48,7 @@ class FilmSeriesService {
 
   private ensureSessionCookie(): void {
     const existing = httpClient.getCookieString();
-    if (!existing || !existing.includes('did=') || !existing.includes('refresh_token=')) {
+    if (!existing || !existing.includes('did=') || !existing.includes('refresh_token=') || !existing.includes('access_token=')) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
     }
   }
@@ -110,6 +110,9 @@ class FilmSeriesService {
       this.ensureSessionCookie();
       const res = await this.request('/auth/refresh?bootstrap=0', { method: 'POST' });
       if (res && res.user) {
+        if (res.access_token || res.token) {
+          httpClient.setCookie('access_token', res.access_token || res.token);
+        }
         return res;
       }
     } catch (_) {}
@@ -118,12 +121,13 @@ class FilmSeriesService {
 
   public async ensureAuthenticatedSession(): Promise<boolean> {
     try {
+      this.ensureSessionCookie();
       const me = await this.getCurrentUser();
-      if (me && (me.id || me.username)) {
+      if (me && (me.id || me.username) && me.role !== 'guest') {
         return true;
       }
       const refreshed = await this.refreshSession();
-      if (refreshed && refreshed.user) {
+      if (refreshed && refreshed.user && refreshed.user.role !== 'guest') {
         return true;
       }
       const loginRes = await this.login(ANON_CREDENTIALS.identifier, ANON_CREDENTIALS.password);
@@ -143,6 +147,15 @@ class FilmSeriesService {
     if (res && res.error) {
       throw new Error(res.error);
     }
+    // Extract access_token & refresh_token if returned in response body
+    if (res?.access_token || res?.token || res?.accessToken) {
+      httpClient.setCookie('access_token', res.access_token || res.token || res.accessToken);
+    }
+    if (res?.refresh_token || res?.refreshToken) {
+      httpClient.setCookie('refresh_token', res.refresh_token || res.refreshToken);
+    }
+    httpClient.setCookie('has_session', '1');
+    httpClient.setCookie('has_access', '1');
     this.cache.clear();
     const user = await this.getCurrentUser();
     return { success: true, user: user || res };

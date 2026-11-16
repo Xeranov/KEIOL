@@ -116,15 +116,16 @@ class HttpClient {
     } catch (_) {}
   }
 
-  private captureResponseCookies(headers: Record<string, string>): void {
+  private captureResponseCookies(headers: Record<string, any>): void {
     if (!headers) return;
-    // Check for Set-Cookie header variants
-    const setCookie = headers['set-cookie'] || headers['Set-Cookie'] || headers['SET-COOKIE'];
-    if (setCookie) {
-      if (Array.isArray(setCookie)) {
-        setCookie.forEach(c => this.setCookieString(c));
-      } else if (typeof setCookie === 'string') {
-        this.setCookieString(setCookie);
+    // Check all case-insensitive Set-Cookie header variants
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() === 'set-cookie') {
+        if (Array.isArray(value)) {
+          value.forEach(c => this.setCookieString(String(c)));
+        } else if (typeof value === 'string') {
+          this.setCookieString(value);
+        }
       }
     }
   }

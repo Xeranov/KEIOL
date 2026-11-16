@@ -113,6 +113,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Helper to determine if a URL is already a resolved, playable direct media stream
+  const isPlayableStream = (url: string): boolean => {
+    if (!url || typeof url !== 'string') return false;
+    if (url.includes('test-streams.mux.dev')) return false;
+    // If it's an article/page URL or API endpoint, it requires resolution
+    if (url.startsWith('/watch/') || url.includes('/episode/') || url.includes('otakudesu.blog') || url.includes('anichin.ro') || url.includes('idlixku.com')) {
+      return false;
+    }
+    // Must be a direct media stream URL (m3u8, mp4, etc.)
+    return url.includes('.m3u8') || url.includes('.mp4') || url.includes('.webm') || url.includes('.mkv') ||
+           url.includes('cdn.odcloud.net') || url.includes('pixeldrain.com/api/file') || url.includes('yourupload.com') ||
+           url.includes('googleusercontent.com') || url.includes('googlevideo.com');
+  };
+
   // Global media play event listener (Real live streaming data, zero mock)
   window.addEventListener('keiol-play-media', (async (e: CustomEvent) => {
     const detail = e.detail;
@@ -122,22 +136,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const media = detail.media;
     let videoUrl = detail.streamUrl || '';
     let subtitleText = '';
-    let episodeUrl = '';
+    let episodeUrl = detail.episodeUrl || '';
 
-    const episode = media.episodes?.find((ep: any) => ep.id === detail.episodeId || ep.slug === detail.episodeId) || media.episodes?.[0];
+    const episode = media.episodes?.find((ep: any, idx: number) =>
+      ep.id === detail.episodeId ||
+      ep.slug === detail.episodeId ||
+      ep.url === detail.episodeId ||
+      ep.url === detail.episodeUrl ||
+      String(idx) === String(detail.episodeId)
+    ) || media.episodes?.[0];
+
     if (episode) {
       videoUrl = episode.streamUrl || '';
       subtitleText = episode.title || `Episode ${episode.number || 1}`;
-      episodeUrl = episode.url || episode.id || '';
+      episodeUrl = episode.url || episode.id || episodeUrl;
     } else {
       subtitleText = media.type === 'movie' ? 'Film Lengkap' : 'Episode Terbaru';
-      episodeUrl = media.url || media.id || '';
+      episodeUrl = media.url || media.id || episodeUrl;
     }
 
     // Resolusi siaran live asli jika belum ada stream URL langsung
     let resolvedStreamType: 'direct' | 'hls' | 'iframe' | null = null;
     let streamSubtitles: any[] = [];
-    if (!videoUrl || videoUrl.includes('test-streams.mux.dev')) {
+    if (!isPlayableStream(videoUrl)) {
       // Buka player loading screen dengan progress bar segera saat user meng-klik film
       mobilePlayer.showLoadingProgress(media.title, 'Menghubungkan ke siaran langsung...', 15);
 
@@ -145,15 +166,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
           const isMovie = media.type === 'movie';
           const contentType = isMovie ? 'movie' : 'episode';
-          let contentId = isMovie ? (media.id || media.slug) : episode?.id;
+          let rawId = isMovie ? (media.id || media.slug) : (episode?.id || media.id || media.slug);
+          let contentId = String(rawId || '').replace(/^\/(?:movie|series|watch)\//, '');
 
           if (thisRequestId !== currentPlayRequestId) return;
           mobilePlayer.updateLoadingProgress('Menginisiasi sesi streaming 1080p...', 30);
 
           // If series and no specific episode was chosen, resolve season 1 episode 1
-          if (!isMovie && !contentId) {
+          if (!isMovie && (!contentId || contentId.includes('-1'))) {
             try {
-              const seasonData = await filmSeriesService.getSeasonEpisodes(media.slug || media.id, 1);
+              const cleanSlug = (media.slug || media.id || '').replace(/^\/(?:series|watch)\//, '');
+              const seasonData = await filmSeriesService.getSeasonEpisodes(cleanSlug, 1);
               if (thisRequestId !== currentPlayRequestId) return;
               const eps = seasonData?.season?.episodes || seasonData?.episodes || [];
               if (eps.length > 0) {
@@ -163,7 +186,6 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (epErr) {
               console.warn('Gagal mengambil episode pertama serial:', epErr);
             }
-            if (!contentId) contentId = media.id || media.slug;
           }
 
           if (thisRequestId !== currentPlayRequestId) return;
@@ -189,7 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // Anime atau Donghua
           if (thisRequestId !== currentPlayRequestId) return;
           mobilePlayer.updateLoadingProgress('Mengambil rincian episode...', 35);
-          let epTargetUrl = episode?.url;
+          let epTargetUrl = detail.episodeUrl || episode?.url;
           if (!epTargetUrl) {
             const fullDetail = await animeDonghuaService.getDetail(media.url || media.slug);
             if (thisRequestId !== currentPlayRequestId) return;
@@ -215,11 +237,16 @@ document.addEventListener('DOMContentLoaded', () => {
               videoUrl = streamSource.streamUrl;
               resolvedStreamType = streamSource.streamType;
             } else if (streamSource && streamSource.embedUrl) {
-              videoUrl = streamSource.embedUrl;
-              resolvedStreamType = 'iframe';
+              // Extract direct stream from embed
+              const direct = await animeDonghuaService.resolveDesuStream(streamSource.embedUrl);
+              if (direct) {
+                videoUrl = direct;
+                resolvedStreamType = direct.includes('.m3u8') ? 'hls' : 'direct';
+              } else {
+                throw new Error('Link streaming langsung tidak dapat diekstrak.');
+              }
             } else {
-              videoUrl = epTargetUrl;
-              resolvedStreamType = 'iframe';
+              throw new Error('Server video sedang offline atau dalam pemeliharaan.');
             }
           }
         }

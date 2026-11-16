@@ -1157,7 +1157,7 @@ class AnimeDonghuaService {
     return null;
   }
 
-  private async resolveDesuStream(embedUrl: string): Promise<string | null> {
+  public async resolveDesuStream(embedUrl: string): Promise<string | null> {
     if (!embedUrl) return null;
 
     if (embedUrl.includes('vidhide') || embedUrl.includes('odvidhide')) {

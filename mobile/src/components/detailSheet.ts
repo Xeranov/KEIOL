@@ -127,11 +127,11 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
         item.rating = details.score || item.rating;
         const rawEpisodes = details.episodeList || details.episodes || [];
         item.episodes = rawEpisodes.map((ep: any, idx: number) => ({
-          id: ep.url || `${item.id}-ep${idx + 1}`,
+          id: ep.url || ep.slug || `${item.id}-ep${idx + 1}`,
           number: idx + 1,
           title: ep.title,
           url: ep.url,
-          streamUrl: ep.url,
+          streamUrl: '',
           duration: '24m',
           thumbnail: item.backdrop || item.poster
         }));
@@ -169,7 +169,7 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
               thumbnail: ep.stillPath
                 ? (ep.stillPath.startsWith('http') ? ep.stillPath : `https://image.tmdb.org/t/p/w300${ep.stillPath}`)
                 : (item.backdrop || item.poster),
-              streamUrl: ep.url || `/watch/series/${cleanSlug}/${ep.episodeNumber || ep.episode_number || 1}`
+              streamUrl: ''
             }));
           } else {
             // Sediakan minimal 1 playable episode agar UI tidak macet
@@ -180,7 +180,7 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
               duration: '45m',
               overview: item.synopsis || 'Putar episode perdana',
               thumbnail: item.backdrop || item.poster,
-              streamUrl: `/watch/series/${cleanSlug}/1`
+              streamUrl: ''
             }];
           }
           renderSheetContent(container, item);
@@ -193,7 +193,7 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
             duration: '45m',
             overview: item.synopsis || 'Putar episode perdana',
             thumbnail: item.backdrop || item.poster,
-            streamUrl: `/watch/series/${cleanSlug}/1`
+            streamUrl: ''
           }];
           renderSheetContent(container, item);
         }
@@ -220,7 +220,7 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
           duration: item.duration || 'Full Movie',
           overview: item.synopsis || (item as any).overview || '',
           thumbnail: item.backdrop || item.poster,
-          streamUrl: `/watch/movie/${item.id || cleanSlug}`
+          streamUrl: ''
         }];
         renderSheetContent(container, item);
       }
@@ -435,8 +435,9 @@ function attachEventHandlers(container: HTMLElement, item: MediaItem, episodes: 
         return;
       }
       const epId = card.getAttribute('data-ep-id');
+      const epUrl = card.getAttribute('data-ep-url');
       closeDetailSheet();
-      dispatchPlayEvent(item, epId);
+      dispatchPlayEvent(item, epId, epUrl);
     });
   });
 
@@ -507,15 +508,16 @@ function attachEpisodeRowListeners(container: Element, item: MediaItem): void {
         return;
       }
       const epId = card.getAttribute('data-ep-id');
+      const epUrl = card.getAttribute('data-ep-url');
       closeDetailSheet();
-      dispatchPlayEvent(item, epId);
+      dispatchPlayEvent(item, epId, epUrl);
     });
   });
 }
 
-function dispatchPlayEvent(item: MediaItem, episodeId?: string | null): void {
+function dispatchPlayEvent(item: MediaItem, episodeId?: string | null, episodeUrl?: string | null): void {
   window.dispatchEvent(new CustomEvent('keiol-play-media', {
-    detail: { media: item, episodeId }
+    detail: { media: item, episodeId, episodeUrl }
   }));
 }
 
