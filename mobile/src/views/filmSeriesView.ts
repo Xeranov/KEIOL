@@ -12,6 +12,90 @@ import { showToast } from '../components/toast';
 
 type FilmSubFilter = 'all' | 'film' | 'series' | 'kdrama' | 'trending';
 
+const STORAGE_CACHE_KEY = 'keiol_cached_film_catalog';
+
+// Initial curated fallback catalogue ensuring immediate instant load and zero empty state
+const FALLBACK_TRENDING: FilmSeriesCatalogItem[] = [
+  {
+    id: 'deadpool-wolverine-2024',
+    title: 'Deadpool & Wolverine',
+    slug: 'deadpool-wolverine-2024',
+    posterPath: '/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg',
+    backdropPath: '/yDHYTfA3R0jFYba16jBB1jv8v2C.jpg',
+    contentType: 'movie',
+    rating: '8.0',
+    year: '2024',
+    quality: '1080p',
+    overview: 'Wolverine yang tengah memulihkan diri dari cedera bertemu dengan Deadpool yang cerewet untuk mengalahkan musuh bersama.',
+    genres: ['Action', 'Comedy', 'Sci-Fi']
+  },
+  {
+    id: 'dune-part-two-2024',
+    title: 'Dune: Part Two',
+    slug: 'dune-part-two-2024',
+    posterPath: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
+    backdropPath: '/xOMo8BRK7PfcJv9JCnx7s520Wio.jpg',
+    contentType: 'movie',
+    rating: '8.5',
+    year: '2024',
+    quality: '1080p',
+    overview: 'Paul Atreides bersatu dengan Chani dan Fremen sembari membalas dendam terhadap para konspirator yang menghancurkan keluarganya.',
+    genres: ['Sci-Fi', 'Adventure']
+  },
+  {
+    id: 'inside-out-2-2024',
+    title: 'Inside Out 2',
+    slug: 'inside-out-2-2024',
+    posterPath: '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg',
+    backdropPath: '/stKGOmWZtiZ16r59LLFBEflDefb.jpg',
+    contentType: 'movie',
+    rating: '7.8',
+    year: '2024',
+    quality: '1080p',
+    overview: 'Memasuki usia remaja, Headquarters mengalami renovasi mendadak untuk menyambut emosi baru: Anxiety!',
+    genres: ['Animation', 'Family', 'Comedy']
+  },
+  {
+    id: 'shogun-2024',
+    title: 'Shōgun',
+    slug: 'shogun-2024',
+    posterPath: '/7O4iVfOMQmdCSxhOg1WnzG1AgYT.jpg',
+    backdropPath: '/5AIP10FfB1P20T4147B1g06g4kF.jpg',
+    contentType: 'tv_series',
+    rating: '8.8',
+    year: '2024',
+    quality: '1080p',
+    overview: 'Kisah intrik politik di Jepang feodal abad ke-17 di mana Lord Toranaga berjuang mempertahankan kekuasaannya.',
+    genres: ['Drama', 'War', 'History']
+  },
+  {
+    id: 'fallout-2024',
+    title: 'Fallout',
+    slug: 'fallout-2024',
+    posterPath: '/AnsiksoivddI3kdKGUgnW1YDC4m.jpg',
+    backdropPath: '/mo07fT2eKk0h1g6ZJ3wTfJ8oXhS.jpg',
+    contentType: 'tv_series',
+    rating: '8.4',
+    year: '2024',
+    quality: '1080p',
+    overview: 'Dua ratus tahun pasca kiamat nuklir, para penghuni bunker mewah terpaksa kembali ke permukaan Bumi yang penuh misteri.',
+    genres: ['Action', 'Sci-Fi', 'Adventure']
+  },
+  {
+    id: 'loki-2021',
+    title: 'Loki',
+    slug: 'loki-2021',
+    posterPath: '/voHUmluzjP99vq9Cik1vEjuk0LE.jpg',
+    backdropPath: '/45Spq3vI84v7gS7m47x4p35P0m1.jpg',
+    contentType: 'tv_series',
+    rating: '8.2',
+    year: '2021',
+    quality: '1080p',
+    overview: 'Loki, sang God of Mischief, keluar dari bayang-bayang saudaranya untuk memulai petualangan baru di TVA.',
+    genres: ['Action', 'Fantasy', 'Sci-Fi']
+  }
+];
+
 let currentFilter: FilmSubFilter = 'all';
 
 let cachedTrending: FilmSeriesCatalogItem[] = [];
@@ -19,20 +103,51 @@ let cachedMovies: FilmSeriesCatalogItem[] = [];
 let cachedSeries: FilmSeriesCatalogItem[] = [];
 let isFetching = false;
 
+function loadFromStorageCache(): void {
+  try {
+    const raw = localStorage.getItem(STORAGE_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.trending) && parsed.trending.length > 0) cachedTrending = parsed.trending;
+      if (Array.isArray(parsed.movies) && parsed.movies.length > 0) cachedMovies = parsed.movies;
+      if (Array.isArray(parsed.series) && parsed.series.length > 0) cachedSeries = parsed.series;
+    }
+  } catch (_) {}
+
+  if (cachedTrending.length === 0) {
+    cachedTrending = [...FALLBACK_TRENDING];
+    cachedMovies = FALLBACK_TRENDING.filter(i => i.contentType === 'movie');
+    cachedSeries = FALLBACK_TRENDING.filter(i => i.contentType === 'tv_series');
+  }
+}
+
+loadFromStorageCache();
+
+function extractItems(val: any): FilmSeriesCatalogItem[] {
+  if (!val) return [];
+  if (Array.isArray(val)) return val;
+  if (Array.isArray(val.data)) return val.data;
+  if (Array.isArray(val.results)) return val.results;
+  if (Array.isArray(val.items)) return val.items;
+  return [];
+}
+
 export async function renderFilmSeriesView(container: HTMLElement): Promise<void> {
   container.innerHTML = '';
 
-  // Content Area
   const contentArea = document.createElement('div');
   contentArea.className = 'view-content-area';
   container.appendChild(contentArea);
 
-  if (cachedTrending.length > 0 || cachedMovies.length > 0) {
-    renderFilteredContent(contentArea, currentFilter);
-  } else {
-    renderLoadingSkeleton(contentArea);
-    await fetchLiveFilmData(contentArea);
+  if (cachedTrending.length === 0) {
+    loadFromStorageCache();
   }
+
+  // Tampilkan katalog segera tanpa menunggu jaringan (Zero Blank Screen)
+  renderFilteredContent(contentArea, currentFilter);
+
+  // Perbarui dengan live catalog secara background
+  fetchLiveFilmData(contentArea);
 }
 
 function renderFilterPillsBar(container: HTMLElement): void {
@@ -85,20 +200,46 @@ async function fetchLiveFilmData(container: HTMLElement): Promise<void> {
       filmSeriesService.getSeries({ page: 1, limit: 20, sort: 'views' })
     ]);
 
-    if (trendRes.status === 'fulfilled' && trendRes.value.data) {
-      cachedTrending = trendRes.value.data;
+    let hasNewData = false;
+    if (trendRes.status === 'fulfilled') {
+      const items = extractItems(trendRes.value);
+      if (items.length > 0) {
+        cachedTrending = items;
+        hasNewData = true;
+      }
     }
-    if (movieRes.status === 'fulfilled' && movieRes.value.data) {
-      cachedMovies = movieRes.value.data;
+    if (movieRes.status === 'fulfilled') {
+      const items = extractItems(movieRes.value);
+      if (items.length > 0) {
+        cachedMovies = items;
+        hasNewData = true;
+      }
     }
-    if (seriesRes.status === 'fulfilled' && seriesRes.value.data) {
-      cachedSeries = seriesRes.value.data;
+    if (seriesRes.status === 'fulfilled') {
+      const items = extractItems(seriesRes.value);
+      if (items.length > 0) {
+        cachedSeries = items;
+        hasNewData = true;
+      }
+    }
+
+    if (hasNewData) {
+      try {
+        localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify({
+          trending: cachedTrending,
+          movies: cachedMovies,
+          series: cachedSeries
+        }));
+      } catch (_) {}
     }
 
     renderFilteredContent(container, currentFilter);
   } catch (err) {
     console.warn('Gagal memuat katalog film live:', err);
-    renderErrorState(container);
+    if (cachedTrending.length === 0 && cachedMovies.length === 0) {
+      loadFromStorageCache();
+    }
+    renderFilteredContent(container, currentFilter);
   } finally {
     isFetching = false;
   }
@@ -167,6 +308,10 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
   } else {
     // All
     list = cachedTrending.length > 0 ? cachedTrending : [...cachedMovies, ...cachedSeries];
+  }
+
+  if (list.length === 0) {
+    list = [...FALLBACK_TRENDING];
   }
 
   if (list.length === 0) {

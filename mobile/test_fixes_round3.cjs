@@ -42,11 +42,13 @@ assert(playerCssSrc.includes('.sub-style-preview-stage'), 'player.css harus memu
 assert(playerCssSrc.includes('::cue'), 'player.css harus memuat styling ::cue dengan custom variables');
 console.log('[PASS] Isu 2: Fitur Kustomisasi Tampilan Subtitle (Desktop Parity) lengkap dan terverifikasi.');
 
-// 3. Verifikasi 1080p Stream & Anonymous Account Token
+// 3. Verifikasi 1080p Stream & Direct User Token (Role: User, Not Guest, No Real User Registration)
 const filmSeriesSrc = fs.readFileSync(path.join(__dirname, 'src/services/filmSeriesService.ts'), 'utf8');
-assert(filmSeriesSrc.includes('keioluser74880'), 'filmSeriesService harus memuat kredensial akun anonim desktop');
-assert(filmSeriesSrc.includes('DEFAULT_ANON_COOKIE_HEADER'), 'filmSeriesService harus memiliki cookie anonim desktop');
+const filmViewSrc = fs.readFileSync(path.join(__dirname, 'src/views/filmSeriesView.ts'), 'utf8');
+assert(filmSeriesSrc.includes('DEFAULT_USER_TOKEN'), 'filmSeriesService harus memuat token user desktop');
+assert(!filmSeriesSrc.includes('ANON_CREDENTIALS'), 'filmSeriesService tidak boleh mencoba register/login user sungguhan');
 assert(filmSeriesSrc.includes('ensureAuthenticatedSession'), 'filmSeriesService harus memastikan sesi terautentikasi (role: user)');
+assert(filmViewSrc.includes('FALLBACK_TRENDING'), 'filmSeriesView harus memiliki katalog awal agar tidak kosong');
 assert(mobilePlayerSrc.includes('maxHeight') && mobilePlayerSrc.includes('maxLevelIdx'), 'mobilePlayer harus otomatis mengunci resolusi 1080p saat manifest parsed');
 console.log('[PASS] Isu 3: Token akun anonim 1080p dan auto-selection resolusi tertinggi identik dengan desktop.');
 
