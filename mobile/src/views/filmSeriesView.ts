@@ -22,9 +22,6 @@ let isFetching = false;
 export async function renderFilmSeriesView(container: HTMLElement): Promise<void> {
   container.innerHTML = '';
 
-  // Render Sub-Filter Pills Bar
-  renderFilterPillsBar(container);
-
   // Content Area
   const contentArea = document.createElement('div');
   contentArea.className = 'view-content-area';
@@ -61,18 +58,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
       const selected = btn.getAttribute('data-filter') as FilmSubFilter;
       if (selected && selected !== currentFilter) {
         currentFilter = selected;
-        pillsBar.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-
-        const contentArea = container.querySelector('.view-content-area') as HTMLElement;
-        if (contentArea) {
-          if (cachedTrending.length === 0 && cachedMovies.length === 0) {
-            renderLoadingSkeleton(contentArea);
-            await fetchLiveFilmData(contentArea);
-          } else {
-            renderFilteredContent(contentArea, currentFilter);
-          }
-        }
+        renderFilteredContent(container, currentFilter);
       }
     });
   });
@@ -194,7 +180,10 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
   const featured = mediaItems[0];
   renderHeroBillboard(container, featured);
 
-  // 2. Continue Watching (Film/Series from history)
+  // 2. Sub-Filter Pills Bar langsung di bawah banner film
+  renderFilterPillsBar(container);
+
+  // 3. Continue Watching (Film/Series from history)
   const historyItems = historyStorage.getAll();
   const continueItems = historyItems
     .filter(h => (h.type === 'movie' || h.type === 'series') && (h.currentTime || 0) > 0)

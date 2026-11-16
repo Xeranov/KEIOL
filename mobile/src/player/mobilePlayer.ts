@@ -329,7 +329,18 @@ export class MobilePlayer {
 
   private initDOMEventListeners(): void {
     // Tombol Tutup / Kembali
-    this.backBtnEl?.addEventListener('click', () => this.close());
+    this.backBtnEl?.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('keiol-player-user-exit'));
+      this.close();
+    });
+
+    // Mengetuk area kosong kontrol untuk menyembunyikan kontrol seketika
+    this.controlsEl?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button, input, .quick-settings-sheet, .btn-aniskip, .btn-unlock-screen, .bottom-controls-row, .player-top-actions, .player-header-info, #btn-player-back')) {
+        return;
+      }
+      this.hideControls();
+    });
 
     // Tombol Kunci Layar & Subtitle
     this.screenLockBtnEl?.addEventListener('click', () => this.lockScreen());
@@ -609,8 +620,23 @@ export class MobilePlayer {
       this.hls.loadSource(url);
       this.hls.attachMedia(this.videoEl);
 
-      this.hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      this.hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
         this.hideLoading();
+        // Desktop parity: Otomatis pilih resolusi tertinggi (1080p Full HD)
+        if (data && data.levels && data.levels.length > 0) {
+          let maxLevelIdx = 0;
+          let maxHeight = 0;
+          data.levels.forEach((lvl: Level, idx: number) => {
+            const h = lvl.height || 0;
+            if (h > maxHeight) {
+              maxHeight = h;
+              maxLevelIdx = idx;
+            }
+          });
+          if (this.hls) {
+            this.hls.currentLevel = maxLevelIdx;
+          }
+        }
         this.videoEl?.play().catch(() => {
           // Autoplay dicegah oleh browser, tunggu interaksi pengguna
           this.updatePlayPauseIcon(false);
@@ -929,12 +955,13 @@ export class MobilePlayer {
    * Loading Screen Overlay Management with Progress Bar & Percentage
    */
   public showLoadingProgress(title: string, status: string, percent: number = 15): void {
-    if (this.isClosed) return;
+    this.isClosed = false;
     if (this.containerEl) {
       this.containerEl.classList.remove('hidden');
     }
     if (this.loadingOverlayEl) {
       this.loadingOverlayEl.classList.remove('hidden');
+      this.loadingOverlayEl.classList.remove('buffering-mode');
     }
     if (this.loadingTitleEl) {
       this.loadingTitleEl.textContent = title || 'Memuat Tayangan';
@@ -1109,9 +1136,11 @@ export class MobilePlayer {
       this.playPauseBtnEl.style.opacity = isBuffering ? '0.6' : '1.0';
     }
     if (isBuffering) {
+      this.loadingOverlayEl?.classList.add('buffering-mode');
       this.showLoading('Buffering...', 'Memuat buffer tayangan...');
     } else {
       this.hideLoading();
+      this.loadingOverlayEl?.classList.remove('buffering-mode');
     }
   }
 

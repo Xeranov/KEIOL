@@ -76,7 +76,12 @@ export function updateTopBarTitle(title: string): void {
   }
 }
 
-function closeSearchOverlay(): void {
+export function isSearchOpen(): boolean {
+  const searchOverlay = document.getElementById('search-overlay');
+  return !!searchOverlay && !searchOverlay.classList.contains('hidden');
+}
+
+export function closeSearchOverlay(): void {
   const searchOverlay = document.getElementById('search-overlay');
   const searchInput = document.getElementById('global-search-input') as HTMLInputElement | null;
   if (searchOverlay) {
@@ -84,6 +89,7 @@ function closeSearchOverlay(): void {
   }
   if (searchInput) {
     searchInput.value = '';
+    searchInput.blur();
   }
 }
 

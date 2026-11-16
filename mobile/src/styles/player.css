@@ -720,7 +720,7 @@
 }
 
 .player-loading-title {
-  display: none !important;
+  display: block;
   font-size: 14px;
   font-weight: 700;
   color: #ffffff;
@@ -729,6 +729,22 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.player-loading-overlay.buffering-mode .player-loading-box {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-width: unset !important;
+}
+
+.player-loading-overlay.buffering-mode .player-loading-title,
+.player-loading-overlay.buffering-mode .player-loading-bar-wrap,
+.player-loading-overlay.buffering-mode .player-loading-meta-row {
+  display: none !important;
 }
 
 .player-loading-bar-wrap {

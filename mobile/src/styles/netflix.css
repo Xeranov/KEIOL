@@ -11,13 +11,17 @@
   align-items: center;
   gap: 12px;
   overflow-x: auto;
-  padding: 10px max(24px, calc(var(--safe-left) + 24px));
-  margin-top: calc(var(--top-bar-height) + var(--safe-top) + 12px);
-  margin-bottom: 16px;
+  padding: 8px max(20px, calc(var(--safe-left) + 20px));
+  margin-top: 14px;
+  margin-bottom: 20px;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   position: relative;
   z-index: 20;
+}
+
+.filter-pills-bar.komik-filter-bar {
+  margin-top: calc(var(--top-bar-height) + var(--safe-top) + 12px);
 }
 
 .filter-pill {

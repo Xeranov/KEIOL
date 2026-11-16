@@ -2,7 +2,7 @@
  * KEIOL Mobile - Application Entry Point
  */
 
-import { initTopBar } from './components/topBar';
+import { initTopBar, isSearchOpen, closeSearchOverlay } from './components/topBar';
 import { initBottomNav, NavTabId, getActiveTab, setActiveTab } from './components/bottomNav';
 import { initDetailSheet, isDetailSheetOpen, closeDetailSheet } from './components/detailSheet';
 import { renderAnimeDonghuaView } from './views/animeDonghuaView';
@@ -24,17 +24,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Track active media play request to cleanly abort if user exits or navigates back
   let currentPlayRequestId = 0;
-  window.addEventListener('keiol-player-closed', () => {
+  window.addEventListener('keiol-player-user-exit', () => {
     currentPlayRequestId++;
   });
 
   // Register Android Hardware Back Button listener (Fitur Back 2x untuk keluar)
   let lastBackPressTime = 0;
   App.addListener('backButton', () => {
+    // 1. Jika pencarian aktif, tutup pencarian terlebih dahulu
+    if (isSearchOpen()) {
+      closeSearchOverlay();
+      return;
+    }
+    // 2. Jika quick settings player terbuka, tutup quick settings
     if (mobilePlayer.isOpen() && mobilePlayer.isQuickSettingsOpen()) {
       mobilePlayer.closeQuickSettings();
       return;
     }
+    // 3. Jika video player sedang terbuka, tutup player
     if (mobilePlayer.isOpen()) {
       currentPlayRequestId++;
       mobilePlayer.close();

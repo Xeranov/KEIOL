@@ -331,7 +331,7 @@ function renderSearchBar(container: HTMLElement): void {
 
 function renderFilterPillsBar(container: HTMLElement): void {
   const pillsBar = document.createElement('div');
-  pillsBar.className = 'filter-pills-bar';
+  pillsBar.className = 'filter-pills-bar komik-filter-bar';
   pillsBar.style.marginTop = '10px';
   pillsBar.style.marginBottom = '14px';
   pillsBar.style.padding = '6px max(24px, calc(var(--safe-left) + 24px)) 12px max(24px, calc(var(--safe-right) + 24px))';

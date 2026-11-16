@@ -23,9 +23,6 @@ let isFetching = false;
 export async function renderAnimeDonghuaView(container: HTMLElement): Promise<void> {
   container.innerHTML = '';
 
-  // Render Sub-Filter Pills Bar
-  renderFilterPillsBar(container);
-
   // Content Area
   const contentArea = document.createElement('div');
   contentArea.className = 'view-content-area';
@@ -63,18 +60,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
       const selected = btn.getAttribute('data-filter') as AnimeSubFilter;
       if (selected && selected !== currentFilter) {
         currentFilter = selected;
-        pillsBar.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-
-        const contentArea = container.querySelector('.view-content-area') as HTMLElement;
-        if (contentArea) {
-          if (cachedAnimeList.length === 0 && cachedDonghuaList.length === 0) {
-            renderLoadingSkeleton(contentArea);
-            await fetchLiveAnimeData(contentArea);
-          } else {
-            renderFilteredContent(contentArea, currentFilter);
-          }
-        }
+        renderFilteredContent(container, currentFilter);
       }
     });
   });
@@ -144,7 +130,10 @@ function renderFilteredContent(container: HTMLElement, filter: AnimeSubFilter): 
   const featuredItem = items[0];
   renderHeroBillboard(container, featuredItem);
 
-  // 2. Continue Watching from real storage
+  // 2. Sub-Filter Pills Bar langsung di bawah banner
+  renderFilterPillsBar(container);
+
+  // 3. Continue Watching from real storage
   const historyItems = historyStorage.getAll();
   const continueItems = historyItems
     .filter(h => (h.type === 'anime' || h.type === 'donghua') && (h.currentTime || 0) > 0)
