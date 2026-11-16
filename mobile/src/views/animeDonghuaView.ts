@@ -210,7 +210,7 @@ function renderFilteredContent(container: HTMLElement, filter: AnimeSubFilter): 
 
 async function renderScheduleContent(container: HTMLElement): Promise<void> {
   container.innerHTML = `
-    <div style="padding: 16px 20px;">
+    <div style="padding: 16px max(24px, calc(var(--safe-left) + 24px));">
       <h2 style="font-size: 20px; font-weight: 800; margin-bottom: 6px; color: #FFFFFF;">Jadwal Rilis Mingguan</h2>
       <p style="font-size: 13px; color: #B3B3B3; margin-bottom: 20px;">Jadwal rilis episode terbaru anime dan donghua setiap hari</p>
       <div id="schedule-loading" class="skeleton" style="height: 200px; width: 100%; border-radius: 12px;"></div>
@@ -226,7 +226,7 @@ async function renderScheduleContent(container: HTMLElement): Promise<void> {
     if (loader) loader.remove();
 
     const scheduleListWrap = document.createElement('div');
-    scheduleListWrap.style.cssText = 'padding: 0 20px 24px 20px; display: flex; flex-direction: column; gap: 18px;';
+    scheduleListWrap.style.cssText = 'padding: 0 max(24px, calc(var(--safe-left) + 24px)) 24px max(24px, calc(var(--safe-right) + 24px)); display: flex; flex-direction: column; gap: 18px;';
 
     if (!cachedScheduleData || cachedScheduleData.length === 0) {
       scheduleListWrap.innerHTML = `

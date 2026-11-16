@@ -41,9 +41,6 @@ export async function renderFilmSeriesView(container: HTMLElement): Promise<void
 function renderFilterPillsBar(container: HTMLElement): void {
   const pillsBar = document.createElement('div');
   pillsBar.className = 'filter-pills-bar';
-  pillsBar.style.marginTop = 'calc(var(--top-bar-height) + var(--safe-top) + 12px)';
-  pillsBar.style.marginBottom = '14px';
-  pillsBar.style.padding = '4px max(20px, calc(var(--safe-left) + 20px))';
 
   const filterOptions: { id: FilmSubFilter; label: string }[] = [
     { id: 'all', label: 'Semua' },

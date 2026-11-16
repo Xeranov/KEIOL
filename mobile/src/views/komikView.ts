@@ -10,6 +10,7 @@ import { comicReader } from '../reader/comicReader';
 import { historyStorage } from '../storage/historyStorage';
 import { downloadManager } from '../services/downloadManager';
 import { showToast } from '../components/toast';
+import { updateTopBarTitle } from '../components/topBar';
 import { ComicItem, ComicChapter } from '../types';
 
 export type ComicFilterType = 'all' | 'popular' | 'latest' | 'manga' | 'manhwa' | 'manhua';
@@ -153,8 +154,42 @@ let activeFilter: ComicFilterType = 'all';
 let searchQuery: string = '';
 let searchDebounceTimer: any = null;
 
+// Easter Egg (10x ketukan) Komik Alternatif Dewasa (18+)
+let currentComicSource: 'standard' | 'mature' = 'standard';
+let isMatureUnlocked = false;
+let isMatureAgeConfirmed = false;
+let easterEggListenerAttached = false;
+
 export function renderKomikView(container: HTMLElement): void {
   container.innerHTML = '';
+
+  // Inisialisasi event listener Easter Egg satu kali
+  if (!easterEggListenerAttached) {
+    easterEggListenerAttached = true;
+    window.addEventListener('keiol-comic-easter-egg', () => {
+      isMatureUnlocked = true;
+      showToast('🔥 Easter Egg Terbuka: Mode Komik Alternatif Diaktifkan!', 'success');
+      try {
+        if ('vibrate' in navigator) navigator.vibrate([60, 40, 60]);
+      } catch (_) {}
+      const komikContainer = document.getElementById('view-komik');
+      if (komikContainer) renderKomikView(komikContainer);
+    });
+
+    window.addEventListener('keiol-tab-change', ((e: CustomEvent) => {
+      if (e.detail?.tab !== 'komik') {
+        // Reset status rahasia saat berpindah ke tab lain (efemeral)
+        isMatureUnlocked = false;
+        currentComicSource = 'standard';
+        isMatureAgeConfirmed = false;
+      }
+    }) as EventListener);
+  }
+
+  // 0. Sub-Source Switcher Bar (Tampil jika Easter Egg Terbuka)
+  if (isMatureUnlocked) {
+    renderSourceSelector(container);
+  }
 
   // 1. Search Bar Header
   renderSearchBar(container);
@@ -175,11 +210,167 @@ export function renderKomikView(container: HTMLElement): void {
   loadAndRenderComics(contentArea, activeFilter, searchQuery);
 }
 
+function renderSourceSelector(container: HTMLElement): void {
+  const selectorBar = document.createElement('div');
+  selectorBar.className = 'comic-source-switcher';
+  selectorBar.style.cssText = `
+    padding: calc(var(--top-bar-height) + var(--safe-top) + 8px) max(24px, calc(var(--safe-left) + 24px)) 0 max(24px, calc(var(--safe-right) + 24px));
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  `;
+
+  selectorBar.innerHTML = `
+    <button class="comic-source-pill ${currentComicSource === 'standard' ? 'active' : ''}" data-source="standard" style="
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: ${currentComicSource === 'standard' ? '#E50914' : 'rgba(30,30,30,0.8)'};
+      color: #FFFFFF;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    ">
+      <span>BacaKomik</span>
+    </button>
+    <button class="comic-source-pill mature ${currentComicSource === 'mature' ? 'active' : ''}" data-source="mature" style="
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 20px;
+      border: 1px solid ${currentComicSource === 'mature' ? '#E50914' : 'rgba(229,9,20,0.5)'};
+      background: ${currentComicSource === 'mature' ? '#E50914' : 'rgba(40,15,15,0.8)'};
+      color: #FFFFFF;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    ">
+      <span>🔥 Komiktap (18+)</span>
+    </button>
+  `;
+
+  selectorBar.querySelectorAll('.comic-source-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetSource = btn.getAttribute('data-source') as 'standard' | 'mature';
+      if (targetSource === 'mature') {
+        if (!isMatureAgeConfirmed) {
+          showAgeVerificationModal(container);
+          return;
+        }
+        currentComicSource = 'mature';
+        updateTopBarTitle('Perpustakaan Komik (18+)');
+        renderKomikView(container);
+      } else {
+        currentComicSource = 'standard';
+        updateTopBarTitle('Perpustakaan Komik');
+        renderKomikView(container);
+      }
+    });
+  });
+
+  container.appendChild(selectorBar);
+}
+
+function showAgeVerificationModal(viewContainer: HTMLElement): void {
+  const existingModal = document.getElementById('comic-age-modal-overlay');
+  if (existingModal) existingModal.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'comic-age-modal-overlay';
+  overlay.style.cssText = `
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.85);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  `;
+
+  overlay.innerHTML = `
+    <div style="
+      background: #1e1e1e;
+      border: 1px solid rgba(229, 9, 20, 0.4);
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 360px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    ">
+      <div style="
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: rgba(229, 9, 20, 0.15);
+        color: #E50914;
+        font-size: 22px;
+        font-weight: 900;
+        margin-bottom: 14px;
+      ">18+</div>
+      <h3 style="font-size: 18px; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">Peringatan Konten Dewasa</h3>
+      <p style="font-size: 13px; color: #B3B3B3; line-height: 1.5; margin-bottom: 18px;">
+        Koleksi Komiktap berisi konten komik dan manhwa khusus dewasa. Anda harus berusia minimal 18 tahun untuk mengakses koleksi ini.
+      </p>
+      <label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #E5E5E5; margin-bottom: 22px; cursor: pointer; text-align: left; user-select: none;">
+        <input type="checkbox" id="check-age-confirm" style="width: 18px; height: 18px; accent-color: #E50914;" />
+        <span>Saya menyatakan berusia 18 tahun atau lebih</span>
+      </label>
+      <div style="display: flex; gap: 10px;">
+        <button id="btn-age-cancel" style="flex: 1; min-height: 44px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: #FFFFFF; font-weight: 600; font-size: 14px; cursor: pointer;">Batal</button>
+        <button id="btn-age-confirm" style="flex: 1; min-height: 44px; border-radius: 8px; border: none; background: #E50914; color: #FFFFFF; font-weight: 700; font-size: 14px; opacity: 0.4; pointer-events: none; cursor: pointer;">Lanjutkan</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const checkbox = overlay.querySelector('#check-age-confirm') as HTMLInputElement;
+  const confirmBtn = overlay.querySelector('#btn-age-confirm') as HTMLElement;
+  const cancelBtn = overlay.querySelector('#btn-age-cancel') as HTMLElement;
+
+  checkbox?.addEventListener('change', () => {
+    if (confirmBtn) {
+      if (checkbox.checked) {
+        confirmBtn.style.opacity = '1.0';
+        confirmBtn.style.pointerEvents = 'auto';
+      } else {
+        confirmBtn.style.opacity = '0.4';
+        confirmBtn.style.pointerEvents = 'none';
+      }
+    }
+  });
+
+  cancelBtn?.addEventListener('click', () => {
+    overlay.remove();
+  });
+
+  confirmBtn?.addEventListener('click', () => {
+    isMatureAgeConfirmed = true;
+    currentComicSource = 'mature';
+    overlay.remove();
+    updateTopBarTitle('Perpustakaan Komik (18+)');
+    renderKomikView(viewContainer);
+    showToast('Mode Komiktap (18+) aktif', 'success');
+  });
+}
+
 function renderSearchBar(container: HTMLElement): void {
   const searchWrap = document.createElement('div');
   searchWrap.className = 'comic-search-bar-wrap';
+  const paddingTop = isMatureUnlocked ? '8px' : 'calc(var(--top-bar-height) + var(--safe-top) + 10px)';
   searchWrap.style.cssText = `
-    padding: calc(var(--top-bar-height) + var(--safe-top) + 10px) max(20px, calc(var(--safe-left) + 20px)) 6px max(20px, calc(var(--safe-right) + 20px));
+    padding: ${paddingTop} max(24px, calc(var(--safe-left) + 24px)) 6px max(24px, calc(var(--safe-right) + 24px));
     display: flex;
     align-items: center;
     gap: 8px;
@@ -260,7 +451,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
   pillsBar.className = 'filter-pills-bar';
   pillsBar.style.marginTop = '10px';
   pillsBar.style.marginBottom = '14px';
-  pillsBar.style.padding = '6px max(20px, calc(var(--safe-left) + 20px)) 12px max(20px, calc(var(--safe-right) + 20px))';
+  pillsBar.style.padding = '6px max(24px, calc(var(--safe-left) + 24px)) 12px max(24px, calc(var(--safe-right) + 24px))';
 
   const filterOptions: { id: ComicFilterType; label: string }[] = [
     { id: 'all', label: 'Semua' },
@@ -299,7 +490,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
 
 function renderLoadingSkeleton(container: HTMLElement): void {
   container.innerHTML = `
-    <div style="padding: 12px 20px;">
+    <div style="padding: 12px max(24px, calc(var(--safe-left) + 24px));">
       <!-- Continue Reading Skeleton -->
       <div style="height: 18px; width: 140px; margin-bottom: 12px;" class="skeleton"></div>
       <div style="display: flex; gap: 12px; overflow-x: hidden; margin-bottom: 24px;">
@@ -328,9 +519,9 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
 
     if (query && query.trim()) {
       // Pencarian langsung
-      const searchRes = await komikService.search(query);
+      const searchRes = await komikService.search(query, 1, currentComicSource === 'mature' ? 'mature' : 'all');
       comics = searchRes.items;
-      if (comics.length === 0) {
+      if (comics.length === 0 && currentComicSource !== 'mature') {
         // Cek fallback
         comics = mockComicFallbackList.filter(c =>
           c.title.toLowerCase().includes(query.toLowerCase()) ||
@@ -340,21 +531,21 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
     } else {
       // Ambil katalog berdasarkan filter
       if (filter === 'popular') {
-        const home = await komikService.getHome('standard');
+        const home = await komikService.getHome(currentComicSource);
         comics = home.popular;
       } else if (filter === 'latest') {
-        const home = await komikService.getHome('standard');
+        const home = await komikService.getHome(currentComicSource);
         comics = home.latest;
       } else if (filter === 'manga' || filter === 'manhwa' || filter === 'manhua') {
-        const res = await komikService.getList({ type: filter });
+        const res = await komikService.getList({ type: filter, source: currentComicSource });
         comics = res.items;
       } else {
-        const home = await komikService.getHome('standard');
+        const home = await komikService.getHome(currentComicSource);
         comics = [...home.popular, ...home.latest];
       }
 
-      // Merge dengan mock items jika data dari scraper kosong
-      if (comics.length === 0) {
+      // Merge dengan mock items jika data dari scraper kosong dan bukan mature
+      if (comics.length === 0 && currentComicSource !== 'mature') {
         comics = filterFallbackList(filter);
       }
     }
@@ -392,7 +583,7 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
   container.innerHTML = '';
 
   const wrap = document.createElement('div');
-  wrap.style.padding = '8px 20px 24px 20px';
+  wrap.style.padding = '8px max(24px, calc(var(--safe-left) + 24px)) 24px max(24px, calc(var(--safe-right) + 24px))';
 
   // 1. Continue Reading Shelf (jika ada riwayat komik)
   const recentComics = historyStorage.getRecentComicList(3);
@@ -630,7 +821,7 @@ export async function openComicDetailModal(comic: ComicItem): Promise<void> {
     let fullDetail = comic;
     if (!comic.chapters || comic.chapters.length === 0) {
       try {
-        fullDetail = await komikService.getDetail(comic.url || comic.slug, (comic.source as any) || 'standard');
+        fullDetail = await komikService.getDetail(comic.url || comic.slug, (comic.source as any) || currentComicSource || 'standard');
       } catch (_) {
         // Gunakan fallback mock chapters
         const matched = mockComicFallbackList.find(m => m.slug === comic.slug || m.title === comic.title);
@@ -849,7 +1040,7 @@ function renderModalFullContent(container: HTMLElement, comic: ComicItem): void 
       chapterNum: resumeChapter.number,
       chapters: comic.chapters,
       poster: comic.poster,
-      source: (comic.source as any) || 'standard',
+      source: (comic.source as any) || currentComicSource || 'standard',
       initialPage: progress ? progress.pageIndex : 1
     });
   });
@@ -875,7 +1066,7 @@ function renderModalFullContent(container: HTMLElement, comic: ComicItem): void 
           chapterNum: chapNum || '1',
           chapters: comic.chapters,
           poster: comic.poster,
-          source: (comic.source as any) || 'standard',
+          source: (comic.source as any) || currentComicSource || 'standard',
           initialPage: 1
         });
       }
@@ -895,7 +1086,7 @@ function renderModalFullContent(container: HTMLElement, comic: ComicItem): void 
       showToast(`Menyiapkan unduhan ${chapTitle}...`, 'info');
 
       try {
-        const chapterData = await komikService.getChapter(chapUrl, (comic.source as any) || 'standard');
+        const chapterData = await komikService.getChapter(chapUrl, (comic.source as any) || currentComicSource || 'standard');
         const images = chapterData.images.length > 0 ? chapterData.images : [posterUrl];
 
         await downloadManager.downloadComic(

@@ -25,10 +25,32 @@ export function initBottomNav(onTabChanged?: (tab: NavTabId) => void): void {
   const navContainer = document.getElementById('bottom-nav');
   if (!navContainer) return;
 
+  let comicTabTapCount = 0;
+  let comicTabTapTimer: any = null;
+
   const navButtons = navContainer.querySelectorAll('.nav-item');
   navButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       const tabId = btn.getAttribute('data-tab') as NavTabId;
+
+      // Easter Egg: 10x ketukan berturut-turut pada tab Komik untuk membuka mode komik alternatif
+      if (tabId === 'komik') {
+        comicTabTapCount++;
+        clearTimeout(comicTabTapTimer);
+        comicTabTapTimer = setTimeout(() => {
+          comicTabTapCount = 0;
+        }, 3500);
+
+        if (comicTabTapCount >= 10) {
+          comicTabTapCount = 0;
+          clearTimeout(comicTabTapTimer);
+          window.dispatchEvent(new CustomEvent('keiol-comic-easter-egg'));
+        }
+      } else {
+        comicTabTapCount = 0;
+        clearTimeout(comicTabTapTimer);
+      }
+
       if (tabId && TABS[tabId]) {
         switchTab(tabId, onTabChanged);
       }

@@ -24,7 +24,7 @@ const ANON_CREDENTIALS = {
   password: 'KeiolPass2026!'
 };
 
-const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b';
+const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; did=9d221dda491d477d95b6f7a3c4289cdf; refresh_token=I2yx7nGVwhOVi2BM3nN_O92TT1ZtTT2TJLyA2V_SA-M; access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODA1NjA3LCJpYXQiOjE3OTQ4MDQ3MDd9.cgTK6j91wyfCnNZGr38DkAfwnesMPzFZjwF-pXjAUbs';
 
 export interface CatalogFilterParams {
   page?: number;
@@ -47,10 +47,8 @@ class FilmSeriesService {
   }
 
   private ensureSessionCookie(): void {
-    // Purge any stale expired access_token to prevent server "Invalid token" rejection
-    httpClient.deleteCookie('access_token');
     const existing = httpClient.getCookieString();
-    if (!existing || existing.length < 10) {
+    if (!existing || !existing.includes('did=') || !existing.includes('refresh_token=')) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
     }
   }
@@ -292,9 +290,12 @@ class FilmSeriesService {
       return existing.data;
     }
 
+    // Pastikan sesi akun anonim terautentikasi agar mendapatkan otorisasi stream 1080p
+    await this.ensureAuthenticatedSession();
+
     let playInfo: any = await this.request(`/watch/play-info/${contentType}/${contentId}`);
     const playErr = ((playInfo?.error || '') as string).toLowerCase();
-    if (playInfo && (playErr.includes('token') || playInfo.viewerTier === 'guest')) {
+    if (playInfo && (playErr.includes('token') || playInfo.viewerTier === 'guest' || playInfo.error === 'Access token required')) {
       const ok = await this.ensureAuthenticatedSession();
       if (ok) {
         playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`);
@@ -303,7 +304,6 @@ class FilmSeriesService {
 
     // Safe fallback matching desktop idlixService: try without cookies as clean guest so playback never breaks
     if (playInfo && playInfo.error) {
-      httpClient.deleteCookie('access_token');
       playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { useCookies: false });
     }
 
