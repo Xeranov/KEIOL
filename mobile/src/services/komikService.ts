@@ -196,10 +196,7 @@ class KomikService {
     const source = options.source || 'standard';
 
     if (source === 'mature') {
-      const encoded = encodeURIComponent(options.genre || '');
-      const path = page > 1 ? `/page/${page}/?s=${encoded}` : `/?s=${encoded}`;
-      const searchRes = await this.search(options.genre || '', page, 'mature');
-      return { items: searchRes.items, page, hasNext: searchRes.hasNext };
+      return await this.getMatureList(options);
     }
 
     const params = new URLSearchParams();
@@ -309,6 +306,79 @@ class KomikService {
         poster,
         type: 'Manga',
         source: 'standard'
+      });
+    }
+
+    const hasNext = html.includes(`page/${page + 1}/`) || html.includes('class="next page-numbers"');
+    return { items, page, hasNext };
+  }
+
+  private async getMatureList(options: { type?: string; genre?: string; status?: string; page?: number } = {}): Promise<{ items: ComicItem[]; page: number; hasNext: boolean }> {
+    const page = options.page || 1;
+    const params = new URLSearchParams();
+
+    if (options.type) {
+      if (options.type === 'popular') {
+        params.set('order', 'popular');
+      } else if (options.type === 'latest') {
+        params.set('order', 'update');
+      } else if (options.type !== 'all') {
+        params.set('type', options.type);
+      }
+    }
+    if (options.status) {
+      params.set('status', options.status);
+    }
+    if (options.genre) {
+      params.append('genre[]', options.genre);
+    }
+
+    const qs = params.toString();
+    const basePath = page > 1 ? `/manga/page/${page}/` : `/manga/`;
+    const fullPath = `${basePath}${qs ? '?' + qs : ''}`;
+
+    const html = await httpClient.getText(`${this.matureBase}${fullPath}`, {
+      headers: { 'Referer': this.matureBase }
+    });
+
+    const items: ComicItem[] = [];
+    const bsxBlocks = [...html.matchAll(/<div class="bsx"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi)];
+    for (const m of bsxBlocks) {
+      const block = m[1];
+      const linkMatch = block.match(/<a\s+[^>]*href=["']([^"']+)["'][^>]*title=["']([^"']+)["']/i) ||
+                        block.match(/<a\s+[^>]*href=["']([^"']+)["']/i);
+      if (!linkMatch) continue;
+
+      const url = linkMatch[1];
+      let title = linkMatch[2] ? linkMatch[2].trim() : '';
+      const ttMatch = block.match(/<div class="tt">([\s\S]*?)<\/div>/i);
+      if (ttMatch) {
+        const cleaned = this.cleanText(ttMatch[1]);
+        if (cleaned) title = cleaned;
+      }
+
+      let poster = '';
+      const imgMatch = block.match(/<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"'>]+)["']/i);
+      if (imgMatch && !imgMatch[1].startsWith('data:')) poster = imgMatch[1];
+
+      let type = 'Manhwa 18+';
+      const typeMatch = block.match(/<span class="type\s+([^"'>]+)"/i);
+      if (typeMatch) type = typeMatch[1].trim();
+
+      let latestChapter = '';
+      const epMatch = block.match(/<div class="epxs">([\s\S]*?)<\/div>/i) ||
+                      block.match(/<span class="epx">([\s\S]*?)<\/span>/i);
+      if (epMatch) latestChapter = this.cleanText(epMatch[1]);
+
+      items.push({
+        title,
+        url,
+        slug: this.extractSlug(url, this.matureBase),
+        poster,
+        type,
+        latestChapter,
+        is18Plus: true,
+        source: 'mature'
       });
     }
 

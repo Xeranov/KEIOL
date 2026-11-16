@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 import javax.net.ssl.*;
 
 /**
- * Local Media Server & DNS-over-HTTPS Proxy for KEIOL Mobile
+ * Local Media Server & DNS-over-HTTPS Direct Edge Proxy for KEIOL Mobile
  * Runs a lightweight embedded HTTP proxy on 127.0.0.1:9876 inside the Android process.
  * 
  * Safety & Resilience:
@@ -17,8 +17,9 @@ import javax.net.ssl.*;
  *    guaranteeing ZERO NetworkOnMainThreadException on Android UI thread.
  * 2. Catches all Throwable exceptions in each connection handler to guarantee
  *    no worker thread crashes can ever compromise the host application process.
- * 3. Bypasses Indonesian ISP DNS hijacking/poisoning by routing streaming API requests
- *    directly to Cloudflare edge IPs with valid TLS SNI and certificate verification.
+ * 3. Bypasses Indonesian ISP DNS hijacking/poisoning by routing streaming API
+ *    and comic catalog requests directly to Cloudflare and Sucuri edge IPs via TLS SNI sockets,
+ *    completely circumventing Android's system DNS.
  * 4. Proxies HLS master playlists, variant playlists, and video segments (.ts/fMP4)
  *    injecting required Referer and Origin headers to avoid CDN 403 Forbidden.
  * 5. Provides HTTP 206 Partial Content / Range request streaming to the WebView HTML5 video player.
@@ -28,9 +29,13 @@ public class LocalMediaServer {
     private static final LocalMediaServer INSTANCE = new LocalMediaServer();
 
     private static final int DEFAULT_PORT = 9876;
-    private static final String TARGET_HOST = "z2.idlixku.com";
-    private static final String DEFAULT_REFERER = "https://z2.idlixku.com/";
+    private static final String FILM_HOST = "z2.idlixku.com";
+    private static final String FILM_REFERER = "https://z2.idlixku.com/";
+    private static final String KOMIKTAP_HOST = "komiktap.info";
+    private static final String KOMIKTAP_REFERER = "https://komiktap.info/";
+
     private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    private static final String BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8";
 
     // Direct Cloudflare Anycast IPs for the streaming API host (immune to ISP DNS poisoning)
     private static final String[] STATIC_CLOUDFLARE_IPS = new String[] {
@@ -39,8 +44,14 @@ public class LocalMediaServer {
         "172.67.73.54"
     };
 
-    private final List<String> resolvedIps = new CopyOnWriteArrayList<>(Arrays.asList(STATIC_CLOUDFLARE_IPS));
-    private int ipIndex = 0;
+    // Direct Sucuri Edge IPs for mature comics host (immune to ISP DNS poisoning)
+    private static final String[] STATIC_KOMIKTAP_IPS = new String[] {
+        "192.124.249.160",
+        "192.124.249.10"
+    };
+
+    private final List<String> resolvedFilmIps = new CopyOnWriteArrayList<>(Arrays.asList(STATIC_CLOUDFLARE_IPS));
+    private final List<String> resolvedKomiktapIps = new CopyOnWriteArrayList<>(Arrays.asList(STATIC_KOMIKTAP_IPS));
 
     private ServerSocket serverSocket;
     private ExecutorService threadPool;
@@ -93,7 +104,7 @@ public class LocalMediaServer {
                 while (isRunning && serverSocket != null && !serverSocket.isClosed()) {
                     try {
                         Socket clientSocket = serverSocket.accept();
-                        clientSocket.setSoTimeout(30000);
+                        clientSocket.setSoTimeout(35000);
                         clientSocket.setTcpNoDelay(true);
                         threadPool.execute(() -> handleClient(clientSocket));
                     } catch (Throwable e) {
@@ -133,12 +144,19 @@ public class LocalMediaServer {
      * Resolves host via Google DoH in background and prepends healthy IPs
      */
     private void resolveDohAsync() {
+        resolveDohHost(FILM_HOST, resolvedFilmIps);
+        resolveDohHost(KOMIKTAP_HOST, resolvedKomiktapIps);
+    }
+
+    private void resolveDohHost(String host, List<String> targetList) {
         try {
-            URL url = new URL("https://dns.google/resolve?name=" + TARGET_HOST + "&type=A");
+            URL url = new URL("https://dns.google/resolve?name=" + host + "&type=A");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(8000);
             conn.setRequestProperty("Accept", "application/dns-json");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+
             if (conn.getResponseCode() == 200) {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
                 StringBuilder sb = new StringBuilder();
@@ -161,13 +179,13 @@ public class LocalMediaServer {
                     }
                 }
                 if (!newIps.isEmpty()) {
-                    resolvedIps.clear();
-                    resolvedIps.addAll(newIps);
-                    Log.i(TAG, "DoH resolved " + TARGET_HOST + " to: " + newIps);
+                    targetList.clear();
+                    targetList.addAll(newIps);
+                    Log.i(TAG, "DoH resolved " + host + " to: " + newIps);
                 }
             }
         } catch (Throwable e) {
-            Log.w(TAG, "DoH resolution skipped, using static Cloudflare IPs: " + e.getMessage());
+            Log.w(TAG, "DoH resolution skipped for " + host + ": " + e.getMessage());
         }
     }
 
@@ -176,8 +194,8 @@ public class LocalMediaServer {
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream()
         ) {
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-            String requestLine = reader.readLine();
+            ByteArrayOutputStream lineBuf = new ByteArrayOutputStream();
+            String requestLine = readLine(in, lineBuf);
             if (requestLine == null || requestLine.isEmpty()) return;
 
             String[] parts = requestLine.split(" ");
@@ -189,7 +207,7 @@ public class LocalMediaServer {
             Map<String, String> headers = new HashMap<>();
             String hLine;
             int contentLength = 0;
-            while ((hLine = reader.readLine()) != null && !hLine.isEmpty()) {
+            while ((hLine = readLine(in, lineBuf)) != null && !hLine.isEmpty()) {
                 int colon = hLine.indexOf(':');
                 if (colon > 0) {
                     String name = hLine.substring(0, colon).trim().toLowerCase(Locale.ROOT);
@@ -223,7 +241,15 @@ public class LocalMediaServer {
 
             // Route request
             if (rawUri.startsWith("/api/")) {
-                proxyApiRequest(method, rawUri, headers, bodyBytes, out);
+                forwardDirectSsl(FILM_HOST, resolvedFilmIps, rawUri, method, headers, bodyBytes, FILM_REFERER, "application/json, text/plain, */*", out);
+            } else if (rawUri.startsWith("/proxy-film")) {
+                String sub = rawUri.substring("/proxy-film".length());
+                if (sub.isEmpty()) sub = "/";
+                forwardDirectSsl(FILM_HOST, resolvedFilmIps, sub, method, headers, bodyBytes, FILM_REFERER, "application/json, text/plain, */*", out);
+            } else if (rawUri.startsWith("/proxy-komiktap")) {
+                String sub = rawUri.substring("/proxy-komiktap".length());
+                if (sub.isEmpty()) sub = "/";
+                forwardDirectSsl(KOMIKTAP_HOST, resolvedKomiktapIps, sub, method, headers, bodyBytes, KOMIKTAP_REFERER, BROWSER_ACCEPT, out);
             } else if (rawUri.startsWith("/hls/master.m3u8")) {
                 proxyHlsMaster(rawUri, headers, out);
             } else if (rawUri.startsWith("/hls/playlist.m3u8")) {
@@ -257,11 +283,13 @@ public class LocalMediaServer {
     }
 
     private void sendSimpleResponse(OutputStream out, int status, String contentType, byte[] data) throws IOException {
-        String statusText = status == 200 ? "OK" : (status == 404 ? "Not Found" : "Error");
+        String statusText = status == 200 ? "OK" : (status == 404 ? "Not Found" : (status == 502 ? "Bad Gateway" : "Error"));
         String resp = "HTTP/1.1 " + status + " " + statusText + "\r\n" +
             "Content-Type: " + contentType + "\r\n" +
             "Content-Length: " + (data != null ? data.length : 0) + "\r\n" +
             "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Headers: *\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS, HEAD\r\n" +
             "Connection: close\r\n\r\n";
         out.write(resp.getBytes(StandardCharsets.UTF_8));
         if (data != null && data.length > 0) {
@@ -271,78 +299,283 @@ public class LocalMediaServer {
     }
 
     /**
-     * Proxy streaming REST API directly to Cloudflare edge IPs using custom SSLSocketFactory
+     * Direct TLS Edge Forwarder:
+     * Connects raw TCP socket directly to edge IPs without calling system DNS.
+     * Sets TLS SNI hostname, conducts secure handshake, relays HTTP/1.1 stream,
+     * and streams response with CORS headers directly back to client.
      */
-    private void proxyApiRequest(String method, String rawUri, Map<String, String> headers, byte[] bodyBytes, OutputStream clientOut) {
+    private void forwardDirectSsl(
+        String host,
+        List<String> targetIps,
+        String pathAndQuery,
+        String method,
+        Map<String, String> clientHeaders,
+        byte[] requestBody,
+        String defaultReferer,
+        String defaultAccept,
+        OutputStream clientOut
+    ) {
+        Socket rawSocket = null;
+        SSLSocket sslSocket = null;
+        Throwable lastEx = null;
+
+        List<String> candidateIps = new ArrayList<>(targetIps);
+        if (candidateIps.isEmpty()) {
+            candidateIps.addAll(host.contains("idlix") ? Arrays.asList(STATIC_CLOUDFLARE_IPS) : Arrays.asList(STATIC_KOMIKTAP_IPS));
+        }
+
+        for (String ip : candidateIps) {
+            try {
+                rawSocket = new Socket();
+                rawSocket.setTcpNoDelay(true);
+                rawSocket.setSoTimeout(30000);
+                rawSocket.connect(new InetSocketAddress(ip, 443), 8000);
+
+                SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                sslSocket = (SSLSocket) factory.createSocket(rawSocket, host, 443, true);
+
+                SSLParameters params = sslSocket.getSSLParameters();
+                if (params == null) params = new SSLParameters();
+                params.setServerNames(Collections.singletonList(new SNIHostName(host)));
+                sslSocket.setSSLParameters(params);
+                sslSocket.startHandshake();
+
+                lastEx = null;
+                break;
+            } catch (Throwable e) {
+                lastEx = e;
+                if (sslSocket != null) {
+                    try { sslSocket.close(); } catch (Throwable ignored) {}
+                    sslSocket = null;
+                } else if (rawSocket != null) {
+                    try { rawSocket.close(); } catch (Throwable ignored) {}
+                    rawSocket = null;
+                }
+            }
+        }
+
+        if (sslSocket == null) {
+            Log.e(TAG, "Direct SSL connection failed to " + host + ": " + (lastEx != null ? lastEx.getMessage() : "unknown"));
+            try {
+                byte[] errBytes = ("{\"error\":\"Edge SSL connection failed: " + (lastEx != null ? lastEx.getMessage() : "All edge IPs unreachable") + "\"}").getBytes(StandardCharsets.UTF_8);
+                sendSimpleResponse(clientOut, 502, "application/json", errBytes);
+            } catch (Throwable ignored) {}
+            return;
+        }
+
         try {
-            String targetUrl = "https://" + TARGET_HOST + rawUri;
-            URL url = new URL(targetUrl);
-            HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
-            conn.setSSLSocketFactory(new DnsBypassSocketFactory(TARGET_HOST, resolvedIps));
-            conn.setRequestMethod(method);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-            conn.setInstanceFollowRedirects(true);
+            OutputStream upOut = sslSocket.getOutputStream();
+            InputStream upIn = sslSocket.getInputStream();
 
-            // Forward headers
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Referer", DEFAULT_REFERER);
-            conn.setRequestProperty("Origin", "https://" + TARGET_HOST);
-            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
-            conn.setRequestProperty("Accept-Language", "id,en-US;q=0.9,en;q=0.8");
+            // Build HTTP/1.1 Request
+            StringBuilder sb = new StringBuilder();
+            sb.append(method).append(" ").append(pathAndQuery).append(" HTTP/1.1\r\n");
+            sb.append("Host: ").append(host).append("\r\n");
+            sb.append("User-Agent: ").append(USER_AGENT).append("\r\n");
 
-            if (headers.containsKey("cookie")) {
-                conn.setRequestProperty("Cookie", headers.get("cookie"));
-            }
-            if (headers.containsKey("content-type")) {
-                conn.setRequestProperty("Content-Type", headers.get("content-type"));
-            }
+            String ref = clientHeaders.get("referer");
+            sb.append("Referer: ").append(ref != null && !ref.isEmpty() ? ref : defaultReferer).append("\r\n");
 
-            if (bodyBytes != null && bodyBytes.length > 0) {
-                conn.setDoOutput(true);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(bodyBytes);
+            String origin = clientHeaders.get("origin");
+            sb.append("Origin: ").append(origin != null && !origin.isEmpty() ? origin : "https://" + host).append("\r\n");
+
+            String acc = clientHeaders.get("accept");
+            sb.append("Accept: ").append(acc != null && !acc.isEmpty() ? acc : defaultAccept).append("\r\n");
+            sb.append("Accept-Language: id,en-US;q=0.9,en;q=0.8\r\n");
+
+            for (Map.Entry<String, String> entry : clientHeaders.entrySet()) {
+                String k = entry.getKey().toLowerCase(Locale.ROOT);
+                if (k.equals("cookie") || k.equals("content-type") || k.equals("range") || k.equals("authorization")) {
+                    sb.append(entry.getKey()).append(": ").append(entry.getValue()).append("\r\n");
                 }
             }
 
-            int statusCode = conn.getResponseCode();
-            InputStream is = statusCode >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            byte[] responseData = is != null ? readAllBytes(is) : new byte[0];
+            if (requestBody != null && requestBody.length > 0) {
+                sb.append("Content-Length: ").append(requestBody.length).append("\r\n");
+            }
+            sb.append("Connection: close\r\n\r\n");
 
-            StringBuilder headerBuilder = new StringBuilder();
-            headerBuilder.append("HTTP/1.1 ").append(statusCode).append(" ").append(conn.getResponseMessage() != null ? conn.getResponseMessage() : "OK").append("\r\n");
-            headerBuilder.append("Access-Control-Allow-Origin: *\r\n");
-            headerBuilder.append("Access-Control-Allow-Headers: *\r\n");
-            headerBuilder.append("Content-Length: ").append(responseData.length).append("\r\n");
+            upOut.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            if (requestBody != null && requestBody.length > 0) {
+                upOut.write(requestBody);
+            }
+            upOut.flush();
 
-            String cType = conn.getContentType();
-            headerBuilder.append("Content-Type: ").append(cType != null ? cType : "application/json; charset=utf-8").append("\r\n");
+            ByteArrayOutputStream lineBuf = new ByteArrayOutputStream();
+            String statusLine = readLine(upIn, lineBuf);
+            if (statusLine == null || statusLine.isEmpty()) {
+                statusLine = "HTTP/1.1 502 Bad Gateway";
+            }
 
-            // Forward Set-Cookie headers
-            Map<String, List<String>> resHeaders = conn.getHeaderFields();
-            if (resHeaders != null) {
-                for (Map.Entry<String, List<String>> entry : resHeaders.entrySet()) {
-                    if ("set-cookie".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
-                        for (String sc : entry.getValue()) {
-                            headerBuilder.append("Set-Cookie: ").append(sc).append("\r\n");
-                        }
-                    }
+            // Write status line and CORS to client
+            clientOut.write((statusLine + "\r\n").getBytes(StandardCharsets.UTF_8));
+            clientOut.write("Access-Control-Allow-Origin: *\r\n".getBytes(StandardCharsets.UTF_8));
+            clientOut.write("Access-Control-Allow-Headers: *\r\n".getBytes(StandardCharsets.UTF_8));
+            clientOut.write("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS, HEAD\r\n".getBytes(StandardCharsets.UTF_8));
+
+            // Relay upstream headers
+            String hLine;
+            while ((hLine = readLine(upIn, lineBuf)) != null && !hLine.isEmpty()) {
+                String hLow = hLine.toLowerCase(Locale.ROOT);
+                if (!hLow.startsWith("access-control-") && !hLow.startsWith("connection:")) {
+                    clientOut.write((hLine + "\r\n").getBytes(StandardCharsets.UTF_8));
                 }
             }
-            headerBuilder.append("Connection: close\r\n\r\n");
+            clientOut.write("Connection: close\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            clientOut.flush();
 
-            clientOut.write(headerBuilder.toString().getBytes(StandardCharsets.UTF_8));
-            if (responseData.length > 0) {
-                clientOut.write(responseData);
+            // Stream body bytes
+            byte[] buf = new byte[32768];
+            int r;
+            while ((r = upIn.read(buf)) != -1) {
+                clientOut.write(buf, 0, r);
             }
             clientOut.flush();
         } catch (Throwable e) {
-            Log.e(TAG, "API proxy notice: " + e.getMessage());
+            Log.w(TAG, "Stream relay notice for " + host + ": " + e.getMessage());
+        } finally {
             try {
-                byte[] errData = ("{\"error\":\"Proxy error: " + e.getMessage() + "\"}").getBytes(StandardCharsets.UTF_8);
-                sendSimpleResponse(clientOut, 502, "application/json", errData);
+                sslSocket.close();
             } catch (Throwable ignored) {}
         }
+    }
+
+    /**
+     * Fetches text content from target URL with direct TLS edge bypass if needed.
+     */
+    private String fetchUpstreamText(String targetUrl, String referer) throws IOException {
+        byte[] bytes = fetchUpstreamBytes(targetUrl, referer);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private byte[] fetchUpstreamBytes(String targetUrl, String referer) throws IOException {
+        URL url = new URL(targetUrl);
+        String host = url.getHost();
+        String path = url.getFile();
+        if (path == null || path.isEmpty()) path = "/";
+
+        boolean isFilm = host.contains("idlix") || host.equalsIgnoreCase(FILM_HOST);
+        boolean isKomik = host.contains("komiktap") || host.equalsIgnoreCase(KOMIKTAP_HOST);
+
+        if (isFilm || isKomik) {
+            String targetHost = isFilm ? FILM_HOST : KOMIKTAP_HOST;
+            List<String> ips = isFilm ? resolvedFilmIps : resolvedKomiktapIps;
+
+            Socket raw = null;
+            SSLSocket ssl = null;
+            IOException lastEx = null;
+
+            for (String ip : ips) {
+                try {
+                    raw = new Socket();
+                    raw.setTcpNoDelay(true);
+                    raw.setSoTimeout(25000);
+                    raw.connect(new InetSocketAddress(ip, 443), 8000);
+
+                    SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                    ssl = (SSLSocket) f.createSocket(raw, targetHost, 443, true);
+
+                    SSLParameters p = ssl.getSSLParameters();
+                    if (p == null) p = new SSLParameters();
+                    p.setServerNames(Collections.singletonList(new SNIHostName(targetHost)));
+                    ssl.setSSLParameters(p);
+                    ssl.startHandshake();
+
+                    lastEx = null;
+                    break;
+                } catch (IOException e) {
+                    lastEx = e;
+                    if (ssl != null) {
+                        try { ssl.close(); } catch (Throwable ignored) {}
+                        ssl = null;
+                    } else if (raw != null) {
+                        try { raw.close(); } catch (Throwable ignored) {}
+                        raw = null;
+                    }
+                }
+            }
+
+            if (ssl == null) throw lastEx != null ? lastEx : new IOException("Could not connect to edge IPs for " + targetHost);
+
+            try {
+                OutputStream out = ssl.getOutputStream();
+                InputStream in = ssl.getInputStream();
+
+                String req = "GET " + path + " HTTP/1.1\r\n" +
+                    "Host: " + targetHost + "\r\n" +
+                    "User-Agent: " + USER_AGENT + "\r\n" +
+                    "Referer: " + (referer != null && !referer.isEmpty() ? referer : (isFilm ? FILM_REFERER : KOMIKTAP_REFERER)) + "\r\n" +
+                    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8\r\n" +
+                    "Accept-Language: id,en-US;q=0.9,en;q=0.8\r\n" +
+                    "Connection: close\r\n\r\n";
+                out.write(req.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+
+                ByteArrayOutputStream lineBuf = new ByteArrayOutputStream();
+                readLine(in, lineBuf); // status line
+
+                boolean isChunked = false;
+                int contentLength = -1;
+                String h;
+                while ((h = readLine(in, lineBuf)) != null && !h.isEmpty()) {
+                    String hLow = h.toLowerCase(Locale.ROOT);
+                    if (hLow.contains("transfer-encoding: chunked")) {
+                        isChunked = true;
+                    } else if (hLow.startsWith("content-length:")) {
+                        try {
+                            contentLength = Integer.parseInt(h.split(":")[1].trim());
+                        } catch (Throwable ignored) {}
+                    }
+                }
+
+                ByteArrayOutputStream bodyBaos = new ByteArrayOutputStream();
+                if (isChunked) {
+                    while (true) {
+                        String sizeLine = readLine(in, lineBuf);
+                        if (sizeLine == null) break;
+                        sizeLine = sizeLine.trim();
+                        if (sizeLine.isEmpty()) continue;
+                        int semi = sizeLine.indexOf(';');
+                        if (semi != -1) sizeLine = sizeLine.substring(0, semi);
+                        int size = 0;
+                        try {
+                            size = Integer.parseInt(sizeLine, 16);
+                        } catch (Throwable ignored) {}
+                        if (size == 0) break;
+
+                        byte[] chunk = new byte[size];
+                        int total = 0;
+                        while (total < size) {
+                            int r = in.read(chunk, total, size - total);
+                            if (r == -1) break;
+                            total += r;
+                        }
+                        bodyBaos.write(chunk, 0, total);
+                        in.read(); // \r
+                        in.read(); // \n
+                    }
+                } else {
+                    byte[] buf = new byte[32768];
+                    int r;
+                    while ((r = in.read(buf)) != -1) {
+                        bodyBaos.write(buf, 0, r);
+                    }
+                }
+                return bodyBaos.toByteArray();
+            } finally {
+                try { ssl.close(); } catch (Throwable ignored) {}
+            }
+        }
+
+        // Standard HTTP / HTTPS for non-poisoned CDNs
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Referer", referer != null && !referer.isEmpty() ? referer : FILM_REFERER);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
+
+        InputStream is = conn.getResponseCode() >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        return is != null ? readAllBytes(is) : new byte[0];
     }
 
     /**
@@ -357,24 +590,7 @@ public class LocalMediaServer {
                 return;
             }
 
-            URL url = new URL(targetUrl);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            if (conn instanceof HttpsURLConnection && targetUrl.contains(TARGET_HOST)) {
-                ((HttpsURLConnection) conn).setSSLSocketFactory(new DnsBypassSocketFactory(TARGET_HOST, resolvedIps));
-            }
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Referer", DEFAULT_REFERER);
-            conn.setRequestProperty("Origin", "https://" + TARGET_HOST);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-
-            int status = conn.getResponseCode();
-            if (status >= 400) {
-                sendSimpleResponse(clientOut, status, "text/plain", ("Upstream returned " + status).getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-
-            String manifestText = new String(readAllBytes(conn.getInputStream()), StandardCharsets.UTF_8);
+            String manifestText = fetchUpstreamText(targetUrl, FILM_REFERER);
             String token = "";
             int qIdx = targetUrl.indexOf('?');
             if (qIdx != -1) {
@@ -402,28 +618,29 @@ public class LocalMediaServer {
                         continue;
                     }
                 }
+
                 if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
                     String abs = resolveRelativeUrl(base, trimmed);
-                    String proxySub = "http://127.0.0.1:" + activePort + "/hls/playlist.m3u8?url=" + URLEncoder.encode(abs, "UTF-8") +
+                    String proxyLine = "http://127.0.0.1:" + activePort + "/hls/playlist.m3u8?url=" + URLEncoder.encode(abs, "UTF-8") +
                         (tok.isEmpty() ? "" : "&token=" + URLEncoder.encode(tok, "UTF-8"));
-                    rewritten.append(proxySub).append("\n");
-                    continue;
+                    rewritten.append(proxyLine).append("\n");
+                } else {
+                    rewritten.append(line).append("\n");
                 }
-                rewritten.append(line).append("\n");
             }
 
-            byte[] outBytes = rewritten.toString().getBytes(StandardCharsets.UTF_8);
-            sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl", outBytes);
+            byte[] data = rewritten.toString().getBytes(StandardCharsets.UTF_8);
+            sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl; charset=utf-8", data);
         } catch (Throwable e) {
-            Log.e(TAG, "Master proxy notice: " + e.getMessage());
+            Log.e(TAG, "HLS master proxy notice: " + e.getMessage());
             try {
-                sendSimpleResponse(clientOut, 502, "text/plain", ("Master proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
+                sendSimpleResponse(clientOut, 502, "text/plain", ("HLS master proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}
         }
     }
 
     /**
-     * Proxy HLS Variant Playlist: Rewrites segment URIs to /hls/segment
+     * Proxy HLS Variant Playlist: Rewrites media segment URIs to /hls/segment
      */
     private void proxyHlsPlaylist(String rawUri, Map<String, String> headers, OutputStream clientOut) {
         try {
@@ -435,68 +652,45 @@ public class LocalMediaServer {
                 return;
             }
 
-            String fullUrl = targetUrl;
-            if (token != null && !token.isEmpty() && !targetUrl.contains("t=")) {
-                fullUrl = targetUrl + (targetUrl.contains("?") ? "&" : "?") + token;
-            }
-
-            URL url = new URL(fullUrl);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            if (conn instanceof HttpsURLConnection && fullUrl.contains(TARGET_HOST)) {
-                ((HttpsURLConnection) conn).setSSLSocketFactory(new DnsBypassSocketFactory(TARGET_HOST, resolvedIps));
-            }
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Referer", DEFAULT_REFERER);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-
-            int status = conn.getResponseCode();
-            if (status >= 400) {
-                sendSimpleResponse(clientOut, status, "text/plain", ("Upstream returned " + status).getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-
-            String playlistText = new String(readAllBytes(conn.getInputStream()), StandardCharsets.UTF_8);
-            final String base = fullUrl;
+            String playlistText = fetchUpstreamText(targetUrl, FILM_REFERER);
+            final String base = targetUrl;
+            final String tok = token != null ? token : "";
             String[] lines = playlistText.split("\\r?\\n");
             StringBuilder rewritten = new StringBuilder();
 
             for (String line : lines) {
                 String trimmed = line.trim();
-                if (trimmed.startsWith("#EXT-X-MAP:URI=\"")) {
-                    int start = 16;
+                if (trimmed.contains("URI=\"")) {
+                    int start = trimmed.indexOf("URI=\"") + 5;
                     int end = trimmed.indexOf("\"", start);
-                    if (end > start) {
+                    if (start > 4 && end > start) {
                         String rel = trimmed.substring(start, end);
                         String abs = resolveRelativeUrl(base, rel);
-                        if (token != null && !token.isEmpty() && !abs.contains("t=")) {
-                            abs += (abs.contains("?") ? "&" : "?") + token;
-                        }
-                        String segLine = trimmed.substring(0, start) +
+                        String proxyLine = trimmed.substring(0, start) +
                             "http://127.0.0.1:" + activePort + "/hls/segment?url=" + URLEncoder.encode(abs, "UTF-8") +
+                            (tok.isEmpty() ? "" : "&token=" + URLEncoder.encode(tok, "UTF-8")) +
                             trimmed.substring(end);
-                        rewritten.append(segLine).append("\n");
+                        rewritten.append(proxyLine).append("\n");
                         continue;
                     }
                 }
+
                 if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
                     String abs = resolveRelativeUrl(base, trimmed);
-                    if (token != null && !token.isEmpty() && !abs.contains("t=")) {
-                        abs += (abs.contains("?") ? "&" : "?") + token;
-                    }
-                    String proxySeg = "http://127.0.0.1:" + activePort + "/hls/segment?url=" + URLEncoder.encode(abs, "UTF-8");
-                    rewritten.append(proxySeg).append("\n");
-                    continue;
+                    String proxyLine = "http://127.0.0.1:" + activePort + "/hls/segment?url=" + URLEncoder.encode(abs, "UTF-8") +
+                        (tok.isEmpty() ? "" : "&token=" + URLEncoder.encode(tok, "UTF-8"));
+                    rewritten.append(proxyLine).append("\n");
+                } else {
+                    rewritten.append(line).append("\n");
                 }
-                rewritten.append(line).append("\n");
             }
 
-            byte[] outBytes = rewritten.toString().getBytes(StandardCharsets.UTF_8);
-            sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl", outBytes);
+            byte[] data = rewritten.toString().getBytes(StandardCharsets.UTF_8);
+            sendSimpleResponse(clientOut, 200, "application/vnd.apple.mpegurl; charset=utf-8", data);
         } catch (Throwable e) {
-            Log.e(TAG, "Playlist proxy notice: " + e.getMessage());
+            Log.e(TAG, "HLS playlist proxy notice: " + e.getMessage());
             try {
-                sendSimpleResponse(clientOut, 502, "text/plain", ("Playlist proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
+                sendSimpleResponse(clientOut, 502, "text/plain", ("HLS playlist proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}
         }
     }
@@ -514,12 +708,18 @@ public class LocalMediaServer {
             }
 
             URL url = new URL(targetUrl);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            if (conn instanceof HttpsURLConnection && targetUrl.contains(TARGET_HOST)) {
-                ((HttpsURLConnection) conn).setSSLSocketFactory(new DnsBypassSocketFactory(TARGET_HOST, resolvedIps));
+            String host = url.getHost();
+            if (host.contains("idlix") || host.equalsIgnoreCase(FILM_HOST)) {
+                String path = url.getFile();
+                if (path == null || path.isEmpty()) path = "/";
+                forwardDirectSsl(FILM_HOST, resolvedFilmIps, path, "GET", headers, null, FILM_REFERER, "*/*", clientOut);
+                return;
             }
+
+            // Fallback for external CDN segments
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Referer", DEFAULT_REFERER);
+            conn.setRequestProperty("Referer", FILM_REFERER);
             conn.setRequestProperty("Accept", "*/*");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(20000);
@@ -583,12 +783,23 @@ public class LocalMediaServer {
             }
 
             URL url = new URL(targetUrl);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            if (conn instanceof HttpsURLConnection && targetUrl.contains(TARGET_HOST)) {
-                ((HttpsURLConnection) conn).setSSLSocketFactory(new DnsBypassSocketFactory(TARGET_HOST, resolvedIps));
+            String host = url.getHost();
+            if (host.contains("idlix") || host.equalsIgnoreCase(FILM_HOST)) {
+                String path = url.getFile();
+                if (path == null || path.isEmpty()) path = "/";
+                forwardDirectSsl(FILM_HOST, resolvedFilmIps, path, "GET", headers, null, FILM_REFERER, "*/*", clientOut);
+                return;
             }
+            if (host.contains("komiktap") || host.equalsIgnoreCase(KOMIKTAP_HOST)) {
+                String path = url.getFile();
+                if (path == null || path.isEmpty()) path = "/";
+                forwardDirectSsl(KOMIKTAP_HOST, resolvedKomiktapIps, path, "GET", headers, null, KOMIKTAP_REFERER, BROWSER_ACCEPT, clientOut);
+                return;
+            }
+
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Referer", referer != null && !referer.isEmpty() ? referer : DEFAULT_REFERER);
+            conn.setRequestProperty("Referer", referer != null && !referer.isEmpty() ? referer : FILM_REFERER);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(15000);
 
@@ -603,6 +814,17 @@ public class LocalMediaServer {
                 sendSimpleResponse(clientOut, 502, "text/plain", ("Media proxy error: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}
         }
+    }
+
+    private static String readLine(InputStream in, ByteArrayOutputStream baos) throws IOException {
+        baos.reset();
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') break;
+            if (b != '\r') baos.write(b);
+        }
+        if (b == -1 && baos.size() == 0) return null;
+        return baos.toString("UTF-8");
     }
 
     private static Map<String, String> parseQueryParams(String uri) {
@@ -640,81 +862,5 @@ public class LocalMediaServer {
             baos.write(buffer, 0, r);
         }
         return baos.toByteArray();
-    }
-
-    /**
-     * Custom SSLSocketFactory that connects TCP socket directly to Cloudflare edge IPs,
-     * while preserving targetHost as SNI and peer identity so TLS certificate verification passes!
-     */
-    private static class DnsBypassSocketFactory extends SSLSocketFactory {
-        private final SSLSocketFactory defaultFactory;
-        private final String targetHost;
-        private final List<String> targetIps;
-        private int ipIndex = 0;
-
-        public DnsBypassSocketFactory(String targetHost, List<String> targetIps) {
-            this.defaultFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-            this.targetHost = targetHost;
-            if (targetIps != null && !targetIps.isEmpty()) {
-                this.targetIps = targetIps;
-            } else {
-                this.targetIps = Arrays.asList(STATIC_CLOUDFLARE_IPS);
-            }
-        }
-
-        private String getNextIp() {
-            int size = targetIps.size();
-            if (size == 0) return STATIC_CLOUDFLARE_IPS[0];
-            int idx = (ipIndex++ & 0x7FFFFFFF) % size;
-            return targetIps.get(idx);
-        }
-
-        @Override
-        public String[] getDefaultCipherSuites() {
-            return defaultFactory.getDefaultCipherSuites();
-        }
-
-        @Override
-        public String[] getSupportedCipherSuites() {
-            return defaultFactory.getSupportedCipherSuites();
-        }
-
-        @Override
-        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-            return defaultFactory.createSocket(s, host, port, autoClose);
-        }
-
-        @Override
-        public Socket createSocket(String host, int port) throws IOException {
-            if (host.equalsIgnoreCase(targetHost) || host.endsWith("." + targetHost)) {
-                String ip = getNextIp();
-                Socket rawSocket = new Socket();
-                rawSocket.connect(new InetSocketAddress(ip, port), 10000);
-                return defaultFactory.createSocket(rawSocket, host, port, true);
-            }
-            return defaultFactory.createSocket(host, port);
-        }
-
-        @Override
-        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-            if (host.equalsIgnoreCase(targetHost) || host.endsWith("." + targetHost)) {
-                String ip = getNextIp();
-                Socket rawSocket = new Socket();
-                rawSocket.bind(new InetSocketAddress(localHost, localPort));
-                rawSocket.connect(new InetSocketAddress(ip, port), 10000);
-                return defaultFactory.createSocket(rawSocket, host, port, true);
-            }
-            return defaultFactory.createSocket(host, port, localHost, localPort);
-        }
-
-        @Override
-        public Socket createSocket(InetAddress host, int port) throws IOException {
-            return defaultFactory.createSocket(host, port);
-        }
-
-        @Override
-        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            return defaultFactory.createSocket(address, port, localAddress, localPort);
-        }
     }
 }

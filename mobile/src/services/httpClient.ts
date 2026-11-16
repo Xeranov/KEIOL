@@ -150,6 +150,9 @@ class HttpClient {
       if (rawUrl.startsWith('https://z2.idlixku.com')) {
         return rawUrl.replace('https://z2.idlixku.com', 'http://127.0.0.1:9876');
       }
+      if (rawUrl.startsWith('https://komiktap.info')) {
+        return rawUrl.replace('https://komiktap.info', 'http://127.0.0.1:9876/proxy-komiktap');
+      }
       return rawUrl;
     }
     // Browser environment: route third-party origins through Vite dev server proxy
