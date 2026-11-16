@@ -100,6 +100,13 @@ class HttpClient {
     return pairs.join('; ');
   }
 
+  public deleteCookie(name: string): void {
+    if (this.cookieJar.has(name)) {
+      this.cookieJar.delete(name);
+      this.persistCookies();
+    }
+  }
+
   public clearCookies(): void {
     this.cookieJar.clear();
     try {

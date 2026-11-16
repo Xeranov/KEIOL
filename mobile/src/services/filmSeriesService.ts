@@ -24,7 +24,7 @@ const ANON_CREDENTIALS = {
   password: 'KeiolPass2026!'
 };
 
-const DEFAULT_ANON_COOKIE_HEADER = 'access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0Nzg4NDQ4LCJpYXQiOjE3OTQ3ODc1NDh9.qt26t9mz6Jn79HiEHD_n_TiIuX7o-AAHm3Rs8MuFMLA; refresh_token=z0FuEyIPfyYmkvSRcqsFIrcBLLtNYPI6MjUI3q6mkQQ; has_session=1; has_access=1; refresh_recovery=c6-BH1_fFNTa1ygJKTIlYEFpjDhdwy7nujoCDI5iJAk; did=4449a8022e6f44629f720188b567757b';
+const DEFAULT_ANON_COOKIE_HEADER = 'has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b';
 
 export interface CatalogFilterParams {
   page?: number;
@@ -47,8 +47,10 @@ class FilmSeriesService {
   }
 
   private ensureSessionCookie(): void {
+    // Purge any stale expired access_token to prevent server "Invalid token" rejection
+    httpClient.deleteCookie('access_token');
     const existing = httpClient.getCookieString();
-    if (!existing || existing.length < 20) {
+    if (!existing || existing.length < 10) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
     }
   }
@@ -74,17 +76,24 @@ class FilmSeriesService {
         res = await httpClient.get<T>(url, { headers, timeout, useCookies: options.useCookies });
       }
 
-      // If token expired and not retry, attempt session refresh
-      if ((res as any)?.error === 'Access token required' && !options._isRetry && !endpoint.includes('/auth/')) {
+      // If token error (Invalid token, Access token required, Token expired), clear stale token and attempt recovery
+      const errLower = ((res as any)?.error || '').toLowerCase();
+      const isTokenError = errLower.includes('token') || errLower.includes('unauthorized') || (res as any)?.error === 'Access token required';
+
+      if (isTokenError && !options._isRetry && !endpoint.includes('/auth/')) {
+        httpClient.deleteCookie('access_token');
         const ok = await this.ensureAuthenticatedSession();
         if (ok) {
           return await this.request<T>(endpoint, { ...options, _isRetry: true });
         }
+        // Clean fallback without expired token so playback continues as guest
+        return await this.request<T>(endpoint, { ...options, _isRetry: true, useCookies: false });
       }
 
       return res;
     } catch (err: any) {
       if (!options._isRetry && !endpoint.includes('/auth/')) {
+        httpClient.deleteCookie('access_token');
         const ok = await this.ensureAuthenticatedSession();
         if (ok) {
           return await this.request<T>(endpoint, { ...options, _isRetry: true });
@@ -284,13 +293,17 @@ class FilmSeriesService {
     }
 
     let playInfo: any = await this.request(`/watch/play-info/${contentType}/${contentId}`);
-    if (playInfo && (playInfo.error === 'Access token required' || playInfo.viewerTier === 'guest')) {
-      await this.ensureAuthenticatedSession();
-      playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`);
+    const playErr = ((playInfo?.error || '') as string).toLowerCase();
+    if (playInfo && (playErr.includes('token') || playInfo.viewerTier === 'guest')) {
+      const ok = await this.ensureAuthenticatedSession();
+      if (ok) {
+        playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`);
+      }
     }
 
     // Safe fallback matching desktop idlixService: try without cookies as clean guest so playback never breaks
     if (playInfo && playInfo.error) {
+      httpClient.deleteCookie('access_token');
       playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { useCookies: false });
     }
 
@@ -337,6 +350,14 @@ class FilmSeriesService {
       method: 'POST',
       body: { gateToken }
     });
+
+    if (claimData && ((claimData.error || '') as string).toLowerCase().includes('token')) {
+      httpClient.deleteCookie('access_token');
+      claimData = await this.request('/watch/session/claim', {
+        method: 'POST',
+        body: { gateToken }
+      });
+    }
 
     let pendingAttempts = 0;
     while (claimData && claimData.kind === 'pending' && pendingAttempts < 5) {

@@ -103,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Resolusi siaran live asli jika belum ada stream URL langsung
     let resolvedStreamType: 'direct' | 'hls' | 'iframe' | null = null;
+    let streamSubtitles: any[] = [];
     if (!videoUrl || videoUrl.includes('test-streams.mux.dev')) {
       showToast('Menghubungkan ke siaran langsung...', 'info');
 
@@ -135,6 +136,9 @@ document.addEventListener('DOMContentLoaded', () => {
             videoUrl = streamRes.streamUrl;
             resolvedStreamType = 'hls';
           }
+          if (streamRes && Array.isArray(streamRes.subtitles)) {
+            streamSubtitles = streamRes.subtitles;
+          }
         } else {
           // Anime atau Donghua
           let epTargetUrl = episode?.url;
@@ -157,6 +161,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (streamSource && streamSource.streamUrl) {
               videoUrl = streamSource.streamUrl;
               resolvedStreamType = streamSource.streamType;
+            } else if (streamSource && streamSource.embedUrl) {
+              videoUrl = streamSource.embedUrl;
+              resolvedStreamType = 'iframe';
+            } else {
+              videoUrl = epTargetUrl;
+              resolvedStreamType = 'iframe';
             }
           }
         }
@@ -183,6 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
       poster: media.poster || media.backdrop,
       source: media.source,
       streamType: resolvedStreamType,
+      subtitles: streamSubtitles,
       episodeNumber: episode?.number ? Number(episode.number) : 1
     });
   }) as EventListener);

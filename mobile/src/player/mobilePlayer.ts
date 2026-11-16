@@ -30,6 +30,7 @@ export interface PlayerOpenOptions {
   poster?: string;
   source?: string;
   streamType?: 'direct' | 'hls' | 'iframe' | null;
+  subtitles?: Array<{ label?: string; srclang?: string; src?: string; path?: string }>;
   skipIntervals?: AniSkipInterval[];
   hasPrevEpisode?: boolean;
   hasNextEpisode?: boolean;
@@ -337,13 +338,17 @@ export class MobilePlayer {
     // Video Event Listeners
     if (this.videoEl) {
       this.videoEl.addEventListener('play', () => this.onVideoPlay());
+      this.videoEl.addEventListener('playing', () => this.hideLoading());
       this.videoEl.addEventListener('pause', () => this.onVideoPause());
       this.videoEl.addEventListener('timeupdate', () => this.onVideoTimeUpdate());
       this.videoEl.addEventListener('durationchange', () => this.onVideoDurationChange());
       this.videoEl.addEventListener('loadedmetadata', () => this.onVideoLoadedMetadata());
       this.videoEl.addEventListener('ended', () => this.onVideoEnded());
       this.videoEl.addEventListener('waiting', () => this.onVideoBuffering(true));
-      this.videoEl.addEventListener('canplay', () => this.onVideoBuffering(false));
+      this.videoEl.addEventListener('canplay', () => {
+        this.hideLoading();
+        this.onVideoBuffering(false);
+      });
       this.videoEl.addEventListener('error', (e) => this.onVideoError(e));
     }
   }
@@ -404,6 +409,20 @@ export class MobilePlayer {
       }).catch(() => {});
     }
 
+    // Otomatis load subtitle bawaan stream (misal bahasa Indonesia VTT) jika tersedia
+    if (options.subtitles && options.subtitles.length > 0) {
+      const preferredSub = options.subtitles.find(s => s.srclang === 'id' || s.label?.toLowerCase().includes('indonesia')) || options.subtitles[0];
+      const subUrl = preferredSub.src || preferredSub.path;
+      if (subUrl) {
+        httpClient.getText(subUrl).then((vttText) => {
+          if (vttText && vttText.length > 10) {
+            this.externalSubtitles = parseSubtitleText(vttText);
+            this.activeSubtitleTrackId = 'external';
+          }
+        }).catch(() => {});
+      }
+    }
+
     // Reset video surface
     if (this.videoEl) {
       this.videoEl.pause();
@@ -462,10 +481,10 @@ export class MobilePlayer {
       this.hls = null;
     }
 
-    const isHlsUrl = url.includes('.m3u8') || url.includes('/hls/') || url.includes('type=m3u8');
-    const canPlayNative = this.videoEl.canPlayType('application/vnd.apple.mpegurl');
+    const isMp4 = url.includes('.mp4') || url.includes('.webm') || url.includes('.mkv');
+    const isHlsUrl = (url.includes('.m3u8') || url.includes('/hls/') || url.includes('type=m3u8') || this.currentOptions?.streamType === 'hls') && !isMp4;
 
-    if (Hls.isSupported() && (isHlsUrl || !canPlayNative)) {
+    if (isHlsUrl && Hls.isSupported()) {
       const hlsConfig: Partial<HlsConfig> = {
         maxBufferLength: 30,             // Tuning 30s buffer untuk mobile
         maxMaxBufferLength: 60,
@@ -481,6 +500,7 @@ export class MobilePlayer {
       this.hls.attachMedia(this.videoEl);
 
       this.hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        this.hideLoading();
         this.videoEl?.play().catch(() => {
           // Autoplay dicegah oleh browser, tunggu interaksi pengguna
           this.updatePlayPauseIcon(false);
@@ -499,15 +519,20 @@ export class MobilePlayer {
               this.hls?.recoverMediaError();
               break;
             default:
-              console.error('Fatal HLS error, merestart player:', data);
-              this.showToast('Gagal memuat video stream.');
+              console.warn('Fatal HLS error, fallback ke native HTML5 direct playback:', data);
               this.hls?.destroy();
+              this.hls = null;
+              if (this.videoEl) {
+                this.videoEl.src = url;
+                this.videoEl.load();
+                this.videoEl.play().catch(() => this.updatePlayPauseIcon(false));
+              }
               break;
           }
         }
       });
     } else {
-      // Native HTML5 Video playback (iOS Safari atau file MP4 langsung)
+      // Native HTML5 Video playback (Direct MP4, WebM, atau native stream)
       this.videoEl.src = url;
       this.videoEl.load();
       this.videoEl.play().catch(() => {
@@ -907,6 +932,20 @@ export class MobilePlayer {
 
   private onVideoError(e: Event): void {
     console.error('Terjadi kesalahan pada elemen video:', e);
+    // If an embed / iframe fallback is available and not currently shown, switch to iframe
+    const fallbackUrl = this.currentOptions?.episodeUrl;
+    if (fallbackUrl && this.iframeEl && this.iframeEl.classList.contains('hidden')) {
+      console.warn('Direct playback failed, switching to iframe fallback:', fallbackUrl);
+      if (this.videoEl) {
+        this.videoEl.pause();
+        this.videoEl.removeAttribute('src');
+        this.videoEl.classList.add('hidden');
+      }
+      this.iframeEl.classList.remove('hidden');
+      this.iframeEl.src = httpClient.resolveMediaUrl(fallbackUrl, true);
+      setTimeout(() => this.hideLoading(), 1500);
+      return;
+    }
     this.showLoading('Gagal Memuat Video', 'Server siaran tidak merespons atau sedang sibuk.');
   }
 
