@@ -13,6 +13,7 @@ import { parseSubtitleText, getActiveSubtitleText, type SubtitleCue } from './su
 import { historyStorage } from '../storage/historyStorage';
 import { aniSkipService } from '../services/aniSkipService';
 import { httpClient } from '../services/httpClient';
+import { filmSeriesService } from '../services/filmSeriesService';
 
 export interface AniSkipInterval {
   type: 'op' | 'ed';
@@ -34,6 +35,8 @@ export interface PlayerOpenOptions {
   skipIntervals?: AniSkipInterval[];
   hasPrevEpisode?: boolean;
   hasNextEpisode?: boolean;
+  contentType?: 'movie' | 'tv_series' | 'episode' | string;
+  contentId?: string;
   onPrevEpisode?: () => void;
   onNextEpisode?: () => void;
   onClose?: () => void;
@@ -55,6 +58,87 @@ function formatTime(totalSeconds: number): string {
     return `${hrs.toString().padStart(2, '0')}:${mm}:${ss}`;
   }
   return `${mm}:${ss}`;
+}
+
+/**
+ * Append query token parameter to a URL while avoiding duplicate t= parameters
+ */
+function appendTokenToUrl(urlStr: string, token: string): string {
+  if (!token) return urlStr;
+  const cleanToken = token.replace(/^[?&]+/, '');
+  if (!cleanToken) return urlStr;
+  if (/[?&]t=/.test(urlStr)) return urlStr;
+  const sep = urlStr.includes('?') ? '&' : '?';
+  return `${urlStr}${sep}${cleanToken}`;
+}
+
+/**
+ * Rewrite HLS M3U8 Master and Variant playlists to append stream security tokens to all
+ * sub-playlists, audio tracks, initialization maps (#EXT-X-MAP), and segment URIs.
+ */
+function rewriteHlsPlaylist(playlistText: string, baseUrl: string, token: string): string {
+  if (!playlistText || !token) return playlistText;
+  const lines = playlistText.split(/\r?\n/);
+  return lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+
+    // 1. Tag URI="..." (e.g. #EXT-X-MEDIA:TYPE=AUDIO...URI="..." or #EXT-X-MAP:URI="...")
+    if (trimmed.includes('URI="')) {
+      return line.replace(/URI="([^"]+)"/, (_, uri) => {
+        try {
+          const abs = new URL(uri, baseUrl).href;
+          return `URI="${appendTokenToUrl(abs, token)}"`;
+        } catch {
+          return `URI="${uri}"`;
+        }
+      });
+    }
+
+    // 2. Segment lines or sub-playlist lines (lines that do not start with '#')
+    if (!trimmed.startsWith('#')) {
+      try {
+        const abs = new URL(trimmed, baseUrl).href;
+        return appendTokenToUrl(abs, token);
+      } catch {
+        return trimmed;
+      }
+    }
+
+    return line;
+  }).join('\n');
+}
+
+/**
+ * Custom Hls.js loader that injects stream tokens and rewrites M3U8 playlists
+ * so all sub-requests (playlists and segments) maintain authenticated stream access.
+ */
+class TokenInjectingLoader extends (Hls.DefaultConfig.loader as any) {
+  public static activeToken: string = '';
+
+  public load(context: any, config: any, callbacks: any): void {
+    const token = TokenInjectingLoader.activeToken;
+    if (token && context?.url && !/[?&]t=/.test(context.url)) {
+      context.url = appendTokenToUrl(context.url, token);
+    }
+
+    const origOnSuccess = callbacks.onSuccess;
+    const wrappedCallbacks = {
+      ...callbacks,
+      onSuccess: (response: any, stats: any, ctx: any, networkDetails: any) => {
+        const currentToken = TokenInjectingLoader.activeToken;
+        if (typeof response?.data === 'string' && response.data.includes('#EXTM3U') && currentToken) {
+          const effectiveBaseUrl = ctx?.url || context?.url || '';
+          response.data = rewriteHlsPlaylist(response.data, effectiveBaseUrl, currentToken);
+        }
+        if (origOnSuccess) {
+          origOnSuccess(response, stats, ctx, networkDetails);
+        }
+      }
+    };
+
+    super.load(context, config, wrappedCallbacks);
+  }
 }
 
 export class MobilePlayer {
@@ -412,8 +496,11 @@ export class MobilePlayer {
     // Otomatis load subtitle bawaan stream (misal bahasa Indonesia VTT) jika tersedia
     if (options.subtitles && options.subtitles.length > 0) {
       const preferredSub = options.subtitles.find(s => s.srclang === 'id' || s.label?.toLowerCase().includes('indonesia')) || options.subtitles[0];
-      const subUrl = preferredSub.src || preferredSub.path;
+      let subUrl = preferredSub.src || preferredSub.path;
       if (subUrl) {
+        if (!subUrl.startsWith('http')) {
+          subUrl = subUrl.startsWith('/') ? `https://z2.idlixku.com${subUrl}` : `https://z2.idlixku.com/${subUrl}`;
+        }
         httpClient.getText(subUrl).then((vttText) => {
           if (vttText && vttText.length > 10) {
             this.externalSubtitles = parseSubtitleText(vttText);
@@ -481,8 +568,19 @@ export class MobilePlayer {
       this.hls = null;
     }
 
+    // Ekstrak streaming token dari query parameter jika ada
+    let streamToken = '';
+    try {
+      const parsed = new URL(url);
+      if (parsed.search) {
+        streamToken = parsed.search.replace(/^\?/, '');
+      }
+    } catch {}
+
+    TokenInjectingLoader.activeToken = streamToken;
+
     const isMp4 = url.includes('.mp4') || url.includes('.webm') || url.includes('.mkv');
-    const isHlsUrl = (url.includes('.m3u8') || url.includes('/hls/') || url.includes('type=m3u8') || this.currentOptions?.streamType === 'hls') && !isMp4;
+    const isHlsUrl = (url.includes('.m3u8') || url.includes('/hls/') || url.includes('type=m3u8') || url.includes('majorplay.net') || this.currentOptions?.streamType === 'hls') && !isMp4;
 
     if (isHlsUrl && Hls.isSupported()) {
       const hlsConfig: Partial<HlsConfig> = {
@@ -493,6 +591,7 @@ export class MobilePlayer {
         startLevel: -1,                  // Auto adaptive bitrate
         enableWorker: true,
         lowLatencyMode: false,
+        loader: TokenInjectingLoader as any,
       };
 
       this.hls = new Hls(hlsConfig);
@@ -507,13 +606,37 @@ export class MobilePlayer {
         });
       });
 
-      this.hls.on(Hls.Events.ERROR, (_event, data) => {
+      this.hls.on(Hls.Events.ERROR, async (_event, data) => {
         if (data.fatal) {
           switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              console.warn('HLS Network Error, mencoba memulihkan sambungan...');
+            case Hls.ErrorTypes.NETWORK_ERROR: {
+              const statusCode = data.response?.code;
+              console.warn(`HLS Network Error (HTTP ${statusCode || 'unknown'}), mencoba recovery...`);
+              
+              // Jika token kadaluarsa (HTTP 401 atau 403), perbarui token sesi streaming otomatis
+              if ((statusCode === 401 || statusCode === 403) && this.currentOptions?.contentType && this.currentOptions?.contentId) {
+                try {
+                  console.log('Streaming token expired or unauthorized, auto-renewing stream session...');
+                  const renewed = await filmSeriesService.renewStreamSession(
+                    this.currentOptions.contentType,
+                    this.currentOptions.contentId
+                  );
+                  if (renewed && renewed.streamUrl) {
+                    const parsed = new URL(renewed.streamUrl);
+                    TokenInjectingLoader.activeToken = parsed.search.replace(/^\?/, '');
+                    console.log('Stream session renewed successfully, reloading source...');
+                    this.hls?.loadSource(renewed.streamUrl);
+                    this.hls?.startLoad();
+                    return;
+                  }
+                } catch (renewErr) {
+                  console.warn('Gagal renew token sesi streaming otomatis:', renewErr);
+                }
+              }
+
               this.hls?.startLoad();
               break;
+            }
             case Hls.ErrorTypes.MEDIA_ERROR:
               console.warn('HLS Media Error, mencoba recoverMediaError...');
               this.hls?.recoverMediaError();
@@ -545,6 +668,7 @@ export class MobilePlayer {
    * Tutup player dan bersihkan sumber daya
    */
   public close(): void {
+    TokenInjectingLoader.activeToken = '';
     this.exitFullscreen();
     this.hideLoading();
     this.saveCurrentProgress();

@@ -131,7 +131,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!contentId) contentId = media.id || media.slug;
           }
 
-          const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId);
+          const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId, (sec) => {
+            mobilePlayer.showLoading(media.title, `Mempersiapkan siaran (${sec}s)...`);
+          });
           if (streamRes && streamRes.streamUrl) {
             videoUrl = streamRes.streamUrl;
             resolvedStreamType = 'hls';
@@ -184,6 +186,10 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const isFilmSeries = media.source === 'film' || media.type === 'movie' || media.type === 'series';
+    const filmContentType = isFilmSeries ? (media.type === 'movie' ? 'movie' : 'episode') : undefined;
+    const filmContentId = isFilmSeries ? (media.type === 'movie' ? (media.id || media.slug) : (episode?.id || media.id || media.slug)) : undefined;
+
     mobilePlayer.open({
       videoUrl,
       title: media.title,
@@ -194,7 +200,9 @@ document.addEventListener('DOMContentLoaded', () => {
       source: media.source,
       streamType: resolvedStreamType,
       subtitles: streamSubtitles,
-      episodeNumber: episode?.number ? Number(episode.number) : 1
+      episodeNumber: episode?.number ? Number(episode.number) : 1,
+      contentType: filmContentType,
+      contentId: filmContentId
     });
   }) as EventListener);
 });
