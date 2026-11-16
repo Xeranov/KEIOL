@@ -74,6 +74,7 @@ function curlFilmProxyPlugin(): Plugin {
             '-H', `Referer: ${BASE_URL}/`,
             '-H', 'Accept: application/json, text/plain, */*',
             '-H', 'Accept-Language: id,en-US;q=0.9,en;q=0.8',
+            '--resolve', 'z2.idlixku.com:443:104.26.4.185',
             '-b', COOKIES
           ];
 
@@ -183,13 +184,19 @@ function mediaStreamProxyPlugin(): Plugin {
             const contentLength = upstream.headers.get('content-length');
             if (contentLength) res.setHeader('Content-Length', contentLength);
 
-            // Jika m3u8 playlist, tulis ulang chunk link ke proxy-media agar request chunk tidak kena 403
+            // Jika m3u8 playlist, tulis ulang chunk link dan sub-playlist URI ke proxy-media agar request chunk tidak kena 403
             if (contentType && (contentType.includes('mpegurl') || targetUrl.includes('.m3u8'))) {
               const text = await upstream.text();
               const baseUrlObj = new URL(targetUrl);
               const lines = text.split('\n');
               const rewritten = lines.map(line => {
                 const trimmed = line.trim();
+                if (trimmed.includes('URI="')) {
+                  return line.replace(/URI="([^"]+)"/, (_, rel) => {
+                    const abs = new URL(rel, baseUrlObj.href).href;
+                    return `URI="/proxy-media?url=${encodeURIComponent(abs)}"`;
+                  });
+                }
                 if (!trimmed || trimmed.startsWith('#')) return line;
                 const absoluteChunkUrl = new URL(trimmed, baseUrlObj.href).href;
                 return `/proxy-media?url=${encodeURIComponent(absoluteChunkUrl)}`;

@@ -668,7 +668,8 @@ export class MobilePlayer {
                     const parsed = new URL(renewed.streamUrl);
                     TokenInjectingLoader.activeToken = parsed.search.replace(/^\?/, '');
                     console.log('Stream session renewed successfully, reloading source...');
-                    this.hls?.loadSource(renewed.streamUrl);
+                    const renewedProxyUrl = httpClient.resolveMediaUrl(renewed.streamUrl);
+                    this.hls?.loadSource(renewedProxyUrl);
                     this.hls?.startLoad();
                     return;
                   }

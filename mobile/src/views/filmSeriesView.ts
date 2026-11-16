@@ -8,93 +8,10 @@ import { historyStorage } from '../storage/historyStorage';
 import { FilmSeriesCatalogItem, MediaItem } from '../types';
 import { renderHeroBillboard } from '../components/heroBillboard';
 import { renderCarouselRow, renderCarouselSkeleton } from '../components/carouselRow';
-import { showToast } from '../components/toast';
 
 type FilmSubFilter = 'all' | 'film' | 'series' | 'kdrama' | 'trending';
 
 const STORAGE_CACHE_KEY = 'keiol_cached_film_catalog';
-
-// Initial curated fallback catalogue ensuring immediate instant load and zero empty state
-const FALLBACK_TRENDING: FilmSeriesCatalogItem[] = [
-  {
-    id: 'deadpool-wolverine-2024',
-    title: 'Deadpool & Wolverine',
-    slug: 'deadpool-wolverine-2024',
-    posterPath: '/8cdWjvZQUExUUTzyp4t6EDMubfO.jpg',
-    backdropPath: '/yDHYTfA3R0jFYba16jBB1jv8v2C.jpg',
-    contentType: 'movie',
-    rating: '8.0',
-    year: '2024',
-    quality: '1080p',
-    overview: 'Wolverine yang tengah memulihkan diri dari cedera bertemu dengan Deadpool yang cerewet untuk mengalahkan musuh bersama.',
-    genres: ['Action', 'Comedy', 'Sci-Fi']
-  },
-  {
-    id: 'dune-part-two-2024',
-    title: 'Dune: Part Two',
-    slug: 'dune-part-two-2024',
-    posterPath: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
-    backdropPath: '/xOMo8BRK7PfcJv9JCnx7s520Wio.jpg',
-    contentType: 'movie',
-    rating: '8.5',
-    year: '2024',
-    quality: '1080p',
-    overview: 'Paul Atreides bersatu dengan Chani dan Fremen sembari membalas dendam terhadap para konspirator yang menghancurkan keluarganya.',
-    genres: ['Sci-Fi', 'Adventure']
-  },
-  {
-    id: 'inside-out-2-2024',
-    title: 'Inside Out 2',
-    slug: 'inside-out-2-2024',
-    posterPath: '/vpnVM9B6NMmQpWeZvzLvDESb2QY.jpg',
-    backdropPath: '/stKGOmWZtiZ16r59LLFBEflDefb.jpg',
-    contentType: 'movie',
-    rating: '7.8',
-    year: '2024',
-    quality: '1080p',
-    overview: 'Memasuki usia remaja, Headquarters mengalami renovasi mendadak untuk menyambut emosi baru: Anxiety!',
-    genres: ['Animation', 'Family', 'Comedy']
-  },
-  {
-    id: 'shogun-2024',
-    title: 'Shōgun',
-    slug: 'shogun-2024',
-    posterPath: '/7O4iVfOMQmdCSxhOg1WnzG1AgYT.jpg',
-    backdropPath: '/5AIP10FfB1P20T4147B1g06g4kF.jpg',
-    contentType: 'tv_series',
-    rating: '8.8',
-    year: '2024',
-    quality: '1080p',
-    overview: 'Kisah intrik politik di Jepang feodal abad ke-17 di mana Lord Toranaga berjuang mempertahankan kekuasaannya.',
-    genres: ['Drama', 'War', 'History']
-  },
-  {
-    id: 'fallout-2024',
-    title: 'Fallout',
-    slug: 'fallout-2024',
-    posterPath: '/AnsiksoivddI3kdKGUgnW1YDC4m.jpg',
-    backdropPath: '/mo07fT2eKk0h1g6ZJ3wTfJ8oXhS.jpg',
-    contentType: 'tv_series',
-    rating: '8.4',
-    year: '2024',
-    quality: '1080p',
-    overview: 'Dua ratus tahun pasca kiamat nuklir, para penghuni bunker mewah terpaksa kembali ke permukaan Bumi yang penuh misteri.',
-    genres: ['Action', 'Sci-Fi', 'Adventure']
-  },
-  {
-    id: 'loki-2021',
-    title: 'Loki',
-    slug: 'loki-2021',
-    posterPath: '/voHUmluzjP99vq9Cik1vEjuk0LE.jpg',
-    backdropPath: '/45Spq3vI84v7gS7m47x4p35P0m1.jpg',
-    contentType: 'tv_series',
-    rating: '8.2',
-    year: '2021',
-    quality: '1080p',
-    overview: 'Loki, sang God of Mischief, keluar dari bayang-bayang saudaranya untuk memulai petualangan baru di TVA.',
-    genres: ['Action', 'Fantasy', 'Sci-Fi']
-  }
-];
 
 let currentFilter: FilmSubFilter = 'all';
 
@@ -113,12 +30,6 @@ function loadFromStorageCache(): void {
       if (Array.isArray(parsed.series) && parsed.series.length > 0) cachedSeries = parsed.series;
     }
   } catch (_) {}
-
-  if (cachedTrending.length === 0) {
-    cachedTrending = [...FALLBACK_TRENDING];
-    cachedMovies = FALLBACK_TRENDING.filter(i => i.contentType === 'movie');
-    cachedSeries = FALLBACK_TRENDING.filter(i => i.contentType === 'tv_series');
-  }
 }
 
 loadFromStorageCache();
@@ -139,15 +50,17 @@ export async function renderFilmSeriesView(container: HTMLElement): Promise<void
   contentArea.className = 'view-content-area';
   container.appendChild(contentArea);
 
-  if (cachedTrending.length === 0) {
-    loadFromStorageCache();
+  loadFromStorageCache();
+
+  if (cachedTrending.length > 0 || cachedMovies.length > 0) {
+    // Tampilkan data live yang sudah tercache sebelumnya
+    renderFilteredContent(contentArea, currentFilter);
+    fetchLiveFilmData(contentArea, false);
+  } else {
+    // Belum ada data, tampilkan shimmer skeleton segera
+    renderLoadingSkeleton(contentArea);
+    fetchLiveFilmData(contentArea, true);
   }
-
-  // Tampilkan katalog segera tanpa menunggu jaringan (Zero Blank Screen)
-  renderFilteredContent(contentArea, currentFilter);
-
-  // Perbarui dengan live catalog secara background
-  fetchLiveFilmData(contentArea);
 }
 
 function renderFilterPillsBar(container: HTMLElement): void {
@@ -189,15 +102,15 @@ function renderLoadingSkeleton(container: HTMLElement): void {
   renderCarouselSkeleton(container, 'Film Layar Lebar Terbaru', 'poster', 4);
 }
 
-async function fetchLiveFilmData(container: HTMLElement): Promise<void> {
+async function fetchLiveFilmData(container: HTMLElement, isInitial = false): Promise<void> {
   if (isFetching) return;
   isFetching = true;
 
   try {
     const [trendRes, movieRes, seriesRes] = await Promise.allSettled([
-      filmSeriesService.getTrending({ page: 1, limit: 20 }),
-      filmSeriesService.getMovies({ page: 1, limit: 20, sort: 'views' }),
-      filmSeriesService.getSeries({ page: 1, limit: 20, sort: 'views' })
+      filmSeriesService.getTrending({ page: 1, limit: 24 }),
+      filmSeriesService.getMovies({ page: 1, limit: 24, sort: 'views' }),
+      filmSeriesService.getSeries({ page: 1, limit: 24, sort: 'views' })
     ]);
 
     let hasNewData = false;
@@ -233,13 +146,18 @@ async function fetchLiveFilmData(container: HTMLElement): Promise<void> {
       } catch (_) {}
     }
 
-    renderFilteredContent(container, currentFilter);
+    if (cachedTrending.length > 0 || cachedMovies.length > 0 || cachedSeries.length > 0) {
+      renderFilteredContent(container, currentFilter);
+    } else {
+      renderEmptyState(container);
+    }
   } catch (err) {
     console.warn('Gagal memuat katalog film live:', err);
-    if (cachedTrending.length === 0 && cachedMovies.length === 0) {
-      loadFromStorageCache();
+    if (cachedTrending.length > 0 || cachedMovies.length > 0) {
+      renderFilteredContent(container, currentFilter);
+    } else {
+      renderErrorState(container);
     }
-    renderFilteredContent(container, currentFilter);
   } finally {
     isFetching = false;
   }
@@ -311,10 +229,6 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
   }
 
   if (list.length === 0) {
-    list = [...FALLBACK_TRENDING];
-  }
-
-  if (list.length === 0) {
     renderEmptyState(container);
     return;
   }
@@ -355,7 +269,7 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
     });
   }
 
-  // 3. Trending Row
+  // 4. Trending Row
   if (cachedTrending.length > 0) {
     renderCarouselRow(container, {
       id: 'trending-row',
@@ -365,7 +279,7 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
     });
   }
 
-  // 4. Movies Row
+  // 5. Movies Row
   if (filter === 'all' || filter === 'film') {
     if (cachedMovies.length > 0) {
       renderCarouselRow(container, {
@@ -377,7 +291,7 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
     }
   }
 
-  // 5. TV Series Row
+  // 6. TV Series Row
   if (filter === 'all' || filter === 'series') {
     if (cachedSeries.length > 0) {
       renderCarouselRow(container, {
@@ -392,27 +306,28 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
 
 function renderEmptyState(container: HTMLElement): void {
   container.innerHTML = `
-    <div class="empty-state">
-      <div class="fallback-title">Koleksi Sedang Disiapkan</div>
-      <div class="fallback-desc">Server sedang memperbarui data film dan serial TV terbaru.</div>
-      <button class="action-btn primary" id="btn-refresh-film">Muat Ulang</button>
+    <div class="empty-state" style="padding: 40px 16px; text-align: center; color: #888;">
+      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Koleksi Sedang Disiapkan</div>
+      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">Server sedang memperbarui katalog film dan serial TV terbaru.</div>
+      <button class="action-btn primary" id="btn-refresh-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px;">Muat Ulang</button>
     </div>
   `;
   container.querySelector('#btn-refresh-film')?.addEventListener('click', () => {
-    fetchLiveFilmData(container);
+    renderLoadingSkeleton(container);
+    fetchLiveFilmData(container, true);
   });
 }
 
 function renderErrorState(container: HTMLElement): void {
   container.innerHTML = `
-    <div class="error-state">
-      <div class="fallback-title">Gagal Memuat Film</div>
-      <div class="fallback-desc">Terjadi kendala saat menghubungkan ke server film. Silakan periksa koneksi internet Anda.</div>
-      <button class="action-btn primary" id="btn-retry-film">Coba Lagi</button>
+    <div class="error-state" style="padding: 40px 16px; text-align: center; color: #888;">
+      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Gagal Menghubungkan ke Server</div>
+      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">Terjadi kendala saat menghubungi server film. Silakan periksa koneksi internet Anda.</div>
+      <button class="action-btn primary" id="btn-retry-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px;">Coba Lagi</button>
     </div>
   `;
   container.querySelector('#btn-retry-film')?.addEventListener('click', () => {
     renderLoadingSkeleton(container);
-    fetchLiveFilmData(container);
+    fetchLiveFilmData(container, true);
   });
 }

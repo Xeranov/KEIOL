@@ -139,10 +139,16 @@ class HttpClient {
   }
 
   /**
-   * Resolves URL with proxy support for browser dev server
+   * Resolves URL with proxy support for native mobile (LocalMediaServer) and browser dev server
    */
   public resolveProxyUrl(rawUrl: string): string {
     if (this.isNative()) {
+      if (rawUrl.startsWith('https://z2.idlixku.com/api')) {
+        return rawUrl.replace('https://z2.idlixku.com/api', 'http://127.0.0.1:9876/api');
+      }
+      if (rawUrl.startsWith('https://z2.idlixku.com')) {
+        return rawUrl.replace('https://z2.idlixku.com', 'http://127.0.0.1:9876');
+      }
       return rawUrl;
     }
     // Browser environment: route third-party origins through Vite dev server proxy
@@ -165,10 +171,17 @@ class HttpClient {
   }
 
   /**
-   * Resolves video and embed URLs through dev media proxy when testing in browser
+   * Resolves video and embed URLs through LocalMediaServer (native) or dev media proxy (browser)
    */
   public resolveMediaUrl(rawUrl: string, isEmbed = false): string {
-    if (this.isNative() || !rawUrl || !rawUrl.startsWith('http')) {
+    if (!rawUrl || !rawUrl.startsWith('http')) {
+      return rawUrl;
+    }
+    if (this.isNative()) {
+      // Pada perangkat native Android, rutekan HLS master/playlist melalui LocalMediaServer
+      if (!isEmbed && (rawUrl.includes('.m3u8') || rawUrl.includes('majorplay') || rawUrl.includes('idlixku'))) {
+        return `http://127.0.0.1:9876/hls/master.m3u8?url=${encodeURIComponent(rawUrl)}`;
+      }
       return rawUrl;
     }
     const endpoint = isEmbed ? '/proxy-embed' : '/proxy-media';
@@ -180,7 +193,7 @@ class HttpClient {
    */
   public async request<T = any>(url: string, options: RequestOptions = {}): Promise<ClientResponse<T>> {
     const isNative = this.isNative();
-    const targetUrl = isNative ? url : this.resolveProxyUrl(url);
+    const targetUrl = this.resolveProxyUrl(url);
     const method = options.method || 'GET';
     const timeoutMs = options.timeout || 15000;
     const responseType = options.responseType || (method === 'HEAD' ? 'text' : 'json');

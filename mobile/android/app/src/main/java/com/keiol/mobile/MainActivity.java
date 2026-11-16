@@ -27,6 +27,15 @@ public class MainActivity extends BridgeActivity {
         // Configure edge-to-edge system window fitting
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         hideSystemBars();
+
+        // Start embedded Local Media Server & DNS bypass proxy
+        LocalMediaServer.getInstance().start(9876);
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        LocalMediaServer.getInstance().stop();
     }
 
     @Override

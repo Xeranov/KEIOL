@@ -19,9 +19,9 @@ const API_BASE = 'https://z2.idlixku.com/api';
 const REFERER = 'https://z2.idlixku.com/';
 
 // Desktop active user token with role: 'user' for 1080p Full HD playback without being guest
-const DEFAULT_USER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODM4NDE2LCJpYXQiOjE3OTQ4Mzc1MTZ9.eD3UCPg1rohfEwHErJ-8W9quaVhjffoq07u1i9nbvLw';
+const DEFAULT_USER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODQ3MjAzLCJpYXQiOjE3OTQ4NDYzMDN9.my3uBb8z0-6vMqm6P1T8Vcgig_jxg-ZwkoYtZhr72y4';
 
-const DEFAULT_ANON_COOKIE_HEADER = `has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=pSmcfzGQ7gO09CIccBMxT6-b7ESLyuFGBdGnRO9XTjI; refresh_token=tmrH-ynEWL6muJAekxn1Jn5lpF5b2VJgw9mcvSjpE6I; access_token=${DEFAULT_USER_TOKEN}`;
+const DEFAULT_ANON_COOKIE_HEADER = `has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=pSmcfzGQ7gO09CIccBMxT6-b7ESLyuFGBdGnRO9XTjI; refresh_token=ENtTE2RFA_gU8JhAGe4CcJCfxwZSm0pkWFQjLZqwcqk; access_token=${DEFAULT_USER_TOKEN}`;
 
 export interface CatalogFilterParams {
   page?: number;
@@ -50,6 +50,9 @@ class FilmSeriesService {
       httpClient.setCookie('access_token', DEFAULT_USER_TOKEN);
       httpClient.setCookie('has_session', '1');
       httpClient.setCookie('has_access', '1');
+      httpClient.setCookie('did', '4449a8022e6f44629f720188b567757b');
+      httpClient.setCookie('refresh_recovery', 'pSmcfzGQ7gO09CIccBMxT6-b7ESLyuFGBdGnRO9XTjI');
+      httpClient.setCookie('refresh_token', 'ENtTE2RFA_gU8JhAGe4CcJCfxwZSm0pkWFQjLZqwcqk');
     }
   }
 
@@ -68,12 +71,6 @@ class FilmSeriesService {
       'Accept': 'application/json, text/plain, */*'
     };
 
-    // Sertakan header Authorization Bearer token user agar server langsung mengenali user tanpa guest
-    const curToken = httpClient.getCookie('access_token') || DEFAULT_USER_TOKEN;
-    if (curToken && options.useCookies !== false) {
-      headers['Authorization'] = `Bearer ${curToken}`;
-    }
-
     try {
       let res: T;
       if (method === 'POST') {
@@ -82,20 +79,18 @@ class FilmSeriesService {
         res = await httpClient.get<T>(url, { headers, timeout, useCookies: options.useCookies });
       }
 
-      // Jika respon mengindikasikan token error
+      // Jika server mengindikasikan token kedaluwarsa atau membutuhkan autentikasi
       const errLower = ((res as any)?.error || '').toLowerCase();
       const isTokenError = errLower.includes('token') || errLower.includes('unauthorized') || (res as any)?.error === 'Access token required';
 
-      if (isTokenError && !options._isRetry) {
-        // Reset cookie dan header ke default user token
-        this.ensureSessionCookie(true);
+      if (isTokenError && !options._isRetry && !endpoint.includes('/auth/')) {
         try {
-          const retryHeaders = { ...headers, 'Authorization': `Bearer ${DEFAULT_USER_TOKEN}` };
-          const retried = method === 'POST'
-            ? await httpClient.post<T>(url, options.body, { headers: retryHeaders, timeout, useCookies: true })
-            : await httpClient.get<T>(url, { headers: retryHeaders, timeout, useCookies: true });
-          if (retried && !(retried as any)?.error) {
-            return retried;
+          const refreshed = await this.refreshSession();
+          if (refreshed) {
+            const retried = await this.request<T>(endpoint, { ...options, _isRetry: true });
+            if (retried && !(retried as any)?.error) {
+              return retried;
+            }
           }
         } catch (_) {}
 
@@ -131,8 +126,10 @@ class FilmSeriesService {
     try {
       this.ensureSessionCookie();
       const res = await this.request('/auth/refresh?bootstrap=0', { method: 'POST' });
-      if (res && (res.access_token || res.token)) {
-        httpClient.setCookie('access_token', res.access_token || res.token);
+      if (res && (res.access_token || res.token || res.user)) {
+        if (res.access_token || res.token) {
+          httpClient.setCookie('access_token', res.access_token || res.token);
+        }
         return res;
       }
     } catch (_) {}
