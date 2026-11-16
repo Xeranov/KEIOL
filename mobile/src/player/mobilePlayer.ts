@@ -196,6 +196,7 @@ export class MobilePlayer {
   private currentOptions: PlayerOpenOptions | null = null;
   private isScreenLocked = false;
   private isFullscreen = false;
+  private isClosed = true;
   private aspectRatioMode: 'fit' | 'fill' = 'fit';
   private autoAniSkipEnabled = false;
   private originalPlaybackRate = 1.0;
@@ -445,6 +446,7 @@ export class MobilePlayer {
    * Buka dan putar video dalam player mobile
    */
   public async open(options: PlayerOpenOptions): Promise<void> {
+    this.isClosed = false;
     this.currentOptions = options;
     this.isScreenLocked = false;
     this.aspectRatioMode = 'fit';
@@ -677,7 +679,14 @@ export class MobilePlayer {
    * Tutup player dan bersihkan sumber daya
    */
   public close(): void {
+    this.isClosed = true;
     TokenInjectingLoader.activeToken = '';
+
+    const onCloseCallback = this.currentOptions?.onClose;
+
+    // Beritahukan sistem bahwa pemutar ditutup agar request pemutaran yang tertunda dibatalkan
+    window.dispatchEvent(new CustomEvent('keiol-player-closed'));
+
     this.exitFullscreen();
     this.hideLoading();
     this.saveCurrentProgress();
@@ -689,19 +698,25 @@ export class MobilePlayer {
     }
 
     if (this.hls) {
-      this.hls.destroy();
+      try {
+        this.hls.destroy();
+      } catch {}
       this.hls = null;
     }
 
     if (this.videoEl) {
       this.videoEl.style.opacity = '0';
-      this.videoEl.pause();
+      try {
+        this.videoEl.pause();
+      } catch {}
       while (this.videoEl.firstChild) {
         this.videoEl.removeChild(this.videoEl.firstChild);
       }
       this.videoEl.removeAttribute('src');
       this.videoEl.src = '';
-      this.videoEl.load();
+      try {
+        this.videoEl.load();
+      } catch {}
     }
 
     if (this.iframeEl) {
@@ -729,13 +744,23 @@ export class MobilePlayer {
       this.containerEl.classList.add('hidden');
     }
 
-    if (this.currentOptions?.onClose) {
-      this.currentOptions.onClose();
+    if (onCloseCallback) {
+      try {
+        onCloseCallback();
+      } catch {}
     }
   }
 
   public isOpen(): boolean {
-    return !!this.containerEl && !this.containerEl.classList.contains('hidden');
+    return !this.isClosed && !!this.containerEl && !this.containerEl.classList.contains('hidden');
+  }
+
+  public isQuickSettingsOpen(): boolean {
+    return !!this.quickSettings?.isOpen();
+  }
+
+  public closeQuickSettings(): void {
+    this.quickSettings?.close();
   }
 
   // ==========================================
@@ -860,6 +885,10 @@ export class MobilePlayer {
         } else if ((this.containerEl as any)?.webkitRequestFullscreen) {
           await (this.containerEl as any).webkitRequestFullscreen().catch(() => {});
         }
+        // Browser screen.orientation lock fallback
+        if ((screen as any)?.orientation?.lock) {
+          await (screen as any).orientation.lock('landscape').catch(() => {});
+        }
       }
     } catch (_e) {}
   }
@@ -876,6 +905,7 @@ export class MobilePlayer {
 
       if (Capacitor.isNativePlatform()) {
         await StatusBar.show().catch(() => {});
+        await ScreenOrientation.lock({ orientation: 'portrait' }).catch(() => {});
         await ScreenOrientation.unlock().catch(() => {});
       } else {
         if (document.fullscreenElement) {
@@ -899,6 +929,7 @@ export class MobilePlayer {
    * Loading Screen Overlay Management with Progress Bar & Percentage
    */
   public showLoadingProgress(title: string, status: string, percent: number = 15): void {
+    if (this.isClosed) return;
     if (this.containerEl) {
       this.containerEl.classList.remove('hidden');
     }
@@ -925,6 +956,7 @@ export class MobilePlayer {
   }
 
   public updateLoadingProgress(status: string, percent: number): void {
+    if (this.isClosed) return;
     if (this.loadingStatusEl) {
       this.loadingStatusEl.textContent = status;
     }
@@ -938,6 +970,7 @@ export class MobilePlayer {
   }
 
   public showLoading(title?: string, status?: string): void {
+    if (this.isClosed) return;
     this.showLoadingProgress(title || 'Memuat Video', status || 'Menghubungkan ke siaran...', 35);
   }
 
@@ -1056,6 +1089,7 @@ export class MobilePlayer {
   // ==========================================
 
   private onVideoPlay(): void {
+    if (this.isClosed || !this.isOpen()) return;
     this.hideLoading();
     this.enterFullscreen();
     this.updatePlayPauseIcon(true);
@@ -1063,12 +1097,14 @@ export class MobilePlayer {
   }
 
   private onVideoPause(): void {
+    if (this.isClosed || !this.isOpen()) return;
     this.updatePlayPauseIcon(false);
     this.showControls();
     this.saveCurrentProgress();
   }
 
   private onVideoBuffering(isBuffering: boolean): void {
+    if (this.isClosed || !this.isOpen()) return;
     if (this.playPauseBtnEl) {
       this.playPauseBtnEl.style.opacity = isBuffering ? '0.6' : '1.0';
     }
@@ -1080,7 +1116,7 @@ export class MobilePlayer {
   }
 
   private onVideoTimeUpdate(): void {
-    if (!this.videoEl) return;
+    if (this.isClosed || !this.isOpen() || !this.videoEl) return;
     const current = this.videoEl.currentTime;
     const duration = this.videoEl.duration || 0;
 
@@ -1106,12 +1142,14 @@ export class MobilePlayer {
   }
 
   private onVideoDurationChange(): void {
+    if (this.isClosed || !this.isOpen()) return;
     if (this.videoEl && this.timeDurationEl) {
       this.timeDurationEl.textContent = formatTime(this.videoEl.duration || 0);
     }
   }
 
   private onVideoLoadedMetadata(): void {
+    if (this.isClosed || !this.isOpen()) return;
     if (this.videoEl && this.timeDurationEl) {
       this.timeDurationEl.textContent = formatTime(this.videoEl.duration || 0);
     }
@@ -1121,16 +1159,20 @@ export class MobilePlayer {
   }
 
   private onVideoEnded(): void {
+    if (this.isClosed || !this.isOpen()) return;
     this.saveCurrentProgress();
     if (this.currentOptions?.hasNextEpisode && this.currentOptions.onNextEpisode) {
       this.showToast('Memutar episode berikutnya...');
       setTimeout(() => {
-        this.currentOptions?.onNextEpisode?.();
+        if (!this.isClosed && this.isOpen()) {
+          this.currentOptions?.onNextEpisode?.();
+        }
       }, 1500);
     }
   }
 
   private onVideoError(e: Event): void {
+    if (this.isClosed || !this.isOpen()) return;
     console.error('Terjadi kesalahan pada elemen video:', e);
     // If an embed / iframe fallback is available and not currently shown, switch to iframe
     const fallbackUrl = this.currentOptions?.episodeUrl;

@@ -22,10 +22,21 @@ document.addEventListener('DOMContentLoaded', () => {
   initDetailSheet();
   comicReader.init();
 
+  // Track active media play request to cleanly abort if user exits or navigates back
+  let currentPlayRequestId = 0;
+  window.addEventListener('keiol-player-closed', () => {
+    currentPlayRequestId++;
+  });
+
   // Register Android Hardware Back Button listener (Fitur Back 2x untuk keluar)
   let lastBackPressTime = 0;
   App.addListener('backButton', () => {
+    if (mobilePlayer.isOpen() && mobilePlayer.isQuickSettingsOpen()) {
+      mobilePlayer.closeQuickSettings();
+      return;
+    }
     if (mobilePlayer.isOpen()) {
+      currentPlayRequestId++;
       mobilePlayer.close();
       return;
     }
@@ -100,6 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const detail = e.detail;
     if (!detail || !detail.media) return;
 
+    const thisRequestId = ++currentPlayRequestId;
     const media = detail.media;
     let videoUrl = detail.streamUrl || '';
     let subtitleText = '';
@@ -128,12 +140,14 @@ document.addEventListener('DOMContentLoaded', () => {
           const contentType = isMovie ? 'movie' : 'episode';
           let contentId = isMovie ? (media.id || media.slug) : episode?.id;
 
+          if (thisRequestId !== currentPlayRequestId) return;
           mobilePlayer.updateLoadingProgress('Menginisiasi sesi streaming 1080p...', 30);
 
           // If series and no specific episode was chosen, resolve season 1 episode 1
           if (!isMovie && !contentId) {
             try {
               const seasonData = await filmSeriesService.getSeasonEpisodes(media.slug || media.id, 1);
+              if (thisRequestId !== currentPlayRequestId) return;
               const eps = seasonData?.season?.episodes || seasonData?.episodes || [];
               if (eps.length > 0) {
                 contentId = eps[0].id;
@@ -145,10 +159,15 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!contentId) contentId = media.id || media.slug;
           }
 
+          if (thisRequestId !== currentPlayRequestId) return;
+
           const streamRes = await filmSeriesService.getStreamDirect(contentType, contentId, (sec) => {
+            if (thisRequestId !== currentPlayRequestId) return;
             const countdownProgress = Math.min(80, Math.round(35 + ((15 - sec) / 15) * 45));
             mobilePlayer.updateLoadingProgress(`Menyiapkan tiket siaran (${sec}s)...`, countdownProgress);
           });
+
+          if (thisRequestId !== currentPlayRequestId) return;
 
           mobilePlayer.updateLoadingProgress('Mendapatkan link siaran HLS...', 85);
 
@@ -161,10 +180,12 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         } else {
           // Anime atau Donghua
+          if (thisRequestId !== currentPlayRequestId) return;
           mobilePlayer.updateLoadingProgress('Mengambil rincian episode...', 35);
           let epTargetUrl = episode?.url;
           if (!epTargetUrl) {
             const fullDetail = await animeDonghuaService.getDetail(media.url || media.slug);
+            if (thisRequestId !== currentPlayRequestId) return;
             if (fullDetail && fullDetail.episodes && fullDetail.episodes.length > 0) {
               const ep = fullDetail.episodes[0];
               epTargetUrl = ep.url;
@@ -173,12 +194,15 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
+          if (thisRequestId !== currentPlayRequestId) return;
+
           if (epTargetUrl) {
             mobilePlayer.updateLoadingProgress('Mencari server video terbaik...', 60);
             const streamSource = await animeDonghuaService.getEpisodeStream(
               epTargetUrl,
               media.source === 'donghua' ? 'donghua' : 'anime'
             );
+            if (thisRequestId !== currentPlayRequestId) return;
             mobilePlayer.updateLoadingProgress('Mendapatkan link siaran langsung...', 85);
             if (streamSource && streamSource.streamUrl) {
               videoUrl = streamSource.streamUrl;
@@ -193,12 +217,15 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       } catch (err: any) {
+        if (thisRequestId !== currentPlayRequestId) return;
         console.warn('Gagal memuat siaran live:', err);
         mobilePlayer.hideLoading();
         showToast('Gagal memuat siaran langsung: ' + (err.message || 'Server sibuk'), 'error');
         return;
       }
     }
+
+    if (thisRequestId !== currentPlayRequestId) return;
 
     if (!videoUrl) {
       mobilePlayer.hideLoading();
@@ -211,6 +238,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const isFilmSeries = media.source === 'film' || media.type === 'movie' || media.type === 'series';
     const filmContentType = isFilmSeries ? (media.type === 'movie' ? 'movie' : 'episode') : undefined;
     const filmContentId = isFilmSeries ? (media.type === 'movie' ? (media.id || media.slug) : (episode?.id || media.id || media.slug)) : undefined;
+
+    if (thisRequestId !== currentPlayRequestId) return;
 
     mobilePlayer.open({
       videoUrl,
