@@ -1,12 +1,11 @@
 {
   "name": "KEIOL",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.2.0 menghadirkan integrasi Perpustakaan Komik terpadu, perombakan desain antarmuka (UI Redesign) secara menyeluruh, serta peningkatan performa dan kontrol pemutar video.",
-  "releaseDate": "2026-11-15",
-  "changelog": "- Integrasi Perpustakaan Komik & Reader: Membaca ribuan koleksi Manga, Manhwa, dan Manhua langsung di aplikasi dengan mode baca vertikal/webtoon mulus, navigasi chapter responsif, dan memory windowing hemat RAM.\n- Redesign Antarmuka Menyeluruh (UI Overhaul): Desain modern dengan sidebar navigasi kiri yang elegan, global search bar di titlebar atas, tata letak etalase beranda terpadu, dan opsi kustomisasi aksen tampilan.\n- Streaming Token Auto-Renewal: Pemutaran video dan serial daring tanpa lag atau macet dengan sistem perpanjangan token otomatis di latar belakang.\n- Volume Booster hingga 200%: Web Audio API GainNode amplifier untuk memperkuat audio video kecil hingga 200% dengan indikator HUD dinamis.\n- Brightness Booster: Pengaturan kecerahan layar dari 0.5x hingga 2.0x via menu pengaturan dan shortcut Shift + Scroll Wheel.\n- Gestur Tahan Spasi 2x Speed: Menahan tombol Space untuk mempercepat pemutaran 2x secara instan tanpa memicu play/pause.\n- Perbaikan Layar Penuh (Fullscreen): Kursor mouse otomatis menghilang setelah 2.5 detik pada mode Fullscreen dan kontrol pemutar langsung muncul kembali seketika mouse digerakkan.",
+  "forceUpdateMessage": "Pembaruan v2.2.1 menghadirkan perbaikan kendala pada layanan film dan serial (Fix known problem in film and series service provider) serta peningkatan stabilitas sesi streaming 1080p.",
+  "releaseDate": "2026-11-17",
+  "changelog": "- Fix known problem in film and series service provider: Memperbaiki kendala koneksi dan inisiasi sesi streaming pada layanan film dan serial daring.\n- Peningkatan Keandalan Sesi & Resolusi 1080p: Memastikan pemulihan sesi otomatis dan dukungan resolusi Full HD 1080p.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.0/KEIOL-Setup-2.2.0.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.1/KEIOL-Setup-2.2.1.exe"
 }
-

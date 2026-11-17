@@ -214,9 +214,9 @@ class MediaServer {
         );
       } else if (filePath.includes('majorplay.net') || filePath.includes('idlixku.com') || filePath.includes('/v/z') || filePath.includes('.majorplay.') || filePath.includes('akademivo') || filePath.includes('aspireheightsacademy') || filePath.includes('edubambu')) {
         args.push(
-          '-referer', 'https://z2.idlixku.com/',
+          '-referer', 'https://z3.idlixku.com/',
           '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          '-headers', 'Referer: https://z2.idlixku.com/\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n'
+          '-headers', 'Referer: https://z3.idlixku.com/\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\n'
         );
       } else {
         args.push(
@@ -793,8 +793,8 @@ class MediaServer {
 
       const headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Referer': 'https://z2.idlixku.com/',
-        'Origin': 'https://z2.idlixku.com',
+        'Referer': 'https://z3.idlixku.com/',
+        'Origin': 'https://z3.idlixku.com',
         'Accept': '*/*'
       };
       if (req.headers.range) {
@@ -853,7 +853,7 @@ class MediaServer {
       client.get(url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Referer': 'https://z2.idlixku.com/',
+          'Referer': 'https://z3.idlixku.com/',
           'Accept': '*/*'
         }
       }, (res) => {

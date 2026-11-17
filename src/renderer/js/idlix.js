@@ -1234,6 +1234,7 @@ class IdlixManager {
         this.preUnlockedSessions.set(cacheKey, sessionPromise);
         await sessionPromise;
       } catch (err) {
+        this.preUnlockedSessions.delete(cacheKey);
         console.warn('[Idlix] Pre-unlock failed:', err.message);
       }
     }
@@ -1518,7 +1519,11 @@ class IdlixManager {
           if (ep.id) {
             const cacheKey = `episode:${ep.id}`;
             if (!this.preUnlockedSessions.has(cacheKey)) {
-              this.preUnlockedSessions.set(cacheKey, window.electronAPI.idlixInitiateStreamSession('episode', ep.id));
+              const p = window.electronAPI.idlixInitiateStreamSession('episode', ep.id);
+              if (p && typeof p.catch === 'function') {
+                p.catch(() => { this.preUnlockedSessions.delete(cacheKey); });
+              }
+              this.preUnlockedSessions.set(cacheKey, p);
             }
           }
         });
@@ -1541,7 +1546,11 @@ class IdlixManager {
       if (episodes[0]?.id) {
         const cacheKey = `episode:${episodes[0].id}`;
         if (!this.preUnlockedSessions.has(cacheKey)) {
-          this.preUnlockedSessions.set(cacheKey, window.electronAPI.idlixInitiateStreamSession('episode', episodes[0].id));
+          const p = window.electronAPI.idlixInitiateStreamSession('episode', episodes[0].id);
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => { this.preUnlockedSessions.delete(cacheKey); });
+          }
+          this.preUnlockedSessions.set(cacheKey, p);
         }
       }
     } catch (err) {
@@ -1593,7 +1602,13 @@ class IdlixManager {
     try {
       // Check if session was already initiated in background
       if (this.preUnlockedSessions.has(cacheKey)) {
-        session = await this.preUnlockedSessions.get(cacheKey);
+        try {
+          session = await this.preUnlockedSessions.get(cacheKey);
+        } catch {
+          this.preUnlockedSessions.delete(cacheKey);
+          session = await window.electronAPI.idlixInitiateStreamSession(contentType, contentId);
+          this.preUnlockedSessions.set(cacheKey, Promise.resolve(session));
+        }
       } else {
         session = await window.electronAPI.idlixInitiateStreamSession(contentType, contentId);
         this.preUnlockedSessions.set(cacheKey, Promise.resolve(session));

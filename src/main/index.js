@@ -31,8 +31,8 @@ async function createWindow() {
     } else if (url.includes('dramiyos-cdn') || url.includes('acek-cdn') || url.includes('vidhide') || url.includes('morencius.com')) {
       requestHeaders['Referer'] = 'https://odvidhide.com/';
     } else if (url.includes('majorplay.net') || url.includes('idlixku.com') || url.includes('/v/z') || url.includes('.majorplay.')) {
-      requestHeaders['Referer'] = 'https://z2.idlixku.com/';
-      requestHeaders['Origin'] = 'https://z2.idlixku.com';
+      requestHeaders['Referer'] = 'https://z3.idlixku.com/';
+      requestHeaders['Origin'] = 'https://z3.idlixku.com';
     } else if (url.includes('desustream') || url.includes('desudrive') || url.includes('playdesu') || url.includes('desuwatch') || url.includes('odesu') || url.includes('moeplay') || url.includes('desudesu')) {
       requestHeaders['Referer'] = 'https://otakudesu.blog/';
     } else if (url.includes('googlevideo.com') || url.includes('videoplayback')) {

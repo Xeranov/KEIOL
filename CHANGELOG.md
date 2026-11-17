@@ -4,6 +4,16 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.2.1] - 2026-11-17
+
+### Diperbaiki (Fixed)
+- **Layanan Streaming Film & Serial (Film & Series Streaming Service)**:
+  - Memperbaiki kendala koneksi dan inisiasi sesi streaming (*fix known problem in film and series service provider*).
+  - Meningkatkan stabilitas sesi autentikasi dan pemulihan otomatis limit sesi perangkat (*session auto-recovery*).
+  - Memastikan ketersediaan kualitas pemutaran beresolusi tinggi hingga 1080p Full HD.
+
+---
+
 ## [2.2.0] - 2026-11-15
 
 ### Ditambahkan (Added)
