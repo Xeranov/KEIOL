@@ -19,7 +19,19 @@ const API_BASE = 'https://z3.idlixku.com/api';
 const REFERER = 'https://z3.idlixku.com/';
 
 // Anonymous active device session header
-const DEFAULT_ANON_COOKIE_HEADER = 'did=4449a8022e6f44629f720188b567757b';
+const DEFAULT_ANON_COOKIE_HEADER = [
+  'did=85c7c1f727c7404a893f9f7fa88bd815',
+  'access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjoxLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODk0NzQyLCJpYXQiOjE3OTQ4OTM4NDJ9.ke_S8MEFhzVBMuIcdIvB3D6JN7P13VnrnVG3uAwbk24',
+  'has_access=1',
+  'refresh_token=t8n2cQeZdp4YxwaxmPGucQo68PuLVTIsJ5o358DqpRQ',
+  'has_session=1',
+  'refresh_recovery=zMg-Bebap7QB1ik0itaZbkpM86HIShzndvU-Dz63Dfw'
+].join('; ');
+
+const ANON_CREDENTIALS = {
+  identifier: 'keioluser74880',
+  password: 'KeiolPass2026!'
+};
 
 export interface CatalogFilterParams {
   page?: number;
@@ -43,9 +55,8 @@ class FilmSeriesService {
 
   private ensureSessionCookie(force = false): void {
     const existing = httpClient.getCookieString();
-    if (force || !existing || !existing.includes('did=')) {
+    if (force || !existing || !existing.includes('did=') || existing.includes('4449a8022e6f44629f720188b567757b')) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
-      httpClient.setCookie('did', '4449a8022e6f44629f720188b567757b');
     }
   }
 
@@ -83,8 +94,8 @@ class FilmSeriesService {
 
       if (isTokenError && !options._isRetry && !endpoint.includes('/auth/')) {
         try {
-          const refreshed = await this.refreshSession();
-          if (refreshed) {
+          const ok = await this.ensureAuthenticatedSession();
+          if (ok) {
             const retried = await this.request<T>(endpoint, { ...options, _isRetry: true });
             if (retried && !(retried as any)?.error) {
               return retried;
@@ -120,51 +131,76 @@ class FilmSeriesService {
   // 1. Session & Authentication
   // -------------------------------------------------------------
 
+  public async getCurrentUser(): Promise<any> {
+    try {
+      const res = await this.request('/auth/me');
+      const user = res?.user || res;
+      if (user && !user.error && (user.id || user.username || user.email)) {
+        return user;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   public async refreshSession(): Promise<any> {
     try {
       this.ensureSessionCookie();
       const res = await this.request('/auth/refresh?bootstrap=0', { method: 'POST' });
-      if (res && (res.access_token || res.token || res.user)) {
-        if (res.access_token || res.token) {
-          httpClient.setCookie('access_token', res.access_token || res.token);
-        }
+      const user = res?.user || res;
+      if (user && (user.id || user.username)) {
         return res;
       }
-    } catch (_) {}
-    this.ensureSessionCookie(true);
+    } catch (err) {
+      console.warn('Session refresh notice:', err);
+    }
     return null;
+  }
+
+  public async login(
+    identifier: string = ANON_CREDENTIALS.identifier,
+    password: string = ANON_CREDENTIALS.password,
+    replaceExistingSessions = true
+  ): Promise<{ success: boolean; user?: any; error?: string }> {
+    if (!identifier || !password) throw new Error('Username/email dan password harus diisi');
+    const res = await this.request('/auth/login', {
+      method: 'POST',
+      body: { identifier, password, replaceExistingSessions: !!replaceExistingSessions }
+    });
+    if (res && res.error) {
+      throw new Error(res.error);
+    }
+    if (res && (res.user || res.sessionExpiresAt)) {
+      return { success: true, user: res.user };
+    }
+    return { success: false, error: 'Login gagal' };
   }
 
   public async ensureAuthenticatedSession(): Promise<boolean> {
     try {
-      this.ensureSessionCookie();
-      const token = httpClient.getCookie('access_token');
-      if (!token) {
-        this.ensureSessionCookie(true);
+      const me = await this.getCurrentUser();
+      if (me && (me.id || me.username)) {
+        return true;
       }
-      return true;
-    } catch (_) {}
-    return true;
-  }
-
-  public async login(_identifier?: string, _password?: string): Promise<{ success: boolean; user?: any }> {
-    this.ensureSessionCookie(true);
-    return { success: true, user: { role: 'user', username: 'keioluser74880' } };
+      const refreshed = await this.refreshSession();
+      if (refreshed && (refreshed.user || refreshed.id)) {
+        return true;
+      }
+      if (ANON_CREDENTIALS.identifier && ANON_CREDENTIALS.password) {
+        const loginRes = await this.login(ANON_CREDENTIALS.identifier, ANON_CREDENTIALS.password, true);
+        if (loginRes && loginRes.success) {
+          return true;
+        }
+      }
+    } catch (err) {
+      console.warn('Session ensure error:', err);
+    }
+    return false;
   }
 
   public async logout(): Promise<{ success: boolean }> {
     this.ensureSessionCookie(true);
     this.cache.clear();
     return { success: true };
-  }
-
-  public async getCurrentUser(): Promise<any> {
-    return {
-      id: '9db1deed-d5eb-4aa8-bc04-566a39bbb822',
-      username: 'keioluser74880',
-      email: 'keioluser74880@gmail.com',
-      role: 'user'
-    };
   }
 
   // -------------------------------------------------------------
@@ -296,25 +332,25 @@ class FilmSeriesService {
       return existing.data;
     }
 
-    // Pastikan sesi akun anonim terautentikasi agar mendapatkan otorisasi stream 1080p
-    await this.ensureAuthenticatedSession();
-
-    let playInfo: any = await this.request(`/watch/play-info/${contentType}/${contentId}`);
-    const playErr = ((playInfo?.error || '') as string).toLowerCase();
-    if (playInfo && (playErr.includes('token') || playInfo.viewerTier === 'guest' || playInfo.error === 'Access token required')) {
-      const ok = await this.ensureAuthenticatedSession();
-      if (ok) {
-        playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`);
-      }
+    // Pastikan sesi akun terautentikasi agar mendapatkan otorisasi stream 1080p
+    const me = await this.getCurrentUser();
+    if (!me) {
+      await this.ensureAuthenticatedSession();
     }
 
-    // Safe fallback matching desktop idlixService: try without cookies as clean guest so playback never breaks
-    if (playInfo && playInfo.error) {
-      playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { useCookies: false });
+    let playInfo: any = await this.request(`/watch/play-info/${contentType}/${contentId}`, { timeoutMs: 20000 });
+    if (playInfo && (playInfo.error === 'Access token required' || playInfo.viewerTier === 'guest')) {
+      await this.ensureAuthenticatedSession();
+      playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { timeoutMs: 20000 });
     }
 
-    if (playInfo && playInfo.error) {
-      throw new Error(playInfo.error);
+    // Safe fallback matching desktop: try without cookies as clean guest so playback never breaks
+    if (playInfo && playInfo.error && !playInfo.gateToken) {
+      playInfo = await this.request(`/watch/play-info/${contentType}/${contentId}`, { useCookies: false, timeoutMs: 20000 });
+    }
+
+    if (!playInfo || (!playInfo.gateToken && playInfo.error)) {
+      throw new Error((playInfo && playInfo.error) || 'Gagal memulai sesi streaming');
     }
 
     const unlockAt = playInfo.unlockAt || (Date.now() + 15000);
@@ -354,15 +390,19 @@ class FilmSeriesService {
 
     let claimData: any = await this.request('/watch/session/claim', {
       method: 'POST',
-      body: { gateToken }
+      body: { gateToken },
+      timeoutMs: 20000
     });
 
+    let useCookiesForClaim = true;
     if (claimData && claimData.error) {
+      useCookiesForClaim = false;
       httpClient.deleteCookie('access_token');
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
         body: { gateToken },
-        useCookies: false
+        useCookies: false,
+        timeoutMs: 20000
       });
     }
 
@@ -374,7 +414,8 @@ class FilmSeriesService {
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
         body: { gateToken },
-        useCookies: false
+        useCookies: useCookiesForClaim,
+        timeoutMs: 20000
       });
     }
 
@@ -395,7 +436,8 @@ class FilmSeriesService {
         claim: claimData.claim,
         mode: 'browser'
       },
-      useCookies: isInternalRedeem
+      useCookies: isInternalRedeem,
+      timeoutMs: 20000
     });
 
     if (!redeemData || redeemData.code !== 'ok' || !redeemData.url) {
