@@ -136,6 +136,23 @@ async function fetchLiveFilmData(container: HTMLElement, isInitial = false): Pro
       }
     }
 
+    // Resiliensi silang: jika salah satu kategori kosong tapi kategori lain ada, isi agar katalog tidak kosong
+    if (cachedTrending.length === 0 && (cachedMovies.length > 0 || cachedSeries.length > 0)) {
+      cachedTrending = [
+        ...cachedMovies.slice(0, 12).map(m => ({ ...m, contentType: 'movie' as const })),
+        ...cachedSeries.slice(0, 12).map(s => ({ ...s, contentType: 'tv_series' as const }))
+      ];
+      hasNewData = true;
+    }
+    if (cachedMovies.length === 0 && cachedTrending.length > 0) {
+      cachedMovies = cachedTrending.filter(i => i.contentType === 'movie');
+      hasNewData = true;
+    }
+    if (cachedSeries.length === 0 && cachedTrending.length > 0) {
+      cachedSeries = cachedTrending.filter(i => i.contentType === 'tv_series' || i.type === 'series');
+      hasNewData = true;
+    }
+
     if (hasNewData) {
       try {
         localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify({
@@ -153,7 +170,7 @@ async function fetchLiveFilmData(container: HTMLElement, isInitial = false): Pro
     }
   } catch (err) {
     console.warn('Gagal memuat katalog film live:', err);
-    if (cachedTrending.length > 0 || cachedMovies.length > 0) {
+    if (cachedTrending.length > 0 || cachedMovies.length > 0 || cachedSeries.length > 0) {
       renderFilteredContent(container, currentFilter);
     } else {
       renderErrorState(container);
@@ -161,6 +178,42 @@ async function fetchLiveFilmData(container: HTMLElement, isInitial = false): Pro
   } finally {
     isFetching = false;
   }
+}
+
+function renderEmptyState(container: HTMLElement): void {
+  container.innerHTML = `
+    <div class="empty-state" style="padding: 40px 16px; text-align: center; color: #888;">
+      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Katalog Sedang Dimuat Ulang</div>
+      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">
+        Pastikan koneksi internet, DNS Cloudflare (1.1.1.1), atau VPN Anda dalam keadaan aktif.
+      </div>
+      <button class="action-btn primary" id="btn-refresh-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px; background: #E50914; color: #FFF; border: none; font-weight: 700; cursor: pointer;">
+        Muat Ulang Katalog
+      </button>
+    </div>
+  `;
+  container.querySelector('#btn-refresh-film')?.addEventListener('click', () => {
+    renderLoadingSkeleton(container);
+    fetchLiveFilmData(container, true);
+  });
+}
+
+function renderErrorState(container: HTMLElement): void {
+  container.innerHTML = `
+    <div class="error-state" style="padding: 40px 16px; text-align: center; color: #888;">
+      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Gagal Menghubungkan ke Server</div>
+      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">
+        Terjadi kendala saat menghubungi server streaming. Pastikan DNS Cloudflare atau VPN aktif.
+      </div>
+      <button class="action-btn primary" id="btn-retry-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px; background: #E50914; color: #FFF; border: none; font-weight: 700; cursor: pointer;">
+        Coba Lagi
+      </button>
+    </div>
+  `;
+  container.querySelector('#btn-retry-film')?.addEventListener('click', () => {
+    renderLoadingSkeleton(container);
+    fetchLiveFilmData(container, true);
+  });
 }
 
 function mapCatalogToMediaItem(item: FilmSeriesCatalogItem, defaultType: 'movie' | 'series' = 'movie'): MediaItem {
@@ -304,30 +357,4 @@ function renderFilteredContent(container: HTMLElement, filter: FilmSubFilter): v
   }
 }
 
-function renderEmptyState(container: HTMLElement): void {
-  container.innerHTML = `
-    <div class="empty-state" style="padding: 40px 16px; text-align: center; color: #888;">
-      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Koleksi Sedang Disiapkan</div>
-      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">Server sedang memperbarui katalog film dan serial TV terbaru.</div>
-      <button class="action-btn primary" id="btn-refresh-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px;">Muat Ulang</button>
-    </div>
-  `;
-  container.querySelector('#btn-refresh-film')?.addEventListener('click', () => {
-    renderLoadingSkeleton(container);
-    fetchLiveFilmData(container, true);
-  });
-}
 
-function renderErrorState(container: HTMLElement): void {
-  container.innerHTML = `
-    <div class="error-state" style="padding: 40px 16px; text-align: center; color: #888;">
-      <div style="font-size: 16px; font-weight: 600; color: #FFF; margin-bottom: 8px;">Gagal Menghubungkan ke Server</div>
-      <div style="font-size: 13px; color: #AAA; line-height: 1.5; margin-bottom: 20px;">Terjadi kendala saat menghubungi server film. Silakan periksa koneksi internet Anda.</div>
-      <button class="action-btn primary" id="btn-retry-film" style="padding: 10px 24px; border-radius: 8px; font-size: 14px;">Coba Lagi</button>
-    </div>
-  `;
-  container.querySelector('#btn-retry-film')?.addEventListener('click', () => {
-    renderLoadingSkeleton(container);
-    fetchLiveFilmData(container, true);
-  });
-}

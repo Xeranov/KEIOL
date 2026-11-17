@@ -190,13 +190,18 @@ class HistoryStorage {
   /**
    * Dapatkan progres komik berdasarkan slug komik (terbaru yang dibaca)
    */
-  public getComicProgress(comicSlug: string): HistoryItem | null {
+  public getComicProgress(comicSlug: string, sourceFilter?: 'standard' | 'mature'): HistoryItem | null {
     if (!comicSlug) return null;
     const all = this.load();
     let latest: HistoryItem | null = null;
     for (const key of Object.keys(all)) {
       const item = all[key];
       if (item.comicSlug === comicSlug || item.animeSlug === comicSlug) {
+        if (sourceFilter) {
+          const isMature = item.source === 'mature' || item.chapterUrl?.includes('komiktap');
+          if (sourceFilter === 'mature' && !isMature) continue;
+          if (sourceFilter === 'standard' && isMature) continue;
+        }
         if (!latest || item.lastWatched > latest.lastWatched) {
           latest = item;
         }
@@ -206,11 +211,30 @@ class HistoryStorage {
   }
 
   /**
-   * Dapatkan daftar komik yang baru-baru ini dibaca
+   * Dapatkan daftar komik yang baru-baru ini dibaca dengan pemisahan ketat antar sumber komik
    */
-  public getRecentComicList(limit = 10): HistoryItem[] {
+  public getRecentComicList(limit = 10, sourceFilter: 'standard' | 'mature' = 'standard'): HistoryItem[] {
     const all = this.load();
-    const comics = Object.values(all).filter((item) => item.episodeUrl?.includes('chapter') || item.episodeTitle?.toLowerCase().includes('chapter'));
+    const comics = Object.values(all).filter((item) => {
+      const isComic = !!(
+        item.comicSlug ||
+        item.chapterUrl ||
+        item.episodeUrl?.includes('chapter') ||
+        item.episodeTitle?.toLowerCase().includes('chapter')
+      );
+      if (!isComic) return false;
+
+      const isMature =
+        item.source === 'mature' ||
+        item.chapterUrl?.includes('komiktap') ||
+        item.episodeUrl?.includes('komiktap') ||
+        item.comicSlug?.includes('komiktap');
+
+      if (sourceFilter === 'mature') {
+        return isMature;
+      }
+      return !isMature;
+    });
     comics.sort((a, b) => b.lastWatched - a.lastWatched);
     return comics.slice(0, limit);
   }

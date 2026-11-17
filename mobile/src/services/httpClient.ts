@@ -27,7 +27,7 @@ export interface ClientResponse<T = any> {
 
 class HttpClient {
   private defaultHeaders: Record<string, string> = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,application/json,*/*;q=0.8',
     'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7'
   };
@@ -244,6 +244,11 @@ class HttpClient {
           } catch (_) {}
         }
 
+        // Jika respons mengembalikan error HTTP (4xx / 5xx) atau halaman HTML error saat meminta JSON
+        if (res.status >= 400 || (responseType === 'json' && typeof data === 'string' && data.includes('<html'))) {
+          throw new Error(`CapacitorHttp native request failed: HTTP ${res.status}`);
+        }
+
         return {
           data: data as T,
           status: res.status,
@@ -274,12 +279,14 @@ class HttpClient {
               if (responseType === 'json' && typeof fbData === 'string') {
                 try { fbData = JSON.parse(fbData); } catch (_) {}
               }
-              return {
-                data: fbData as T,
-                status: fallbackRes.status,
-                headers: (fallbackRes.headers || {}) as Record<string, string>,
-                url: fallbackRes.url || fallbackProxyUrl
-              };
+              if (fallbackRes.status < 400 && !(responseType === 'json' && typeof fbData === 'string' && fbData.includes('<html'))) {
+                return {
+                  data: fbData as T,
+                  status: fallbackRes.status,
+                  headers: (fallbackRes.headers || {}) as Record<string, string>,
+                  url: fallbackRes.url || fallbackProxyUrl
+                };
+              }
             } catch (_) {}
           }
         }

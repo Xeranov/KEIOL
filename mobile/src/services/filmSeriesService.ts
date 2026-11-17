@@ -64,7 +64,12 @@ class FilmSeriesService {
     const method = options.method || 'GET';
     const timeout = options.timeoutMs || 15000;
 
-    this.ensureSessionCookie();
+    const isWatchOrAuth = endpoint.includes('/watch/') || endpoint.includes('/auth/');
+    const useCookies = options.useCookies !== undefined ? options.useCookies : isWatchOrAuth;
+
+    if (useCookies) {
+      this.ensureSessionCookie();
+    }
 
     const headers: Record<string, string> = {
       'Referer': this.referer,
@@ -74,9 +79,9 @@ class FilmSeriesService {
     try {
       let res: T;
       if (method === 'POST') {
-        res = await httpClient.post<T>(url, options.body, { headers, timeout, useCookies: options.useCookies });
+        res = await httpClient.post<T>(url, options.body, { headers, timeout, useCookies });
       } else {
-        res = await httpClient.get<T>(url, { headers, timeout, useCookies: options.useCookies });
+        res = await httpClient.get<T>(url, { headers, timeout, useCookies });
       }
 
       // Jika server mengindikasikan token kedaluwarsa atau membutuhkan autentikasi

@@ -34,7 +34,7 @@ public class LocalMediaServer {
     private static final String KOMIKTAP_HOST = "komiktap.info";
     private static final String KOMIKTAP_REFERER = "https://komiktap.info/";
 
-    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
     private static final String BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8";
 
     // Direct Cloudflare Anycast IPs for the streaming API host (immune to ISP DNS poisoning)
@@ -320,6 +320,16 @@ public class LocalMediaServer {
         Throwable lastEx = null;
 
         List<String> candidateIps = new ArrayList<>(targetIps);
+        try {
+            InetAddress[] sysAddrs = InetAddress.getAllByName(host);
+            for (InetAddress a : sysAddrs) {
+                String ip = a.getHostAddress();
+                if (ip != null && !ip.equals("36.86.63.185") && !ip.startsWith("202.") && !candidateIps.contains(ip)) {
+                    candidateIps.add(0, ip);
+                }
+            }
+        } catch (Throwable ignored) {}
+
         if (candidateIps.isEmpty()) {
             candidateIps.addAll(host.contains("idlix") ? Arrays.asList(STATIC_CLOUDFLARE_IPS) : Arrays.asList(STATIC_KOMIKTAP_IPS));
         }

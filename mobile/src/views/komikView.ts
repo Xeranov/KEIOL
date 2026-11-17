@@ -442,8 +442,8 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
   const wrap = document.createElement('div');
   wrap.style.padding = '8px max(24px, calc(var(--safe-left) + 24px)) 24px max(24px, calc(var(--safe-right) + 24px))';
 
-  // 1. Continue Reading Shelf (jika ada riwayat komik)
-  const recentComics = historyStorage.getRecentComicList(3);
+  // 1. Continue Reading Shelf (hanya menampilkan riwayat sesuai sumber komik aktif)
+  const recentComics = historyStorage.getRecentComicList(3, currentComicSource);
   if (recentComics.length > 0 && !searchQuery) {
     const continueSection = document.createElement('section');
     continueSection.style.marginBottom = '24px';
@@ -508,7 +508,7 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
             chapterTitle: historyItem.chapterTitle,
             chapterNum: historyItem.chapterNum,
             poster: historyItem.poster,
-            source: (historyItem.source as any) || 'standard',
+            source: (historyItem.source as any) || currentComicSource,
             initialPage: historyItem.pageIndex
           });
         }
