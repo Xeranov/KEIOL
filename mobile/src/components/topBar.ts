@@ -3,35 +3,41 @@
  * Terhubung langsung ke pencarian live anime, serial, film, dan komik
  */
 
-import { animeDonghuaService } from '../services/animeDonghuaService';
-import { filmSeriesService } from '../services/filmSeriesService';
-import { komikService } from '../services/komikService';
-import { MediaItem } from '../types';
-import { openDetailSheet } from './detailSheet';
+import { animeDonghuaService } from "../services/animeDonghuaService";
+import { filmSeriesService } from "../services/filmSeriesService";
+import { komikService } from "../services/komikService";
+import { MediaItem } from "../types";
+import { openDetailSheet } from "./detailSheet";
 
 let currentSearchResults: MediaItem[] = [];
 
 export function initTopBar(): void {
-  const topBar = document.getElementById('top-bar');
-  const searchToggleBtn = document.getElementById('btn-search-toggle');
-  const searchOverlay = document.getElementById('search-overlay');
-  const searchCloseBtn = document.getElementById('btn-close-search');
-  const searchInput = document.getElementById('global-search-input') as HTMLInputElement | null;
-  const searchResults = document.getElementById('search-results');
+  const topBar = document.getElementById("top-bar");
+  const searchToggleBtn = document.getElementById("btn-search-toggle");
+  const searchOverlay = document.getElementById("search-overlay");
+  const searchCloseBtn = document.getElementById("btn-close-search");
+  const searchInput = document.getElementById(
+    "global-search-input",
+  ) as HTMLInputElement | null;
+  const searchResults = document.getElementById("search-results");
 
   // Dynamic background styling on page scroll
-  window.addEventListener('scroll', () => {
-    if (window.scrollY > 40) {
-      topBar?.classList.add('scrolled');
-    } else {
-      topBar?.classList.remove('scrolled');
-    }
-  }, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (window.scrollY > 40) {
+        topBar?.classList.add("scrolled");
+      } else {
+        topBar?.classList.remove("scrolled");
+      }
+    },
+    { passive: true },
+  );
 
   // Open Search
-  searchToggleBtn?.addEventListener('click', () => {
+  searchToggleBtn?.addEventListener("click", () => {
     if (!searchOverlay) return;
-    searchOverlay.classList.remove('hidden');
+    searchOverlay.classList.remove("hidden");
     searchInput?.focus();
     if (!searchInput?.value) {
       renderSearchSuggestions(searchResults);
@@ -39,15 +45,15 @@ export function initTopBar(): void {
   });
 
   // Close Search
-  searchCloseBtn?.addEventListener('click', () => {
+  searchCloseBtn?.addEventListener("click", () => {
     closeSearchOverlay();
   });
 
   // Debounced search input handler
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  searchInput?.addEventListener('input', () => {
+  searchInput?.addEventListener("input", () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    const query = (searchInput.value || '').trim();
+    const query = (searchInput.value || "").trim();
     if (!query) {
       renderSearchSuggestions(searchResults);
       return;
@@ -70,30 +76,34 @@ export function initTopBar(): void {
 }
 
 export function updateTopBarTitle(title: string): void {
-  const titleEl = document.getElementById('tab-title');
+  const titleEl = document.getElementById("tab-title");
   if (titleEl) {
     titleEl.textContent = title;
   }
 }
 
 export function isSearchOpen(): boolean {
-  const searchOverlay = document.getElementById('search-overlay');
-  return !!searchOverlay && !searchOverlay.classList.contains('hidden');
+  const searchOverlay = document.getElementById("search-overlay");
+  return !!searchOverlay && !searchOverlay.classList.contains("hidden");
 }
 
 export function closeSearchOverlay(): void {
-  const searchOverlay = document.getElementById('search-overlay');
-  const searchInput = document.getElementById('global-search-input') as HTMLInputElement | null;
+  const searchOverlay = document.getElementById("search-overlay");
+  const searchInput = document.getElementById(
+    "global-search-input",
+  ) as HTMLInputElement | null;
   if (searchOverlay) {
-    searchOverlay.classList.add('hidden');
+    searchOverlay.classList.add("hidden");
   }
   if (searchInput) {
-    searchInput.value = '';
+    searchInput.value = "";
     searchInput.blur();
   }
 }
 
-async function renderSearchSuggestions(container: HTMLElement | null): Promise<void> {
+async function renderSearchSuggestions(
+  container: HTMLElement | null,
+): Promise<void> {
   if (!container) return;
 
   container.innerHTML = `
@@ -101,7 +111,17 @@ async function renderSearchSuggestions(container: HTMLElement | null): Promise<v
       Pencarian Populer & Rekomendasi
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
-      ${['One Piece', 'Solo Leveling', 'Frieren', 'Jujutsu Kaisen', 'Renegade Immortal', 'Spiderman', 'Avatar'].map(keyword => `
+      ${[
+        "One Piece",
+        "Solo Leveling",
+        "Frieren",
+        "Jujutsu Kaisen",
+        "Renegade Immortal",
+        "Spiderman",
+        "Avatar",
+      ]
+        .map(
+          (keyword) => `
         <button class="suggestion-tag" data-kw="${keyword}" style="
           background: #242424;
           border: 1px solid rgba(255,255,255,0.12);
@@ -113,14 +133,18 @@ async function renderSearchSuggestions(container: HTMLElement | null): Promise<v
         ">
           ${keyword}
         </button>
-      `).join('')}
+      `,
+        )
+        .join("")}
     </div>
   `;
 
-  container.querySelectorAll('.suggestion-tag').forEach(tag => {
-    tag.addEventListener('click', () => {
-      const kw = tag.getAttribute('data-kw');
-      const input = document.getElementById('global-search-input') as HTMLInputElement | null;
+  container.querySelectorAll(".suggestion-tag").forEach((tag) => {
+    tag.addEventListener("click", () => {
+      const kw = tag.getAttribute("data-kw");
+      const input = document.getElementById(
+        "global-search-input",
+      ) as HTMLInputElement | null;
       if (kw && input) {
         input.value = kw;
         executeLiveSearch(kw, container);
@@ -129,24 +153,28 @@ async function renderSearchSuggestions(container: HTMLElement | null): Promise<v
   });
 }
 
-async function executeLiveSearch(query: string, container: HTMLElement | null): Promise<void> {
+async function executeLiveSearch(
+  query: string,
+  container: HTMLElement | null,
+): Promise<void> {
   if (!container) return;
 
   try {
     const [animeRes, filmRes, komikRes] = await Promise.allSettled([
       animeDonghuaService.search(query),
       filmSeriesService.search(query),
-      komikService.search(query, 1, 'standard')
+      komikService.search(query, 1, "standard"),
     ]);
 
     const results: MediaItem[] = [];
 
-    if (animeRes.status === 'fulfilled' && Array.isArray(animeRes.value)) {
+    if (animeRes.status === "fulfilled" && Array.isArray(animeRes.value)) {
       results.push(...animeRes.value);
     }
 
-    if (filmRes.status === 'fulfilled' && filmRes.value) {
-      const filmItems = filmRes.value.results || (filmRes.value as any).data || [];
+    if (filmRes.status === "fulfilled" && filmRes.value) {
+      const filmItems =
+        filmRes.value.results || (filmRes.value as any).data || [];
       if (Array.isArray(filmItems)) {
         filmItems.forEach((item: any) => {
           results.push({
@@ -154,34 +182,38 @@ async function executeLiveSearch(query: string, container: HTMLElement | null): 
             title: item.title,
             url: `/movie/${item.slug}`,
             slug: item.slug,
-            poster: item.poster || item.thumbnail || '',
-            type: item.type || 'movie',
-            typeName: item.type === 'series' ? 'Serial TV' : 'Film',
-            rating: item.rating ? String(item.rating) : '8.0',
-            year: item.year ? String(item.year) : '2024',
-            quality: item.quality || 'HD',
-            synopsis: item.overview || '',
+            poster: item.poster || item.thumbnail || "",
+            type: item.type || "movie",
+            typeName: item.type === "series" ? "Serial TV" : "Film",
+            rating: item.rating ? String(item.rating) : "8.0",
+            year: item.year ? String(item.year) : "2024",
+            quality: item.quality || "HD",
+            synopsis: item.overview || "",
             genres: Array.isArray(item.genres) ? item.genres : [],
-            source: 'film'
+            source: "film",
           });
         });
       }
     }
 
-    if (komikRes.status === 'fulfilled' && komikRes.value && Array.isArray(komikRes.value.items)) {
+    if (
+      komikRes.status === "fulfilled" &&
+      komikRes.value &&
+      Array.isArray(komikRes.value.items)
+    ) {
       komikRes.value.items.forEach((c: any) => {
         results.push({
           id: c.slug || c.id,
           title: c.title,
           url: c.url,
           slug: c.slug,
-          poster: c.poster || '',
-          type: 'comic' as any,
-          typeName: c.type || 'Komik',
-          rating: c.rating || '9.0',
-          synopsis: c.synopsis || '',
+          poster: c.poster || "",
+          type: "comic" as any,
+          typeName: c.type || "Komik",
+          rating: c.rating || "9.0",
+          synopsis: c.synopsis || "",
           genres: c.genres || [],
-          source: 'comic' as any
+          source: "comic" as any,
         });
       });
     }
@@ -208,12 +240,12 @@ async function executeLiveSearch(query: string, container: HTMLElement | null): 
       <div style="padding: 10px 4px 8px 4px; font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase;">
         Ditemukan ${results.length} Judul
       </div>
-      ${results.map(item => renderSearchResultItemHtml(item)).join('')}
+      ${results.map((item) => renderSearchResultItemHtml(item)).join("")}
     `;
 
     attachSearchResultListeners(container, results);
   } catch (err) {
-    console.warn('Gagal melakukan pencarian live:', err);
+    console.warn("Gagal melakukan pencarian live:", err);
     container.innerHTML = `
       <div class="error-state">
         <div class="fallback-title">Gagal Mencari</div>
@@ -224,8 +256,14 @@ async function executeLiveSearch(query: string, container: HTMLElement | null): 
 }
 
 function renderSearchResultItemHtml(item: MediaItem): string {
-  const thumb = item.poster || (item as any).posterUrl || '';
-  const typeBadge = item.typeName || (item.type === 'anime' ? 'Anime' : item.type === 'donghua' ? 'Donghua' : 'Film');
+  const thumb = item.poster || (item as any).posterUrl || "";
+  const typeBadge =
+    item.typeName ||
+    (item.type === "anime"
+      ? "Anime"
+      : item.type === "donghua"
+        ? "Donghua"
+        : "Film");
 
   return `
     <div class="search-result-item" data-id="${escapeHtml(item.slug || item.id)}" role="button" tabindex="0" style="
@@ -255,8 +293,8 @@ function renderSearchResultItemHtml(item: MediaItem): string {
         ">${escapeHtml(item.title)}</div>
         <div class="search-result-meta" style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #999;">
           <span style="background: rgba(229,9,20,0.18); color: #E50914; padding: 1px 6px; border-radius: 3px; font-weight: 700; font-size: 10px;">${escapeHtml(typeBadge)}</span>
-          ${item.rating ? `<span style="color: #FFD700; font-weight: 700;">★ ${escapeHtml(item.rating)}</span>` : ''}
-          ${item.episode || (item as any).latestEpisode ? `<span>${escapeHtml(item.episode || (item as any).latestEpisode)}</span>` : ''}
+          ${item.rating ? `<span style="color: #FFD700; font-weight: 700;">★ ${escapeHtml(item.rating)}</span>` : ""}
+          ${item.episode || (item as any).latestEpisode ? `<span>${escapeHtml(item.episode || (item as any).latestEpisode)}</span>` : ""}
         </div>
       </div>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#7A7A7A" stroke-width="2">
@@ -266,12 +304,15 @@ function renderSearchResultItemHtml(item: MediaItem): string {
   `;
 }
 
-function attachSearchResultListeners(container: HTMLElement, allItems: MediaItem[]): void {
-  const resultRows = container.querySelectorAll('.search-result-item');
-  resultRows.forEach(row => {
-    row.addEventListener('click', () => {
-      const id = row.getAttribute('data-id');
-      const item = allItems.find(i => (i.slug || i.id) === id);
+function attachSearchResultListeners(
+  container: HTMLElement,
+  allItems: MediaItem[],
+): void {
+  const resultRows = container.querySelectorAll(".search-result-item");
+  resultRows.forEach((row) => {
+    row.addEventListener("click", () => {
+      const id = row.getAttribute("data-id");
+      const item = allItems.find((i) => (i.slug || i.id) === id);
       if (item) {
         closeSearchOverlay();
         openDetailSheet(item);
@@ -281,8 +322,8 @@ function attachSearchResultListeners(container: HTMLElement, allItems: MediaItem
 }
 
 function escapeHtml(str: string): string {
-  if (!str) return '';
-  const div = document.createElement('div');
+  if (!str) return "";
+  const div = document.createElement("div");
   div.textContent = str;
   return div.innerHTML;
 }

@@ -4,7 +4,7 @@
  * and the asynchronous historyStorageService.
  */
 
-import { historyStorage as serviceHistoryStorage } from '../services/historyStorage';
+import { historyStorage as serviceHistoryStorage } from "../services/historyStorage";
 
 export interface HistoryItem {
   id?: string;
@@ -33,7 +33,7 @@ export interface HistoryItem {
 
 export type ComicHistoryItem = HistoryItem;
 
-const STORAGE_KEY = 'keiol_mobile_watch_history';
+const STORAGE_KEY = "keiol_mobile_watch_history";
 
 class HistoryStorage {
   private cache: Record<string, HistoryItem> | null = null;
@@ -50,7 +50,7 @@ class HistoryStorage {
         return this.cache || {};
       }
     } catch (e) {
-      console.warn('Gagal memuat riwayat tontonan dari localStorage:', e);
+      console.warn("Gagal memuat riwayat tontonan dari localStorage:", e);
     }
 
     this.cache = {};
@@ -62,7 +62,7 @@ class HistoryStorage {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.cache));
     } catch (e) {
-      console.warn('Gagal menyimpan riwayat tontonan ke localStorage:', e);
+      console.warn("Gagal menyimpan riwayat tontonan ke localStorage:", e);
     }
   }
 
@@ -82,13 +82,14 @@ class HistoryStorage {
     if (!data.episodeUrl) return;
 
     const all = this.load();
-    const isCompleted = data.duration > 0 && data.currentTime >= data.duration - 15;
+    const isCompleted =
+      data.duration > 0 && data.currentTime >= data.duration - 15;
 
     const item: HistoryItem = {
       episodeUrl: data.episodeUrl,
-      animeSlug: data.animeSlug || 'unknown',
-      animeTitle: data.animeTitle || 'Video',
-      episodeTitle: data.episodeTitle || 'Episode',
+      animeSlug: data.animeSlug || "unknown",
+      animeTitle: data.animeTitle || "Video",
+      episodeTitle: data.episodeTitle || "Episode",
       currentTime: Math.max(0, Math.floor(data.currentTime)),
       duration: Math.max(0, Math.floor(data.duration)),
       completed: isCompleted,
@@ -101,18 +102,20 @@ class HistoryStorage {
     this.persist();
 
     // Sinkronisasi juga ke serviceHistoryStorage
-    serviceHistoryStorage.saveWatchProgress({
-      id: data.episodeUrl,
-      mediaId: data.animeSlug || data.episodeUrl,
-      mediaType: 'anime',
-      title: data.animeTitle,
-      poster: data.poster || '',
-      episodeTitle: data.episodeTitle,
-      episodeUrl: data.episodeUrl,
-      timestamp: item.currentTime,
-      duration: item.duration,
-      source: data.source,
-    }).catch(() => {});
+    serviceHistoryStorage
+      .saveWatchProgress({
+        id: data.episodeUrl,
+        mediaId: data.animeSlug || data.episodeUrl,
+        mediaType: "anime",
+        title: data.animeTitle,
+        poster: data.poster || "",
+        episodeTitle: data.episodeTitle,
+        episodeUrl: data.episodeUrl,
+        timestamp: item.currentTime,
+        duration: item.duration,
+        source: data.source,
+      })
+      .catch(() => {});
   }
 
   /**
@@ -130,15 +133,21 @@ class HistoryStorage {
     source?: string;
   }): void {
     const fallbackSlug = data.chapterUrl
-      ? data.chapterUrl.replace(/https?:\/\/[^\/]+\//, '').replace(/\/+$/, '').split('/').filter(Boolean).pop() || 'comic'
-      : 'comic';
-    const resolvedSlug = (data.comicSlug && data.comicSlug.trim()) || fallbackSlug;
+      ? data.chapterUrl
+          .replace(/https?:\/\/[^\/]+\//, "")
+          .replace(/\/+$/, "")
+          .split("/")
+          .filter(Boolean)
+          .pop() || "comic"
+      : "comic";
+    const resolvedSlug =
+      (data.comicSlug && data.comicSlug.trim()) || fallbackSlug;
 
     const isMature =
-      data.source === 'mature' ||
-      (data.chapterUrl && data.chapterUrl.includes('komiktap')) ||
-      (resolvedSlug && resolvedSlug.includes('komiktap'));
-    const resolvedSource = isMature ? 'mature' : (data.source || 'standard');
+      data.source === "mature" ||
+      (data.chapterUrl && data.chapterUrl.includes("komiktap")) ||
+      (resolvedSlug && resolvedSlug.includes("komiktap"));
+    const resolvedSource = isMature ? "mature" : data.source || "standard";
 
     const all = this.load();
     const id = `comic:${resolvedSlug}:${data.chapterUrl}`;
@@ -158,32 +167,37 @@ class HistoryStorage {
       comicTitle: data.comicTitle,
       chapterUrl: data.chapterUrl,
       chapterTitle: data.chapterTitle,
-      chapterNum: data.chapterNum !== undefined ? String(data.chapterNum) : undefined,
+      chapterNum:
+        data.chapterNum !== undefined ? String(data.chapterNum) : undefined,
       pageIndex: data.pageIndex,
       totalPages: data.totalPages,
     };
 
     this.persist();
 
-    serviceHistoryStorage.saveWatchProgress({
-      id,
-      mediaId: resolvedSlug,
-      mediaType: 'comic',
-      title: data.comicTitle,
-      poster: data.poster || '',
-      episodeTitle: data.chapterTitle,
-      episodeNumber: data.chapterNum,
-      episodeUrl: data.chapterUrl,
-      timestamp: data.pageIndex + 1,
-      duration: data.totalPages,
-      source: resolvedSource,
-    }).catch(() => {});
+    serviceHistoryStorage
+      .saveWatchProgress({
+        id,
+        mediaId: resolvedSlug,
+        mediaType: "comic",
+        title: data.comicTitle,
+        poster: data.poster || "",
+        episodeTitle: data.chapterTitle,
+        episodeNumber: data.chapterNum,
+        episodeUrl: data.chapterUrl,
+        timestamp: data.pageIndex + 1,
+        duration: data.totalPages,
+        source: resolvedSource,
+      })
+      .catch(() => {});
 
     try {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('keiol-comic-history-updated', {
-          detail: { comicSlug: resolvedSlug, source: resolvedSource }
-        }));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("keiol-comic-history-updated", {
+            detail: { comicSlug: resolvedSlug, source: resolvedSource },
+          }),
+        );
       }
     } catch (_) {}
   }
@@ -198,7 +212,12 @@ class HistoryStorage {
 
     for (const key of Object.keys(all)) {
       const item = all[key];
-      if (item.episodeUrl === episodeUrl || item.chapterUrl === episodeUrl || item.url === episodeUrl || key.includes(episodeUrl)) {
+      if (
+        item.episodeUrl === episodeUrl ||
+        item.chapterUrl === episodeUrl ||
+        item.url === episodeUrl ||
+        key.includes(episodeUrl)
+      ) {
         return item;
       }
     }
@@ -208,7 +227,10 @@ class HistoryStorage {
   /**
    * Dapatkan progres komik berdasarkan slug komik (terbaru yang dibaca)
    */
-  public getComicProgress(comicSlug: string, sourceFilter?: 'standard' | 'mature'): HistoryItem | null {
+  public getComicProgress(
+    comicSlug: string,
+    sourceFilter?: "standard" | "mature",
+  ): HistoryItem | null {
     if (!comicSlug) return null;
     const all = this.load();
     let latest: HistoryItem | null = null;
@@ -216,9 +238,10 @@ class HistoryStorage {
       const item = all[key];
       if (item.comicSlug === comicSlug || item.animeSlug === comicSlug) {
         if (sourceFilter) {
-          const isMature = item.source === 'mature' || item.chapterUrl?.includes('komiktap');
-          if (sourceFilter === 'mature' && !isMature) continue;
-          if (sourceFilter === 'standard' && isMature) continue;
+          const isMature =
+            item.source === "mature" || item.chapterUrl?.includes("komiktap");
+          if (sourceFilter === "mature" && !isMature) continue;
+          if (sourceFilter === "standard" && isMature) continue;
         }
         if (!latest || item.lastWatched > latest.lastWatched) {
           latest = item;
@@ -231,24 +254,27 @@ class HistoryStorage {
   /**
    * Dapatkan daftar komik yang baru-baru ini dibaca dengan pemisahan ketat antar sumber komik
    */
-  public getRecentComicList(limit = 10, sourceFilter: 'standard' | 'mature' = 'standard'): HistoryItem[] {
+  public getRecentComicList(
+    limit = 10,
+    sourceFilter: "standard" | "mature" = "standard",
+  ): HistoryItem[] {
     const all = this.load();
     const comics = Object.values(all).filter((item) => {
       const isComic = !!(
         item.comicSlug ||
         item.chapterUrl ||
-        item.episodeUrl?.includes('chapter') ||
-        item.episodeTitle?.toLowerCase().includes('chapter')
+        item.episodeUrl?.includes("chapter") ||
+        item.episodeTitle?.toLowerCase().includes("chapter")
       );
       if (!isComic) return false;
 
       const isMature =
-        item.source === 'mature' ||
-        item.chapterUrl?.includes('komiktap') ||
-        item.episodeUrl?.includes('komiktap') ||
-        item.comicSlug?.includes('komiktap');
+        item.source === "mature" ||
+        item.chapterUrl?.includes("komiktap") ||
+        item.episodeUrl?.includes("komiktap") ||
+        item.comicSlug?.includes("komiktap");
 
-      if (sourceFilter === 'mature') {
+      if (sourceFilter === "mature") {
         return isMature;
       }
       return !isMature;
@@ -309,7 +335,9 @@ class HistoryStorage {
    */
   public getRecentWatchList(limit = 10): HistoryItem[] {
     const all = this.load();
-    const list = Object.values(all).filter((item) => !item.episodeUrl?.includes('chapter'));
+    const list = Object.values(all).filter(
+      (item) => !item.episodeUrl?.includes("chapter"),
+    );
     list.sort((a, b) => b.lastWatched - a.lastWatched);
     return list.slice(0, limit);
   }
@@ -333,7 +361,7 @@ class HistoryStorage {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch (e) {
-      console.warn('Gagal membersihkan riwayat tontonan:', e);
+      console.warn("Gagal membersihkan riwayat tontonan:", e);
     }
   }
 
