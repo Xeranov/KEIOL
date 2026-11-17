@@ -249,7 +249,7 @@ class KomikService {
   // 3. Search
   // -------------------------------------------------------------
 
-  public async search(query: string, page = 1, source: 'all' | 'standard' | 'mature' = 'all'): Promise<{ items: ComicItem[]; page: number; hasNext: boolean }> {
+  public async search(query: string, page = 1, source: 'all' | 'standard' | 'mature' = 'standard'): Promise<{ items: ComicItem[]; page: number; hasNext: boolean }> {
     if (!query || !query.trim()) return { items: [], page: 1, hasNext: false };
     const q = query.trim();
 

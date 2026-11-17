@@ -119,7 +119,7 @@ class HistoryStorage {
    * Simpan progres baca komik terkini
    */
   public saveComicProgress(data: {
-    comicSlug: string;
+    comicSlug?: string;
     comicTitle: string;
     chapterUrl: string;
     chapterTitle: string;
@@ -129,13 +129,23 @@ class HistoryStorage {
     poster?: string;
     source?: string;
   }): void {
-    if (!data.comicSlug) return;
+    const fallbackSlug = data.chapterUrl
+      ? data.chapterUrl.replace(/https?:\/\/[^\/]+\//, '').replace(/\/+$/, '').split('/').filter(Boolean).pop() || 'comic'
+      : 'comic';
+    const resolvedSlug = (data.comicSlug && data.comicSlug.trim()) || fallbackSlug;
+
+    const isMature =
+      data.source === 'mature' ||
+      (data.chapterUrl && data.chapterUrl.includes('komiktap')) ||
+      (resolvedSlug && resolvedSlug.includes('komiktap'));
+    const resolvedSource = isMature ? 'mature' : (data.source || 'standard');
+
     const all = this.load();
-    const id = `comic:${data.comicSlug}:${data.chapterUrl}`;
+    const id = `comic:${resolvedSlug}:${data.chapterUrl}`;
 
     all[id] = {
       episodeUrl: data.chapterUrl,
-      animeSlug: data.comicSlug,
+      animeSlug: resolvedSlug,
       animeTitle: data.comicTitle,
       episodeTitle: data.chapterTitle,
       currentTime: data.pageIndex + 1,
@@ -143,8 +153,8 @@ class HistoryStorage {
       completed: data.totalPages > 0 && data.pageIndex + 1 >= data.totalPages,
       lastWatched: Date.now(),
       poster: data.poster,
-      source: data.source,
-      comicSlug: data.comicSlug,
+      source: resolvedSource,
+      comicSlug: resolvedSlug,
       comicTitle: data.comicTitle,
       chapterUrl: data.chapterUrl,
       chapterTitle: data.chapterTitle,
@@ -157,7 +167,7 @@ class HistoryStorage {
 
     serviceHistoryStorage.saveWatchProgress({
       id,
-      mediaId: data.comicSlug,
+      mediaId: resolvedSlug,
       mediaType: 'comic',
       title: data.comicTitle,
       poster: data.poster || '',
@@ -166,8 +176,16 @@ class HistoryStorage {
       episodeUrl: data.chapterUrl,
       timestamp: data.pageIndex + 1,
       duration: data.totalPages,
-      source: data.source,
+      source: resolvedSource,
     }).catch(() => {});
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('keiol-comic-history-updated', {
+          detail: { comicSlug: resolvedSlug, source: resolvedSource }
+        }));
+      }
+    } catch (_) {}
   }
 
   /**
@@ -235,8 +253,21 @@ class HistoryStorage {
       }
       return !isMature;
     });
+
     comics.sort((a, b) => b.lastWatched - a.lastWatched);
-    return comics.slice(0, limit);
+
+    // Deduplikasi per komik berdasarkan slug/judul agar tidak muncul ganda
+    const seenSlugs = new Set<string>();
+    const uniqueComics: HistoryItem[] = [];
+    for (const item of comics) {
+      const key = item.comicSlug || item.comicTitle || item.chapterUrl;
+      if (key && !seenSlugs.has(key)) {
+        seenSlugs.add(key);
+        uniqueComics.push(item);
+        if (uniqueComics.length >= limit) break;
+      }
+    }
+    return uniqueComics;
   }
 
   /**

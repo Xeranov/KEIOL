@@ -148,6 +148,19 @@ class ComicReaderController {
       this.currentChapterData = data;
       this.totalPages = Math.max(data.images.length, 1);
 
+      // Pastikan metadata komik terisi lengkap dari data respons scraper
+      if (this.currentOptions) {
+        if (!this.currentOptions.comicSlug && data.comicSlug) {
+          this.currentOptions.comicSlug = data.comicSlug;
+        }
+        if (!this.currentOptions.comicTitle && data.comicTitle) {
+          this.currentOptions.comicTitle = data.comicTitle;
+        }
+        if (data.is18Plus || (options.chapterUrl && options.chapterUrl.includes('komiktap'))) {
+          this.currentOptions.source = 'mature';
+        }
+      }
+
       // Perbarui label judul dan chapter
       if (this.titleEl) this.titleEl.textContent = data.comicTitle || options.comicTitle;
       if (this.chapterEl) this.chapterEl.textContent = data.title || options.chapterTitle || `Chapter ${data.number || '1'}`;
@@ -179,6 +192,12 @@ class ComicReaderController {
     this.container.classList.add('hidden');
     if (this.contentArea) this.contentArea.innerHTML = '';
     this.clearHudTimer();
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('keiol-comic-history-updated'));
+      }
+    } catch (_) {}
   }
 
   /**

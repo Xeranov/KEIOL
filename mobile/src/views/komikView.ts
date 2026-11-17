@@ -67,6 +67,16 @@ export function renderKomikView(container: HTMLElement): void {
         }
       }
     }) as EventListener);
+
+    window.addEventListener('keiol-comic-history-updated', () => {
+      const komikContainer = document.getElementById('view-komik');
+      if (komikContainer && !komikContainer.classList.contains('hidden')) {
+        const contentArea = komikContainer.querySelector('#comic-view-content') as HTMLElement;
+        if (contentArea) {
+          loadAndRenderComics(contentArea, activeFilter, searchQuery);
+        }
+      }
+    });
   }
 
   // 0. Sub-Source Switcher Bar (Tampil jika Easter Egg Terbuka)
@@ -472,10 +482,11 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
             "
           >
             <img
-              src="${escapeHtml(item.poster || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=200&auto=format&fit=crop&q=80')}"
+              src="${escapeHtml(item.poster || '')}"
               alt="${escapeHtml(item.comicTitle)}"
               style="width: 52px; height: 72px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #282828;"
               loading="lazy"
+              onerror="this.style.opacity='0.3'"
             />
             <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;">
               <div>
@@ -497,19 +508,19 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
 
     continueSection.querySelectorAll('.comic-continue-card').forEach(card => {
       card.addEventListener('click', () => {
-        const slug = card.getAttribute('data-slug');
-        const chapterUrl = card.getAttribute('data-chapter-url');
-        const historyItem = recentComics.find(r => r.comicSlug === slug);
-        if (historyItem && chapterUrl) {
+        const slug = card.getAttribute('data-slug') || '';
+        const chapterUrl = card.getAttribute('data-chapter-url') || '';
+        const historyItem = recentComics.find(r => (chapterUrl && r.chapterUrl === chapterUrl) || (slug && r.comicSlug === slug));
+        if (historyItem || chapterUrl) {
           comicReader.openChapter({
-            comicTitle: historyItem.comicTitle,
-            comicSlug: historyItem.comicSlug,
-            chapterUrl: historyItem.chapterUrl,
-            chapterTitle: historyItem.chapterTitle,
-            chapterNum: historyItem.chapterNum,
-            poster: historyItem.poster,
-            source: (historyItem.source as any) || currentComicSource,
-            initialPage: historyItem.pageIndex
+            comicTitle: historyItem?.comicTitle || 'Komik',
+            comicSlug: historyItem?.comicSlug || slug,
+            chapterUrl: historyItem?.chapterUrl || chapterUrl,
+            chapterTitle: historyItem?.chapterTitle,
+            chapterNum: historyItem?.chapterNum,
+            poster: historyItem?.poster,
+            source: (historyItem?.source as any) || currentComicSource,
+            initialPage: historyItem?.pageIndex || 1
           });
         }
       });

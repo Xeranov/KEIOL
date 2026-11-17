@@ -136,7 +136,7 @@ async function executeLiveSearch(query: string, container: HTMLElement | null): 
     const [animeRes, filmRes, komikRes] = await Promise.allSettled([
       animeDonghuaService.search(query),
       filmSeriesService.search(query),
-      komikService.search(query)
+      komikService.search(query, 1, 'standard')
     ]);
 
     const results: MediaItem[] = [];

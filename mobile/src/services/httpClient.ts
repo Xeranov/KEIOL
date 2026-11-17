@@ -47,7 +47,9 @@ class HttpClient {
           const parsed = JSON.parse(stored);
           if (parsed && typeof parsed === 'object') {
             Object.entries(parsed).forEach(([k, v]) => {
-              if (typeof v === 'string') this.cookieJar.set(k, v);
+              if (typeof v === 'string' && v.trim().length > 0 && v !== '""') {
+                this.cookieJar.set(k, v.trim());
+              }
             });
           }
         }
@@ -60,7 +62,9 @@ class HttpClient {
       if (typeof window !== 'undefined' && window.localStorage) {
         const obj: Record<string, string> = {};
         this.cookieJar.forEach((v, k) => {
-          obj[k] = v;
+          if (v && v.trim().length > 0 && v !== '""') {
+            obj[k] = v;
+          }
         });
         window.localStorage.setItem(this.COOKIE_STORAGE_KEY, JSON.stringify(obj));
       }
@@ -68,8 +72,11 @@ class HttpClient {
   }
 
   public setCookie(name: string, value: string): void {
-    this.cookieJar.set(name, value);
-    this.persistCookies();
+    if (!name) return;
+    if (value && value.trim().length > 0 && value !== '""') {
+      this.cookieJar.set(name, value.trim());
+      this.persistCookies();
+    }
   }
 
   public setCookieString(cookieString: string): void {
@@ -85,7 +92,10 @@ class HttpClient {
           const k = trimmed.substring(0, eqIdx).trim();
           const v = trimmed.substring(eqIdx + 1).trim();
           if (k && !ignoredAttributes.has(k.toLowerCase()) && !k.toLowerCase().startsWith('expires')) {
-            this.cookieJar.set(k, v);
+            // JANGAN TIMPA cookie valid jika nilai baru kosong (misal header pembersihan path)
+            if (v && v.length > 0 && v !== '""') {
+              this.cookieJar.set(k, v);
+            }
           }
         }
       }
@@ -96,7 +106,9 @@ class HttpClient {
   public getCookieString(): string {
     const pairs: string[] = [];
     this.cookieJar.forEach((v, k) => {
-      pairs.push(`${k}=${v}`);
+      if (v && v.trim().length > 0 && v !== '""') {
+        pairs.push(`${k}=${v}`);
+      }
     });
     return pairs.join('; ');
   }

@@ -380,11 +380,23 @@ class FilmSeriesService {
   /**
    * Step 2: Klaim sesi yang telah di-unlock dan redeem HLS master playlist CDN
    */
-  public async claimAndRedeemStream(gateToken: string, unlockAt?: number | null): Promise<RedeemStreamResult> {
+  public async claimAndRedeemStream(
+    gateToken: string,
+    unlockAt?: number | null,
+    serverNow?: number | null,
+    startedAt?: number | null
+  ): Promise<RedeemStreamResult> {
     if (!gateToken) throw new Error('gateToken tidak boleh kosong');
 
-    if (unlockAt && Date.now() < unlockAt) {
-      const remainingMs = Math.max(0, unlockAt - Date.now()) + 350;
+    // Pastikan jeda unlock countdown telah selesai di sisi server dengan safety buffer 1500ms
+    if (unlockAt && serverNow && startedAt) {
+      const waitTargetMs = Math.max(0, unlockAt - serverNow) + 1500;
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < waitTargetMs) {
+        await new Promise(resolve => setTimeout(resolve, waitTargetMs - elapsed));
+      }
+    } else if (unlockAt && Date.now() < unlockAt) {
+      const remainingMs = Math.max(0, unlockAt - Date.now()) + 1500;
       await new Promise(resolve => setTimeout(resolve, remainingMs));
     }
 
@@ -394,27 +406,24 @@ class FilmSeriesService {
       timeoutMs: 20000
     });
 
-    let useCookiesForClaim = true;
-    if (claimData && claimData.error) {
-      useCookiesForClaim = false;
-      httpClient.deleteCookie('access_token');
-      claimData = await this.request('/watch/session/claim', {
-        method: 'POST',
-        body: { gateToken },
-        useCookies: false,
-        timeoutMs: 20000
-      });
-    }
-
     let pendingAttempts = 0;
-    while (claimData && claimData.kind === 'pending' && pendingAttempts < 5) {
+    while (claimData && (claimData.kind === 'pending' || claimData.status === 'pending') && pendingAttempts < 5) {
       pendingAttempts++;
-      const extraWait = Math.max(300, (claimData.remainingMs || 1000) + 350);
+      const extraWait = Math.max(500, (claimData.remainingMs || 1000) + 1000);
       await new Promise(resolve => setTimeout(resolve, extraWait));
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
         body: { gateToken },
-        useCookies: useCookiesForClaim,
+        timeoutMs: 20000
+      });
+    }
+
+    // Jika claim mengembalikan error (misal token khusus guest), coba fallback request tanpa cookie tanpa menghapus sesi
+    if (claimData && claimData.error) {
+      claimData = await this.request('/watch/session/claim', {
+        method: 'POST',
+        body: { gateToken },
+        useCookies: false,
         timeoutMs: 20000
       });
     }
@@ -476,20 +485,22 @@ class FilmSeriesService {
     onCountdown?: (secondsRemaining: number) => void
   ): Promise<RedeemStreamResult> {
     const session = await this.initiateStreamSession(contentType, contentId);
-    const targetUnlock = session.unlockAt;
+    const requiredWaitMs = Math.max(0, session.waitMs) + 1500;
+    const startTime = session.startedAt || Date.now();
 
-    if (Date.now() < targetUnlock) {
-      let remaining = Math.ceil((targetUnlock - Date.now()) / 1000);
-      if (typeof onCountdown === 'function') onCountdown(remaining);
-
-      while (Date.now() < targetUnlock) {
-        await new Promise(r => setTimeout(r, 500));
-        remaining = Math.max(0, Math.ceil((targetUnlock - Date.now()) / 1000));
-        if (typeof onCountdown === 'function') onCountdown(remaining);
+    while (Date.now() - startTime < requiredWaitMs) {
+      const remainingMs = requiredWaitMs - (Date.now() - startTime);
+      const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
+      if (typeof onCountdown === 'function') {
+        onCountdown(remainingSec);
       }
+      await new Promise(r => setTimeout(r, Math.min(500, remainingMs)));
+    }
+    if (typeof onCountdown === 'function') {
+      onCountdown(0);
     }
 
-    return await this.claimAndRedeemStream(session.gateToken, targetUnlock);
+    return await this.claimAndRedeemStream(session.gateToken, session.unlockAt, session.serverNow, session.startedAt);
   }
 
   /**
