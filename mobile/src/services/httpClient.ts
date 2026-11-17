@@ -157,8 +157,8 @@ class HttpClient {
     if (rawUrl.startsWith('https://anichin.ro')) {
       return rawUrl.replace('https://anichin.ro', '/proxy-donghua');
     }
-    if (rawUrl.startsWith('https://z2.idlixku.com')) {
-      return rawUrl.replace('https://z2.idlixku.com', '/proxy-film');
+    if (rawUrl.startsWith('https://z3.idlixku.com') || rawUrl.startsWith('https://z2.idlixku.com')) {
+      return rawUrl.replace(/https:\/\/z[23]\.idlixku\.com/, '/proxy-film');
     }
     if (rawUrl.startsWith('https://bacakomik.my')) {
       return rawUrl.replace('https://bacakomik.my', '/proxy-komik');
@@ -259,8 +259,8 @@ class HttpClient {
         // Fallback ke server lokal 127.0.0.1:9876 jika koneksi langsung gagal (misal DNS diblokir ISP tanpa VPN)
         if (!options._isRetry && (targetUrl.includes('idlixku.com') || targetUrl.includes('komiktap.info'))) {
           const fallbackProxyUrl = targetUrl
-            .replace('https://z2.idlixku.com/api', 'http://127.0.0.1:9876/api')
-            .replace('https://z2.idlixku.com', 'http://127.0.0.1:9876')
+            .replace(/https:\/\/z[23]\.idlixku\.com\/api/, 'http://127.0.0.1:9876/api')
+            .replace(/https:\/\/z[23]\.idlixku\.com/, 'http://127.0.0.1:9876')
             .replace('https://komiktap.info', 'http://127.0.0.1:9876/proxy-komiktap');
 
           if (fallbackProxyUrl !== targetUrl) {

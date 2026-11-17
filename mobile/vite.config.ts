@@ -3,8 +3,8 @@ import { execFile } from 'child_process';
 
 function curlFilmProxyPlugin(): Plugin {
   const COOKIES = 'has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU';
-  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-  const BASE_URL = 'https://z2.idlixku.com';
+  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+  const BASE_URL = 'https://z3.idlixku.com';
   const MATURE_COMIC_BASE = 'https://komiktap.info';
   const MATURE_RESOLVE_IP = '192.124.249.160';
 
@@ -75,7 +75,7 @@ function curlFilmProxyPlugin(): Plugin {
             '-H', `Referer: ${BASE_URL}/`,
             '-H', 'Accept: application/json, text/plain, */*',
             '-H', 'Accept-Language: id,en-US;q=0.9,en;q=0.8',
-            '--resolve', 'z2.idlixku.com:443:104.26.4.185',
+            '--resolve', 'z3.idlixku.com:443:104.26.4.185',
             '-b', COOKIES
           ];
 
@@ -124,7 +124,7 @@ function mediaStreamProxyPlugin(): Plugin {
             const referer = targetUrl.includes('yourupload') ? 'https://www.yourupload.com/' :
               targetUrl.includes('vidhide') ? 'https://odvidhide.com/' :
               targetUrl.includes('otakudesu') ? 'https://otakudesu.blog/' :
-              targetUrl.includes('idlix') ? 'https://z2.idlixku.com/' : '';
+              targetUrl.includes('idlix') ? 'https://z3.idlixku.com/' : '';
 
             const upstream = await fetch(targetUrl, {
               headers: {
@@ -151,7 +151,7 @@ function mediaStreamProxyPlugin(): Plugin {
           if (!targetUrl) return next();
 
           try {
-            const referer = (targetUrl.includes('majorplay') || targetUrl.includes('idlixku') || targetUrl.includes('/v/z')) ? 'https://z2.idlixku.com/' :
+            const referer = (targetUrl.includes('majorplay') || targetUrl.includes('idlixku') || targetUrl.includes('/v/z')) ? 'https://z3.idlixku.com/' :
               (targetUrl.includes('yourupload') || targetUrl.includes('vidcache')) ? 'https://www.yourupload.com/' :
               (targetUrl.includes('vidhide') || targetUrl.includes('dramiyos')) ? 'https://odvidhide.com/' :
               targetUrl.includes('desustream') ? 'https://otakudesu.blog/' : '';

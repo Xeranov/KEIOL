@@ -15,13 +15,11 @@ import {
   FilterOptions
 } from '../types';
 
-const API_BASE = 'https://z2.idlixku.com/api';
-const REFERER = 'https://z2.idlixku.com/';
+const API_BASE = 'https://z3.idlixku.com/api';
+const REFERER = 'https://z3.idlixku.com/';
 
-// Desktop active user token with role: 'user' for 1080p Full HD playback without being guest
-const DEFAULT_USER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzkyNjgyMjkzLCJpYXQiOjE3OTI2ODEzOTN9.IMQhS9UG1VgqSdzDBkNkOTAiGYYvQuUXdm5ncuvwn0A';
-
-const DEFAULT_ANON_COOKIE_HEADER = `has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU; access_token=${DEFAULT_USER_TOKEN}`;
+// Anonymous active device session header
+const DEFAULT_ANON_COOKIE_HEADER = 'did=4449a8022e6f44629f720188b567757b';
 
 export interface CatalogFilterParams {
   page?: number;
@@ -45,14 +43,9 @@ class FilmSeriesService {
 
   private ensureSessionCookie(force = false): void {
     const existing = httpClient.getCookieString();
-    if (force || !existing || !existing.includes('did=') || !existing.includes('refresh_token=')) {
+    if (force || !existing || !existing.includes('did=')) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
-      httpClient.setCookie('access_token', DEFAULT_USER_TOKEN);
-      httpClient.setCookie('has_session', '1');
-      httpClient.setCookie('has_access', '1');
       httpClient.setCookie('did', '4449a8022e6f44629f720188b567757b');
-      httpClient.setCookie('refresh_recovery', 'FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU');
-      httpClient.setCookie('refresh_token', 'iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU');
     }
   }
 
@@ -386,8 +379,12 @@ class FilmSeriesService {
     }
 
     // Step 3: Redeem claim dari CDN streaming
-    const isInternalRedeem = !claimData.redeemUrl.startsWith('http') || claimData.redeemUrl.includes('idlixku.com');
-    const redeemData: any = await this.request(claimData.redeemUrl, {
+    let redeemTargetUrl = claimData.redeemUrl;
+    if (!redeemTargetUrl.startsWith('http')) {
+      redeemTargetUrl = `${this.apiBase}${redeemTargetUrl.startsWith('/') ? '' : '/'}${redeemTargetUrl}`;
+    }
+    const isInternalRedeem = redeemTargetUrl.includes('idlixku.com');
+    const redeemData: any = await this.request(redeemTargetUrl, {
       method: 'POST',
       body: {
         claim: claimData.claim,

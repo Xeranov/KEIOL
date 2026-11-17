@@ -29,8 +29,8 @@ public class LocalMediaServer {
     private static final LocalMediaServer INSTANCE = new LocalMediaServer();
 
     private static final int DEFAULT_PORT = 9876;
-    private static final String FILM_HOST = "z2.idlixku.com";
-    private static final String FILM_REFERER = "https://z2.idlixku.com/";
+    private static final String FILM_HOST = "z3.idlixku.com";
+    private static final String FILM_REFERER = "https://z3.idlixku.com/";
     private static final String KOMIKTAP_HOST = "komiktap.info";
     private static final String KOMIKTAP_REFERER = "https://komiktap.info/";
 
@@ -582,10 +582,18 @@ public class LocalMediaServer {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestProperty("User-Agent", USER_AGENT);
         conn.setRequestProperty("Referer", referer != null && !referer.isEmpty() ? referer : FILM_REFERER);
+        conn.setRequestProperty("Origin", "https://" + FILM_HOST);
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
 
-        InputStream is = conn.getResponseCode() >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        int respCode = conn.getResponseCode();
+        if (respCode >= 400) {
+            InputStream err = conn.getErrorStream();
+            byte[] errBytes = err != null ? readAllBytes(err) : new byte[0];
+            throw new IOException("HTTP " + respCode + " from " + host + ": " + new String(errBytes, StandardCharsets.UTF_8));
+        }
+
+        InputStream is = conn.getInputStream();
         return is != null ? readAllBytes(is) : new byte[0];
     }
 
@@ -662,6 +670,9 @@ public class LocalMediaServer {
                 sendSimpleResponse(clientOut, 400, "text/plain", "Missing url parameter\n".getBytes(StandardCharsets.UTF_8));
                 return;
             }
+            if (token != null && !token.isEmpty() && !targetUrl.contains(token)) {
+                targetUrl += (targetUrl.contains("?") ? "&" : "?") + token;
+            }
 
             String playlistText = fetchUpstreamText(targetUrl, FILM_REFERER);
             final String base = targetUrl;
@@ -713,9 +724,13 @@ public class LocalMediaServer {
         try {
             Map<String, String> query = parseQueryParams(rawUri);
             String targetUrl = query.get("url");
+            String token = query.get("token");
             if (targetUrl == null || targetUrl.isEmpty()) {
                 sendSimpleResponse(clientOut, 400, "text/plain", "Missing url parameter\n".getBytes(StandardCharsets.UTF_8));
                 return;
+            }
+            if (token != null && !token.isEmpty() && !targetUrl.contains(token)) {
+                targetUrl += (targetUrl.contains("?") ? "&" : "?") + token;
             }
 
             URL url = new URL(targetUrl);
@@ -731,6 +746,7 @@ public class LocalMediaServer {
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestProperty("User-Agent", USER_AGENT);
             conn.setRequestProperty("Referer", FILM_REFERER);
+            conn.setRequestProperty("Origin", "https://" + FILM_HOST);
             conn.setRequestProperty("Accept", "*/*");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(20000);

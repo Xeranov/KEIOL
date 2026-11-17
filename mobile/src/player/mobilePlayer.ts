@@ -519,7 +519,7 @@ export class MobilePlayer {
       let subUrl = preferredSub.src || preferredSub.path;
       if (subUrl) {
         if (!subUrl.startsWith('http')) {
-          subUrl = subUrl.startsWith('/') ? `https://z2.idlixku.com${subUrl}` : `https://z2.idlixku.com/${subUrl}`;
+          subUrl = subUrl.startsWith('/') ? `https://z3.idlixku.com${subUrl}` : `https://z3.idlixku.com/${subUrl}`;
         }
         httpClient.getText(subUrl).then((vttText) => {
           if (vttText && vttText.length > 10) {
