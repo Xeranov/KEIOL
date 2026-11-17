@@ -61,87 +61,6 @@ function formatTime(totalSeconds: number): string {
   return `${mm}:${ss}`;
 }
 
-/**
- * Append query token parameter to a URL while avoiding duplicate t= parameters
- */
-function appendTokenToUrl(urlStr: string, token: string): string {
-  if (!token) return urlStr;
-  const cleanToken = token.replace(/^[?&]+/, '');
-  if (!cleanToken) return urlStr;
-  if (/[?&]t=/.test(urlStr)) return urlStr;
-  const sep = urlStr.includes('?') ? '&' : '?';
-  return `${urlStr}${sep}${cleanToken}`;
-}
-
-/**
- * Rewrite HLS M3U8 Master and Variant playlists to append stream security tokens to all
- * sub-playlists, audio tracks, initialization maps (#EXT-X-MAP), and segment URIs.
- */
-function rewriteHlsPlaylist(playlistText: string, baseUrl: string, token: string): string {
-  if (!playlistText || !token) return playlistText;
-  const lines = playlistText.split(/\r?\n/);
-  return lines.map(line => {
-    const trimmed = line.trim();
-    if (!trimmed) return line;
-
-    // 1. Tag URI="..." (e.g. #EXT-X-MEDIA:TYPE=AUDIO...URI="..." or #EXT-X-MAP:URI="...")
-    if (trimmed.includes('URI="')) {
-      return line.replace(/URI="([^"]+)"/, (_, uri) => {
-        try {
-          const abs = new URL(uri, baseUrl).href;
-          return `URI="${appendTokenToUrl(abs, token)}"`;
-        } catch {
-          return `URI="${uri}"`;
-        }
-      });
-    }
-
-    // 2. Segment lines or sub-playlist lines (lines that do not start with '#')
-    if (!trimmed.startsWith('#')) {
-      try {
-        const abs = new URL(trimmed, baseUrl).href;
-        return appendTokenToUrl(abs, token);
-      } catch {
-        return trimmed;
-      }
-    }
-
-    return line;
-  }).join('\n');
-}
-
-/**
- * Custom Hls.js loader that injects stream tokens and rewrites M3U8 playlists
- * so all sub-requests (playlists and segments) maintain authenticated stream access.
- */
-class TokenInjectingLoader extends (Hls.DefaultConfig.loader as any) {
-  public static activeToken: string = '';
-
-  public load(context: any, config: any, callbacks: any): void {
-    const token = TokenInjectingLoader.activeToken;
-    if (token && context?.url && !/[?&]t=/.test(context.url)) {
-      context.url = appendTokenToUrl(context.url, token);
-    }
-
-    const origOnSuccess = callbacks.onSuccess;
-    const wrappedCallbacks = {
-      ...callbacks,
-      onSuccess: (response: any, stats: any, ctx: any, networkDetails: any) => {
-        const currentToken = TokenInjectingLoader.activeToken;
-        if (typeof response?.data === 'string' && response.data.includes('#EXTM3U') && currentToken) {
-          const effectiveBaseUrl = ctx?.url || context?.url || '';
-          response.data = rewriteHlsPlaylist(response.data, effectiveBaseUrl, currentToken);
-        }
-        if (origOnSuccess) {
-          origOnSuccess(response, stats, ctx, networkDetails);
-        }
-      }
-    };
-
-    super.load(context, config, wrappedCallbacks);
-  }
-}
-
 export class MobilePlayer {
   // DOM Elements
   private containerEl: HTMLElement | null = null;
@@ -543,7 +462,7 @@ export class MobilePlayer {
     }
 
     // Tampilkan loading screen dengan progress bar segera saat membuka player
-    this.showLoadingProgress(options.title || 'Memuat Video', 'Menghubungkan ke siaran langsung...', 35);
+    this.showLoadingProgress(options.title || 'Memuat Video', 'Memulai pemutaran video...', 90);
 
     // Otomatis aktifkan fullscreen saat tayangan diputar
     this.enterFullscreen();
@@ -594,35 +513,31 @@ export class MobilePlayer {
       this.hls = null;
     }
 
-    // Ekstrak streaming token dari query parameter jika ada
-    let streamToken = '';
-    try {
-      const parsed = new URL(url);
-      if (parsed.search) {
-        streamToken = parsed.search.replace(/^\?/, '');
-      }
-    } catch {}
-
-    TokenInjectingLoader.activeToken = streamToken;
-
     const isMp4 = url.includes('.mp4') || url.includes('.webm') || url.includes('.mkv');
     const isHlsUrl = (url.includes('.m3u8') || url.includes('/hls/') || url.includes('type=m3u8') || url.includes('majorplay.net') || this.currentOptions?.streamType === 'hls') && !isMp4;
 
     if (isHlsUrl && Hls.isSupported()) {
       const hlsConfig: Partial<HlsConfig> = {
-        maxBufferLength: 30,             // Tuning 30s buffer untuk mobile
-        maxMaxBufferLength: 60,
-        maxBufferSize: 30 * 1000 * 1000, // 30 MB buffer limit
-        backBufferLength: 15,            // Bersihkan buffer lama untuk menghemat RAM
-        startLevel: -1,                  // Auto adaptive bitrate
         enableWorker: true,
         lowLatencyMode: false,
-        loader: TokenInjectingLoader as any,
+        backBufferLength: 30,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        maxBufferSize: 30 * 1000 * 1000,
+        fragLoadingTimeOut: 30000,
+        manifestLoadingTimeOut: 30000,
+        levelLoadingTimeOut: 30000,
+        fragLoadingMaxRetry: 6,
+        manifestLoadingMaxRetry: 6,
+        levelLoadingMaxRetry: 6,
+        startLevel: -1,
       };
 
       this.hls = new Hls(hlsConfig);
       this.hls.loadSource(url);
       this.hls.attachMedia(this.videoEl);
+
+      this.updateLoadingProgress('Menyiapkan buffer siaran langsung...', 95);
 
       this.hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
         this.hideLoading();
@@ -649,6 +564,13 @@ export class MobilePlayer {
         });
       });
 
+      // Safety watchdog: sembunyikan loading overlay jika video sudah berputar atau setelah batas waktu wajar
+      setTimeout(() => {
+        if (!this.isClosed) {
+          this.hideLoading();
+        }
+      }, 7000);
+
       this.hls.on(Hls.Events.ERROR, async (_event, data) => {
         if (data.fatal) {
           switch (data.type) {
@@ -665,8 +587,6 @@ export class MobilePlayer {
                     this.currentOptions.contentId
                   );
                   if (renewed && renewed.streamUrl) {
-                    const parsed = new URL(renewed.streamUrl);
-                    TokenInjectingLoader.activeToken = parsed.search.replace(/^\?/, '');
                     console.log('Stream session renewed successfully, reloading source...');
                     const renewedProxyUrl = httpClient.resolveMediaUrl(renewed.streamUrl);
                     this.hls?.loadSource(renewedProxyUrl);
@@ -713,7 +633,6 @@ export class MobilePlayer {
    */
   public close(): void {
     this.isClosed = true;
-    TokenInjectingLoader.activeToken = '';
 
     const onCloseCallback = this.currentOptions?.onClose;
 

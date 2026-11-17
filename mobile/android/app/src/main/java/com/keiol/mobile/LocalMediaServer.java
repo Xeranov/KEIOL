@@ -587,6 +587,12 @@ public class LocalMediaServer {
         conn.setReadTimeout(20000);
 
         int respCode = conn.getResponseCode();
+        if (respCode >= 300 && respCode < 400) {
+            String loc = conn.getHeaderField("Location");
+            if (loc != null && !loc.isEmpty()) {
+                return fetchUpstreamBytes(resolveRelativeUrl(targetUrl, loc), referer);
+            }
+        }
         if (respCode >= 400) {
             InputStream err = conn.getErrorStream();
             byte[] errBytes = err != null ? readAllBytes(err) : new byte[0];
@@ -756,6 +762,24 @@ public class LocalMediaServer {
             }
 
             int statusCode = conn.getResponseCode();
+            if (statusCode >= 300 && statusCode < 400) {
+                String loc = conn.getHeaderField("Location");
+                if (loc != null && !loc.isEmpty()) {
+                    String redUrl = resolveRelativeUrl(targetUrl, loc);
+                    URL rUrl = new URL(redUrl);
+                    conn = (HttpURLConnection) rUrl.openConnection();
+                    conn.setRequestProperty("User-Agent", USER_AGENT);
+                    conn.setRequestProperty("Referer", FILM_REFERER);
+                    conn.setRequestProperty("Origin", "https://" + FILM_HOST);
+                    conn.setRequestProperty("Accept", "*/*");
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(20000);
+                    if (headers.containsKey("range")) {
+                        conn.setRequestProperty("Range", headers.get("range"));
+                    }
+                    statusCode = conn.getResponseCode();
+                }
+            }
             StringBuilder respHeaders = new StringBuilder();
             respHeaders.append("HTTP/1.1 ").append(statusCode).append(" ")
                 .append(conn.getResponseMessage() != null ? conn.getResponseMessage() : (statusCode == 206 ? "Partial Content" : "OK"))
