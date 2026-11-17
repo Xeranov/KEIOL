@@ -141,10 +141,8 @@ class ComicReaderController {
     try {
       const data = await komikService.getChapter(options.chapterUrl, options.source || 'standard');
 
-      // Jika gambar kosong (misal kendala scraper pihak ketiga), gunakan fallback gambar demo berkualitas
       if (!data.images || data.images.length === 0) {
-        data.images = this.getFallbackImages();
-        data.imagesCount = data.images.length;
+        throw new Error('Tidak ada lembar gambar yang ditemukan pada chapter ini. Coba muat ulang atau pilih chapter lainnya.');
       }
 
       this.currentChapterData = data;
@@ -163,27 +161,10 @@ class ComicReaderController {
       // Mulai auto-hide timer untuk HUD
       this.resetHudTimer();
     } catch (err: any) {
-      console.warn('Gagal memuat chapter komik, beralih ke fallback demo:', err);
-      // Fallback data agar pengalaman pengguna tidak terhenti
-      this.currentChapterData = {
-        title: options.chapterTitle || `Chapter ${options.chapterNum || '1'}`,
-        number: options.chapterNum || '1',
-        comicTitle: options.comicTitle,
-        comicUrl: options.comicUrl || '',
-        comicSlug: options.comicSlug,
-        url: options.chapterUrl,
-        slug: options.chapterUrl.replace(/\/+$/, '').split('/').pop() || '',
-        imagesCount: 6,
-        images: this.getFallbackImages(),
-        nextChapterUrl: '',
-        prevChapterUrl: '',
-        source: options.source || 'standard'
-      };
-      this.totalPages = this.currentChapterData.images.length;
-      this.updateChapterNavButtons();
-      this.renderContent();
-      this.persistProgress();
-      this.resetHudTimer();
+      console.warn('Gagal memuat chapter komik:', err);
+      this.renderErrorState(err.message || 'Gagal memuat lembar komik.', () => {
+        this.openChapter(options);
+      });
     }
   }
 
@@ -268,9 +249,25 @@ class ComicReaderController {
       img.loading = index < 3 ? 'eager' : 'lazy';
       img.src = imgUrl;
 
-      // Error handler untuk link gambar kadaluarsa
+      // Error handler untuk link gambar gagal muat
       img.onerror = () => {
-        img.src = this.getPlaceholderImage(pageNum);
+        img.style.display = 'none';
+        const errBox = document.createElement('div');
+        errBox.className = 'comic-img-error-box';
+        errBox.style.cssText = 'padding: 40px 16px; background: #1a1a1a; color: #888; text-align: center; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px; margin: 8px 0;';
+        errBox.innerHTML = `
+          <div style="font-size: 24px; margin-bottom: 8px;">🖼️</div>
+          <div style="font-size: 13px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${pageNum}</div>
+          <button style="padding: 6px 16px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 12px; cursor: pointer;">Muat Ulang Halaman</button>
+        `;
+        errBox.querySelector('button')?.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          errBox.remove();
+          img.style.display = '';
+          const sep = imgUrl.includes('?') ? '&' : '?';
+          img.src = `${imgUrl}${sep}_t=${Date.now()}`;
+        });
+        wrapper.appendChild(errBox);
       };
 
       wrapper.appendChild(img);
@@ -380,7 +377,23 @@ class ComicReaderController {
           img.loading = 'lazy';
           img.src = imgUrl;
           img.onerror = () => {
-            img.src = this.getPlaceholderImage(chapterPageNum);
+            img.style.display = 'none';
+            const errBox = document.createElement('div');
+            errBox.className = 'comic-img-error-box';
+            errBox.style.cssText = 'padding: 40px 16px; background: #1a1a1a; color: #888; text-align: center; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px; margin: 8px 0;';
+            errBox.innerHTML = `
+              <div style="font-size: 24px; margin-bottom: 8px;">🖼️</div>
+              <div style="font-size: 13px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${chapterPageNum}</div>
+              <button style="padding: 6px 16px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 12px; cursor: pointer;">Muat Ulang Halaman</button>
+            `;
+            errBox.querySelector('button')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              errBox.remove();
+              img.style.display = '';
+              const sep = imgUrl.includes('?') ? '&' : '?';
+              img.src = `${imgUrl}${sep}_t=${Date.now()}`;
+            });
+            wrapper.appendChild(errBox);
           };
 
           wrapper.appendChild(img);
@@ -475,7 +488,22 @@ class ComicReaderController {
     img.src = currentImgUrl;
     img.alt = `Halaman ${this.currentPageIndex}`;
     img.onerror = () => {
-      img.src = this.getPlaceholderImage(this.currentPageIndex);
+      img.style.display = 'none';
+      const errBox = document.createElement('div');
+      errBox.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; height:60vh; color:#888; text-align:center;';
+      errBox.innerHTML = `
+        <div style="font-size: 32px; margin-bottom: 8px;">🖼️</div>
+        <div style="font-size: 14px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${this.currentPageIndex}</div>
+        <button style="padding: 8px 18px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 13px; cursor: pointer;">Coba Lagi</button>
+      `;
+      errBox.querySelector('button')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        errBox.remove();
+        img.style.display = '';
+        const sep = currentImgUrl.includes('?') ? '&' : '?';
+        img.src = `${currentImgUrl}${sep}_t=${Date.now()}`;
+      });
+      slide.appendChild(errBox);
     };
 
     slide.appendChild(img);
@@ -603,7 +631,22 @@ class ComicReaderController {
     img.src = currentImgUrl;
     img.alt = `Halaman ${this.currentPageIndex}`;
     img.onerror = () => {
-      img.src = this.getPlaceholderImage(this.currentPageIndex);
+      img.style.display = 'none';
+      const errBox = document.createElement('div');
+      errBox.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; height:60vh; color:#888; text-align:center;';
+      errBox.innerHTML = `
+        <div style="font-size: 32px; margin-bottom: 8px;">🖼️</div>
+        <div style="font-size: 14px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${this.currentPageIndex}</div>
+        <button style="padding: 8px 18px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 13px; cursor: pointer;">Coba Lagi</button>
+      `;
+      errBox.querySelector('button')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        errBox.remove();
+        img.style.display = '';
+        const sep = currentImgUrl.includes('?') ? '&' : '?';
+        img.src = `${currentImgUrl}${sep}_t=${Date.now()}`;
+      });
+      slide.appendChild(errBox);
     };
 
     slide.appendChild(img);
@@ -845,19 +888,40 @@ class ComicReaderController {
     `;
   }
 
-  private getFallbackImages(): string[] {
-    return [
-      'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=900&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=900&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1563089145-599997674d42?w=900&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=900&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=900&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&auto=format&fit=crop&q=80'
-    ];
-  }
+  private renderErrorState(message: string, onRetry?: () => void): void {
+    if (!this.contentArea) return;
+    this.contentArea.innerHTML = `
+      <div class="reader-error-container" style="
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 60vh;
+        padding: 32px 24px;
+        text-align: center;
+        color: #FFFFFF;
+      ">
+        <div style="font-size: 48px; margin-bottom: 16px;">⚠️</div>
+        <div style="font-size: 18px; font-weight: 700; margin-bottom: 8px;">Gagal Memuat Komik</div>
+        <div style="font-size: 13px; color: #A0A0A0; max-width: 320px; line-height: 1.5; margin-bottom: 24px;">
+          ${this.escapeHtml(message)}
+        </div>
+        <button id="comic-reader-retry-btn" style="
+          padding: 10px 24px;
+          border-radius: 20px;
+          background: #E50914;
+          color: #FFFFFF;
+          border: none;
+          font-weight: 700;
+          font-size: 14px;
+          cursor: pointer;
+        ">Coba Lagi</button>
+      </div>
+    `;
 
-  private getPlaceholderImage(pageNum: number): string {
-    return `https://images.unsplash.com/photo-1578632767115-351597cf2477?w=800&auto=format&fit=crop&q=80&sig=${pageNum}`;
+    document.getElementById('comic-reader-retry-btn')?.addEventListener('click', () => {
+      if (onRetry) onRetry();
+    });
   }
 
   private escapeHtml(str: string): string {

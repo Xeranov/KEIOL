@@ -244,8 +244,8 @@ class HttpClient {
           } catch (_) {}
         }
 
-        // Jika respons mengembalikan error server (5xx) atau halaman HTML error saat meminta JSON (misal Cloudflare block / ISP block)
-        if (res.status >= 500 || (responseType === 'json' && typeof data === 'string' && data.includes('<html'))) {
+        // Jika respons mengembalikan error HTTP (4xx / 5xx) atau halaman HTML error saat meminta JSON (misal Cloudflare block / ISP block)
+        if (res.status >= 400 || (responseType === 'json' && typeof data === 'string' && data.includes('<html'))) {
           throw new Error(`CapacitorHttp native request failed: HTTP ${res.status}`);
         }
 

@@ -364,6 +364,7 @@ export class MobilePlayer {
       this.videoEl.addEventListener('timeupdate', () => this.onVideoTimeUpdate());
       this.videoEl.addEventListener('durationchange', () => this.onVideoDurationChange());
       this.videoEl.addEventListener('loadedmetadata', () => this.onVideoLoadedMetadata());
+      this.videoEl.addEventListener('loadeddata', () => this.hideLoading());
       this.videoEl.addEventListener('ended', () => this.onVideoEnded());
       this.videoEl.addEventListener('waiting', () => this.onVideoBuffering(true));
       this.videoEl.addEventListener('canplay', () => {
@@ -540,7 +541,6 @@ export class MobilePlayer {
       this.updateLoadingProgress('Menyiapkan buffer siaran langsung...', 95);
 
       this.hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-        this.hideLoading();
         // Desktop parity: Otomatis pilih resolusi tertinggi (1080p Full HD)
         if (data && data.levels && data.levels.length > 0) {
           let maxLevelIdx = 0;
@@ -554,13 +554,15 @@ export class MobilePlayer {
           });
           if (this.hls) {
             this.hls.currentLevel = maxLevelIdx;
-            this.hls.loadLevel = maxLevelIdx;
-            this.hls.nextLevel = maxLevelIdx;
           }
         }
-        this.videoEl?.play().catch(() => {
+        this.updateLoadingProgress('Menghubungkan ke pemutar video...', 98);
+        this.videoEl?.play().catch((err) => {
           // Autoplay dicegah oleh browser, tunggu interaksi pengguna
+          console.warn('Autoplay prevented:', err);
+          this.hideLoading();
           this.updatePlayPauseIcon(false);
+          this.showControls();
         });
       });
 
@@ -572,6 +574,12 @@ export class MobilePlayer {
       }, 7000);
 
       this.hls.on(Hls.Events.ERROR, async (_event, data) => {
+        if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+          console.warn('[Hls] Buffer stalled, resuming startLoad()...');
+          this.hls?.startLoad();
+          return;
+        }
+
         if (data.fatal) {
           switch (data.type) {
             case Hls.ErrorTypes.NETWORK_ERROR: {

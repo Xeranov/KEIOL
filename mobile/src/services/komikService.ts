@@ -672,8 +672,25 @@ class KomikService {
   }
 
   private async getMatureChapter(slugOrUrl: string): Promise<ComicPageData> {
-    const url = slugOrUrl.startsWith('http') ? slugOrUrl : `${this.matureBase}/${slugOrUrl}/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.matureBase } });
+    let url = slugOrUrl;
+    if (!url.startsWith('http')) {
+      const cleanSlug = slugOrUrl.replace(/^\/+|\/+$/g, '');
+      url = `${this.matureBase}/${cleanSlug}/`;
+    }
+
+    let html = '';
+    try {
+      html = await httpClient.getText(url, { headers: { 'Referer': this.matureBase }, useCookies: false });
+    } catch (e) {
+      console.warn('Direct fetch mature chapter error, trying local proxy fallback:', e);
+      if (httpClient.isNative() && !url.includes('127.0.0.1')) {
+        const path = url.replace(this.matureBase, '');
+        const proxyUrl = `http://127.0.0.1:9876/proxy-komiktap${path.startsWith('/') ? '' : '/'}${path}`;
+        html = await httpClient.getText(proxyUrl, { headers: { 'Referer': this.matureBase }, useCookies: false });
+      } else {
+        throw e;
+      }
+    }
 
     let chapterTitle = '';
     const h1Match = html.match(/<h1[^>]*class=["']entry-title["'][^>]*>([\s\S]*?)<\/h1>/i);
@@ -692,27 +709,61 @@ class KomikService {
     }
 
     let images: string[] = [];
-    const tsMatch = html.match(/ts_reader\.run\((\{[\s\S]*?\})\);/i);
+    const tsMatch = html.match(/ts_reader\.run\s*\(\s*(\{[\s\S]*?\})\s*\)/i);
     if (tsMatch && tsMatch[1]) {
       try {
         const payload = JSON.parse(tsMatch[1]);
-        if (payload.sources && payload.sources.length > 0 && Array.isArray(payload.sources[0].images)) {
-          images = payload.sources[0].images;
+        if (Array.isArray(payload.sources)) {
+          for (const s of payload.sources) {
+            if (Array.isArray(s.images) && s.images.length > 0) {
+              images = s.images;
+              break;
+            }
+          }
+        } else if (Array.isArray(payload.images)) {
+          images = payload.images;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Gagal parse JSON ts_reader Komiktap:', err);
+      }
     }
 
     if (images.length === 0) {
-      const readerMatch = html.match(/<div id=["']readerarea["'][\s\S]*?<\/div>/i);
-      if (readerMatch) {
-        const imgs = [...readerMatch[0].matchAll(/<img[^>]+src=["']([^"'>]+)["']/gi)];
-        for (const im of imgs) {
+      const startIdx = html.indexOf('id="readerarea"');
+      const altStartIdx = startIdx !== -1 ? startIdx : html.indexOf("id='readerarea'");
+      if (altStartIdx !== -1) {
+        const chunk = html.substring(altStartIdx, altStartIdx + 300000);
+        const imgMatches = [...chunk.matchAll(/<img[^>]+(?:src|data-src|data-lazy-src)=["']([^"'>]+)["']/gi)];
+        for (const im of imgMatches) {
           const src = im[1].trim();
           if (src && !src.startsWith('data:') && !src.includes('logo') && !src.includes('banner')) {
             images.push(src);
           }
         }
       }
+    }
+
+    // Fallback: jika gambar masih kosong dan native, coba ambil via local media server
+    if (images.length === 0 && httpClient.isNative() && !url.includes('127.0.0.1')) {
+      try {
+        const path = url.replace(this.matureBase, '');
+        const proxyUrl = `http://127.0.0.1:9876/proxy-komiktap${path.startsWith('/') ? '' : '/'}${path}`;
+        const proxyHtml = await httpClient.getText(proxyUrl, { headers: { 'Referer': this.matureBase }, useCookies: false });
+        const tsMatch2 = proxyHtml.match(/ts_reader\.run\s*\(\s*(\{[\s\S]*?\})\s*\)/i);
+        if (tsMatch2 && tsMatch2[1]) {
+          const payload = JSON.parse(tsMatch2[1]);
+          if (Array.isArray(payload.sources)) {
+            for (const s of payload.sources) {
+              if (Array.isArray(s.images) && s.images.length > 0) {
+                images = s.images;
+                break;
+              }
+            }
+          } else if (Array.isArray(payload.images)) {
+            images = payload.images;
+          }
+        }
+      } catch (_) {}
     }
 
     let nextChapterUrl = '';

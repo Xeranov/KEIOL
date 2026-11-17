@@ -694,10 +694,9 @@ public class LocalMediaServer {
                     if (start > 4 && end > start) {
                         String rel = trimmed.substring(start, end);
                         String abs = resolveRelativeUrl(base, rel);
-                        String proxyLine = trimmed.substring(0, start) +
-                            "http://127.0.0.1:" + activePort + "/hls/segment?url=" + URLEncoder.encode(abs, "UTF-8") +
-                            (tok.isEmpty() ? "" : "&token=" + URLEncoder.encode(tok, "UTF-8")) +
-                            trimmed.substring(end);
+                        String s = abs.contains("?") ? "&" : "?";
+                        String finalSegUrl = abs + (tok.isEmpty() ? "" : s + tok);
+                        String proxyLine = trimmed.substring(0, start) + finalSegUrl + trimmed.substring(end);
                         rewritten.append(proxyLine).append("\n");
                         continue;
                     }
@@ -705,9 +704,9 @@ public class LocalMediaServer {
 
                 if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
                     String abs = resolveRelativeUrl(base, trimmed);
-                    String proxyLine = "http://127.0.0.1:" + activePort + "/hls/segment?url=" + URLEncoder.encode(abs, "UTF-8") +
-                        (tok.isEmpty() ? "" : "&token=" + URLEncoder.encode(tok, "UTF-8"));
-                    rewritten.append(proxyLine).append("\n");
+                    String s = abs.contains("?") ? "&" : "?";
+                    String finalSegUrl = abs + (tok.isEmpty() ? "" : s + tok);
+                    rewritten.append(finalSegUrl).append("\n");
                 } else {
                     rewritten.append(line).append("\n");
                 }
