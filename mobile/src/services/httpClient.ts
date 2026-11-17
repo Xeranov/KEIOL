@@ -27,8 +27,8 @@ export interface ClientResponse<T = any> {
 
 class HttpClient {
   private defaultHeaders: Record<string, string> = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile; rv:124.0) Gecko/124.0 Firefox/124.0',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,application/json,*/*;q=0.8',
     'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7'
   };
 
@@ -144,15 +144,10 @@ class HttpClient {
    */
   public resolveProxyUrl(rawUrl: string): string {
     if (this.isNative()) {
-      if (rawUrl.startsWith('https://z2.idlixku.com/api')) {
-        return rawUrl.replace('https://z2.idlixku.com/api', 'http://127.0.0.1:9876/api');
-      }
-      if (rawUrl.startsWith('https://z2.idlixku.com')) {
-        return rawUrl.replace('https://z2.idlixku.com', 'http://127.0.0.1:9876');
-      }
-      if (rawUrl.startsWith('https://komiktap.info')) {
-        return rawUrl.replace('https://komiktap.info', 'http://127.0.0.1:9876/proxy-komiktap');
-      }
+      // Pada perangkat native mobile Android, CapacitorHttp berjalan di native OS
+      // tanpa batasan browser CORS. Hubungkan langsung ke endpoint HTTPS target
+      // sehingga pengguna dengan VPN, Cloudflare DNS, atau koneksi normal dapat
+      // mengakses data secara instan tanpa terhalang isolasi loopback socket.
       return rawUrl;
     }
     // Browser environment: route third-party origins through Vite dev server proxy
@@ -256,12 +251,37 @@ class HttpClient {
           url: res.url || targetUrl
         };
       } catch (capErr: any) {
-        // Jika server lokal 127.0.0.1:9876 baru saja dimulai saat cold launch, tunggu sejenak dan coba kembali
-        if (targetUrl.includes('127.0.0.1:9876') && !options._isRetry) {
-          await new Promise(r => setTimeout(r, 200));
-          try {
-            return await this.request<T>(url, { ...options, _isRetry: true });
-          } catch (_) {}
+        // Fallback ke server lokal 127.0.0.1:9876 jika koneksi langsung gagal (misal DNS diblokir ISP tanpa VPN)
+        if (!options._isRetry && (targetUrl.includes('idlixku.com') || targetUrl.includes('komiktap.info'))) {
+          const fallbackProxyUrl = targetUrl
+            .replace('https://z2.idlixku.com/api', 'http://127.0.0.1:9876/api')
+            .replace('https://z2.idlixku.com', 'http://127.0.0.1:9876')
+            .replace('https://komiktap.info', 'http://127.0.0.1:9876/proxy-komiktap');
+
+          if (fallbackProxyUrl !== targetUrl) {
+            try {
+              const fallbackRes = await CapacitorHttp.request({
+                url: fallbackProxyUrl,
+                method,
+                headers,
+                params: options.params,
+                data: options.data,
+                readTimeout: timeoutMs,
+                connectTimeout: timeoutMs,
+                responseType: responseType === 'text' ? 'text' : (responseType === 'json' ? 'json' : 'text')
+              });
+              let fbData = fallbackRes.data;
+              if (responseType === 'json' && typeof fbData === 'string') {
+                try { fbData = JSON.parse(fbData); } catch (_) {}
+              }
+              return {
+                data: fbData as T,
+                status: fallbackRes.status,
+                headers: (fallbackRes.headers || {}) as Record<string, string>,
+                url: fallbackRes.url || fallbackProxyUrl
+              };
+            } catch (_) {}
+          }
         }
         // Fallback to fetch if CapacitorHttp throws on hybrid
         return await this.fallbackFetch<T>(targetUrl, method, headers, options, responseType, timeoutMs);
@@ -285,7 +305,8 @@ class HttpClient {
 
     let finalUrl = url;
     if (options.params) {
-      const u = new URL(url.startsWith('http') ? url : `http://localhost/${url}`);
+      const base = url.startsWith('http') ? url : (url.startsWith('/') ? `http://localhost${url}` : `http://localhost/${url}`);
+      const u = new URL(base);
       Object.entries(options.params).forEach(([k, v]) => u.searchParams.set(k, v));
       finalUrl = url.startsWith('http') ? u.toString() : u.pathname + u.search;
     }

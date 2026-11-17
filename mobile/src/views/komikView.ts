@@ -417,7 +417,10 @@ async function loadAndRenderComics(container: HTMLElement, filter: ComicFilterTy
         comics = res.items;
       } else {
         const home = await komikService.getHome(currentComicSource);
-        comics = [...home.popular, ...home.latest];
+        const map = new Map<string, ComicItem>();
+        home.popular.forEach(c => map.set(c.url, c));
+        home.latest.forEach(c => map.set(c.url, c));
+        comics = Array.from(map.values());
       }
     }
 

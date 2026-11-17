@@ -13,10 +13,11 @@ function curlFilmProxyPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url) return next();
+        const normalizedUrl = req.url.replace(/^\/+/, '/');
 
         // Proxy khusus Komik Alternatif Dewasa (Komiktap) dengan Cloudflare IP resolve bypass
-        if (req.url.startsWith('/proxy-komiktap')) {
-          const rawSubPath = req.url.replace(/^\/proxy-komiktap/, '') || '/';
+        if (normalizedUrl.startsWith('/proxy-komiktap')) {
+          const rawSubPath = normalizedUrl.replace(/^\/proxy-komiktap/, '') || '/';
           const targetUrl = rawSubPath.startsWith('http')
             ? rawSubPath
             : `${MATURE_COMIC_BASE}${rawSubPath.startsWith('/') ? '' : '/'}${rawSubPath}`;
@@ -49,11 +50,11 @@ function curlFilmProxyPlugin(): Plugin {
           return;
         }
 
-        if (!req.url.startsWith('/proxy-film')) {
+        if (!normalizedUrl.startsWith('/proxy-film')) {
           return next();
         }
 
-        const rawSubPath = req.url.replace(/^\/proxy-film/, '');
+        const rawSubPath = normalizedUrl.replace(/^\/proxy-film/, '');
         const targetUrl = rawSubPath.startsWith('http')
           ? rawSubPath
           : `${BASE_URL}${rawSubPath.startsWith('/api') ? '' : '/api'}${rawSubPath}`;

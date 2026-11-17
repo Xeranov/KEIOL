@@ -19,9 +19,9 @@ const API_BASE = 'https://z2.idlixku.com/api';
 const REFERER = 'https://z2.idlixku.com/';
 
 // Desktop active user token with role: 'user' for 1080p Full HD playback without being guest
-const DEFAULT_USER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODQ3MjAzLCJpYXQiOjE3OTQ4NDYzMDN9.my3uBb8z0-6vMqm6P1T8Vcgig_jxg-ZwkoYtZhr72y4';
+const DEFAULT_USER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjowLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzkyNjgyMjkzLCJpYXQiOjE3OTI2ODEzOTN9.IMQhS9UG1VgqSdzDBkNkOTAiGYYvQuUXdm5ncuvwn0A';
 
-const DEFAULT_ANON_COOKIE_HEADER = `has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=pSmcfzGQ7gO09CIccBMxT6-b7ESLyuFGBdGnRO9XTjI; refresh_token=ENtTE2RFA_gU8JhAGe4CcJCfxwZSm0pkWFQjLZqwcqk; access_token=${DEFAULT_USER_TOKEN}`;
+const DEFAULT_ANON_COOKIE_HEADER = `has_session=1; has_access=1; did=4449a8022e6f44629f720188b567757b; refresh_recovery=FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU; refresh_token=iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU; access_token=${DEFAULT_USER_TOKEN}`;
 
 export interface CatalogFilterParams {
   page?: number;
@@ -45,14 +45,14 @@ class FilmSeriesService {
 
   private ensureSessionCookie(force = false): void {
     const existing = httpClient.getCookieString();
-    if (force || !existing || !existing.includes('did=') || !existing.includes('refresh_token=') || !existing.includes('access_token=')) {
+    if (force || !existing || !existing.includes('did=') || !existing.includes('refresh_token=')) {
       httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
       httpClient.setCookie('access_token', DEFAULT_USER_TOKEN);
       httpClient.setCookie('has_session', '1');
       httpClient.setCookie('has_access', '1');
       httpClient.setCookie('did', '4449a8022e6f44629f720188b567757b');
-      httpClient.setCookie('refresh_recovery', 'pSmcfzGQ7gO09CIccBMxT6-b7ESLyuFGBdGnRO9XTjI');
-      httpClient.setCookie('refresh_token', 'ENtTE2RFA_gU8JhAGe4CcJCfxwZSm0pkWFQjLZqwcqk');
+      httpClient.setCookie('refresh_recovery', 'FUc7WbghiYaNg0WJtD9lyhBU4lDqvpc9HXn_t5xwfMU');
+      httpClient.setCookie('refresh_token', 'iLY6NpcG9KNgjW-QJLnIF3k0zKCcKKTlo6rLiJgVkaU');
     }
   }
 

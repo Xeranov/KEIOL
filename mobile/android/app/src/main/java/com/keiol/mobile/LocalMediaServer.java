@@ -382,6 +382,7 @@ public class LocalMediaServer {
             String acc = clientHeaders.get("accept");
             sb.append("Accept: ").append(acc != null && !acc.isEmpty() ? acc : defaultAccept).append("\r\n");
             sb.append("Accept-Language: id,en-US;q=0.9,en;q=0.8\r\n");
+            sb.append("Accept-Encoding: identity\r\n");
 
             for (Map.Entry<String, String> entry : clientHeaders.entrySet()) {
                 String k = entry.getKey().toLowerCase(Locale.ROOT);
