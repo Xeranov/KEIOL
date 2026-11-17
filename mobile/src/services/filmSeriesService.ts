@@ -251,17 +251,20 @@ class FilmSeriesService {
 
   public async getMovieDetail(slug: string): Promise<FilmSeriesDetail> {
     if (!slug) throw new Error('Movie slug harus diisi');
-    return await this.request(`/movies/${encodeURIComponent(slug)}`);
+    const clean = encodeURIComponent(String(slug).replace(/^\/(?:movies?|series|watch)\//, '').replace(/\/+$/, ''));
+    return await this.request(`/movies/${clean}`);
   }
 
   public async getSeriesDetail(slug: string): Promise<FilmSeriesDetail> {
     if (!slug) throw new Error('Series slug harus diisi');
-    return await this.request(`/series/${encodeURIComponent(slug)}`);
+    const clean = encodeURIComponent(String(slug).replace(/^\/(?:movies?|series|watch)\//, '').replace(/\/+$/, ''));
+    return await this.request(`/series/${clean}`);
   }
 
   public async getSeasonEpisodes(slug: string, seasonNumber = 1): Promise<{ episodes: any[]; season?: any }> {
     if (!slug) throw new Error('Series slug harus diisi');
-    return await this.request(`/series/${encodeURIComponent(slug)}/season/${seasonNumber}`);
+    const clean = encodeURIComponent(String(slug).replace(/^\/(?:movies?|series|watch)\//, '').replace(/\/+$/, ''));
+    return await this.request(`/series/${clean}/season/${seasonNumber}`);
   }
 
   public async getFilterOptions(type: 'movies' | 'series' = 'movies'): Promise<FilterOptions> {
@@ -354,11 +357,12 @@ class FilmSeriesService {
       body: { gateToken }
     });
 
-    if (claimData && ((claimData.error || '') as string).toLowerCase().includes('token')) {
+    if (claimData && claimData.error) {
       httpClient.deleteCookie('access_token');
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
-        body: { gateToken }
+        body: { gateToken },
+        useCookies: false
       });
     }
 
@@ -369,7 +373,8 @@ class FilmSeriesService {
       await new Promise(resolve => setTimeout(resolve, extraWait));
       claimData = await this.request('/watch/session/claim', {
         method: 'POST',
-        body: { gateToken }
+        body: { gateToken },
+        useCookies: false
       });
     }
 

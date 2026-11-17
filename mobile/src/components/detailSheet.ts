@@ -139,7 +139,7 @@ async function fetchLiveDetails(item: MediaItem, container: HTMLElement): Promis
         renderSheetContent(container, item);
       }
     } else if (item.type === 'movie' || item.type === 'series') {
-      const cleanSlug = (slug || '').replace(/^\/(?:movie|series)\//, '');
+      const cleanSlug = (slug || '').replace(/^\/(?:movies?|series|watch)\//, '').replace(/\/+$/, '');
       if (item.type === 'series') {
         try {
           const [seriesDetail, episodesRes]: any = await Promise.allSettled([

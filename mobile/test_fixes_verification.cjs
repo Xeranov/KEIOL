@@ -17,7 +17,7 @@ const mainTs = fs.readFileSync(path.join(__dirname, 'src/main.ts'), 'utf8');
 // 1. Verifikasi Isu 1: List Episode Series & Film Memuat Terus Fix
 assert(detailSheet.includes('epData.season?.episodes || epData.episodes'), 'Isu 1: Season episodes harus diekstrak dari season.episodes');
 assert(detailSheet.includes('filmSeriesService.getMovieDetail'), 'Isu 1: Movie detail harus dimuat untuk mengisi sinopsis & durasi');
-assert(detailSheet.includes('cleanSlug = (slug || \'\').replace(/^\\/(?:movie|series)\\//, \'\')'), 'Isu 1: Slug series/film harus dibersihkan dari leading path');
+assert(detailSheet.includes('cleanSlug = (slug || \'\').replace(/^\\/(?:movies?|series|watch)\\//'), 'Isu 1: Slug series/film harus dibersihkan dari leading path');
 console.log('[PASS] Isu 1: Daftar episode series & film teratasi dan tidak stuck memuat.');
 
 // 2. Verifikasi Isu 3: Auto-Fullscreen saat video diputar

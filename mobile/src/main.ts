@@ -137,6 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let videoUrl = detail.streamUrl || '';
     let subtitleText = '';
     let episodeUrl = detail.episodeUrl || '';
+    const episodeId = detail.episodeId || '';
 
     const episode = media.episodes?.find((ep: any, idx: number) =>
       ep.id === detail.episodeId ||
@@ -166,14 +167,26 @@ document.addEventListener('DOMContentLoaded', () => {
         if (media.source === 'film' || media.type === 'movie' || media.type === 'series') {
           const isMovie = media.type === 'movie';
           const contentType = isMovie ? 'movie' : 'episode';
-          let rawId = isMovie ? (media.id || media.slug) : (episode?.id || media.id || media.slug);
-          let contentId = String(rawId || '').replace(/^\/(?:movie|series|watch)\//, '');
+          let rawId = isMovie ? (media.id || media.slug) : (episodeId || episode?.id);
+          let contentId = String(rawId || '').replace(/^\/(?:movies?|series|watch)\//, '');
 
-          if (thisRequestId !== currentPlayRequestId) return;
-          mobilePlayer.updateLoadingProgress('Menginisiasi sesi streaming 1080p...', 30);
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-          // If series and no specific episode was chosen, resolve season 1 episode 1
-          if (!isMovie && (!contentId || contentId.includes('-1'))) {
+          // Movie: jika contentId berupa slug (bukan format UUID), resolve UUID aslinya dari API detail
+          if (isMovie && (!contentId || !uuidRegex.test(contentId))) {
+            try {
+              const cleanSlug = (media.slug || contentId || media.id || '').replace(/^\/(?:movies?|watch)\//, '');
+              const movieDetail = await filmSeriesService.getMovieDetail(cleanSlug);
+              if (movieDetail && movieDetail.id) {
+                contentId = movieDetail.id;
+              }
+            } catch (mErr) {
+              console.warn('Gagal resolve UUID film:', mErr);
+            }
+          }
+
+          // Series: jika contentId kosong atau bukan episode UUID, ambil episode 1 season 1 secara otomatis
+          if (!isMovie && (!contentId || !uuidRegex.test(contentId))) {
             try {
               const cleanSlug = (media.slug || media.id || '').replace(/^\/(?:series|watch)\//, '');
               const seasonData = await filmSeriesService.getSeasonEpisodes(cleanSlug, 1);
