@@ -1,11 +1,12 @@
 {
   "name": "keiol",
   "productName": "KEIOL",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "KEIOL - Modern Desktop Video Player & Anime Streaming Hub",
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
+    "start:debug": "electron . --debug",
     "test": "node src/test/verify_all.js",
     "build": "electron-builder --win",
     "dist": "electron-builder --win",

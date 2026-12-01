@@ -77,6 +77,7 @@ class IdlixManager {
     this.cacheDomElements();
     this.bindEvents();
     this.loadGenreOptions();
+    this.refreshAccountState();
 
     // Load initial all-in-one Netflix multi-row catalog
     await this.loadCatalog(this.currentSubTab);
@@ -96,6 +97,32 @@ class IdlixManager {
     this.btnBillboardPrev = document.getElementById('btnIdlixBillboardPrev');
     this.btnBillboardNext = document.getElementById('btnIdlixBillboardNext');
     this.billboardDotsEl = document.getElementById('idlixBillboardDots');
+
+    // Account bar and login modal elements
+    this.accountStatusText = document.getElementById('idlixAccountStatusText');
+    this.accountTierBadge = document.getElementById('idlixAccountTierBadge');
+    this.btnAccount = document.getElementById('btnIdlixAccount');
+    this.btnQuickLogout = document.getElementById('btnIdlixQuickLogout');
+    this.btnCreateAccountExternal = document.getElementById('btnIdlixCreateAccountExternal');
+    this.accountModal = document.getElementById('idlixAccountModal');
+    this.btnCloseAccountModal = document.getElementById('btnCloseIdlixAccountModal');
+    this.loginView = document.getElementById('idlixLoginView');
+    this.profileView = document.getElementById('idlixProfileView');
+    this.loginForm = document.getElementById('idlixLoginForm');
+    this.loginIdentifierInput = document.getElementById('idlixLoginIdentifier');
+    this.loginPasswordInput = document.getElementById('idlixLoginPassword');
+    this.btnTogglePassword = document.getElementById('btnToggleIdlixPassword');
+    this.loginErrorBox = document.getElementById('idlixLoginError');
+    this.loginErrorText = document.getElementById('idlixLoginErrorText');
+    this.btnLoginSubmit = document.getElementById('btnIdlixLoginSubmit');
+    this.btnRegisterExternal = document.getElementById('btnIdlixRegisterExternal');
+    this.profileNameEl = document.getElementById('idlixProfileName');
+    this.profileEmailEl = document.getElementById('idlixProfileEmail');
+    this.profileTierEl = document.getElementById('idlixProfileTier');
+    this.profileErrorBox = document.getElementById('idlixProfileActionError');
+    this.profileErrorText = document.getElementById('idlixProfileActionErrorText');
+    this.btnLogout = document.getElementById('btnIdlixLogout');
+    this.currentUser = null;
   }
 
   bindEvents() {
@@ -188,12 +215,20 @@ class IdlixManager {
       });
     }
 
-    // Keyboard ESC to close detail
+    // Keyboard ESC to close account modal or detail
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.detailContainer && !this.detailContainer.classList.contains('hidden')) {
-        this.closeDetail();
+      if (e.key === 'Escape') {
+        if (this.accountModal && !this.accountModal.classList.contains('hidden')) {
+          this.closeAccountModal();
+          return;
+        }
+        if (this.detailContainer && !this.detailContainer.classList.contains('hidden')) {
+          this.closeDetail();
+        }
       }
     });
+
+    this.bindAccountEvents();
 
     // Real-time watch progress tracking for continue watching
     window.addEventListener('player:timeupdate', (e) => {
@@ -218,6 +253,7 @@ class IdlixManager {
 
     window.addEventListener('player:stopped', () => {
       this.currentPlaying = null;
+      this.activePlaybackSeq = (this.activePlaybackSeq || 0) + 1;
     });
   }
 
@@ -592,7 +628,6 @@ class IdlixManager {
     if (!this.isDetailOpen && this.billboardEl) {
       this.billboardEl.classList.remove('hidden');
     }
-    this.preUnlock(item);
   }
 
   nextBillboard() {
@@ -974,10 +1009,6 @@ class IdlixManager {
         ${genresText ? `<div class="popout-genres-row">${genresText}</div>` : ''}
       </div>
     `;
-
-    // Smart pre-unlock on hover or focus
-    card.addEventListener('mouseenter', () => this.preUnlock(item));
-    card.addEventListener('focus', () => this.preUnlock(item));
 
     // Actions inside popout
     const btnPlay = card.querySelector('.btn-popout-play');
@@ -1385,6 +1416,10 @@ class IdlixManager {
                   <span>Trailer</span>
                 </a>
               ` : ''}
+              <button id="btnDetailOpenWeb" class="btn-netflix-info btn-open-web" title="Tonton Langsung di Web Browser">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+                <span>Tonton di Web</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1423,12 +1458,23 @@ class IdlixManager {
       });
     }
 
+    const btnOpenWeb = document.getElementById('btnDetailOpenWeb');
+    if (btnOpenWeb) {
+      btnOpenWeb.addEventListener('click', () => {
+        const slug = detail.slug || detail.id;
+        const webUrl = isSeries
+          ? `https://z3.idlixku.com/series/${slug}`
+          : `https://z3.idlixku.com/movie/${slug}`;
+        if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
+          window.electronAPI.openExternal(webUrl);
+        }
+      });
+    }
+
     if (!isSeries) {
       document.getElementById('btnDetailPlayMovie')?.addEventListener('click', () => {
         this.playContent(detail);
       });
-      // Pre-unlock movie immediately upon opening detail
-      this.preUnlock(detail);
     } else {
       document.getElementById('btnDetailScrollEpisodes')?.addEventListener('click', () => {
         document.getElementById('detailEpisodesSection')?.scrollIntoView({ behavior: 'smooth' });
@@ -1514,20 +1560,6 @@ class IdlixManager {
           </div>
         `;
 
-        // Pre-unlock episode on hover
-        epCard.addEventListener('mouseenter', () => {
-          if (ep.id) {
-            const cacheKey = `episode:${ep.id}`;
-            if (!this.preUnlockedSessions.has(cacheKey)) {
-              const p = window.electronAPI.idlixInitiateStreamSession('episode', ep.id);
-              if (p && typeof p.catch === 'function') {
-                p.catch(() => { this.preUnlockedSessions.delete(cacheKey); });
-              }
-              this.preUnlockedSessions.set(cacheKey, p);
-            }
-          }
-        });
-
         // Click to play episode
         epCard.addEventListener('click', () => {
           this.playEpisode(ep, this.activeDetailContent);
@@ -1541,18 +1573,6 @@ class IdlixManager {
 
         episodesGrid.appendChild(epCard);
       });
-
-      // Pre-unlock first episode immediately
-      if (episodes[0]?.id) {
-        const cacheKey = `episode:${episodes[0].id}`;
-        if (!this.preUnlockedSessions.has(cacheKey)) {
-          const p = window.electronAPI.idlixInitiateStreamSession('episode', episodes[0].id);
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => { this.preUnlockedSessions.delete(cacheKey); });
-          }
-          this.preUnlockedSessions.set(cacheKey, p);
-        }
-      }
     } catch (err) {
       episodesGrid.innerHTML = `<div class="detail-error-box"><p>Gagal memuat episode: ${err.message}</p></div>`;
     }
@@ -1584,6 +1604,8 @@ class IdlixManager {
    */
   async startStreamPlayback(contentType, contentId, title, mediaObj, episodeObj = null, startTime = 0) {
     const cacheKey = `${contentType}:${contentId}`;
+    const playbackSeq = (this.activePlaybackSeq = (this.activePlaybackSeq || 0) + 1);
+    const isCancelled = () => this.activePlaybackSeq !== playbackSeq;
     let session = null;
 
     // 1. Immediately switch to player view so the user enters the player right away
@@ -1614,12 +1636,15 @@ class IdlixManager {
         this.preUnlockedSessions.set(cacheKey, Promise.resolve(session));
       }
 
+      if (isCancelled()) return;
+
       const targetUnlock = session.unlockAt;
       const now = Date.now();
 
       // If unlock time is still in the future, display smooth countdown in player loading state
       if (now < targetUnlock) {
         while (Date.now() < targetUnlock) {
+          if (isCancelled()) return;
           const remainingSec = Math.max(1, Math.ceil((targetUnlock - Date.now()) / 1000));
           window.dispatchEvent(new CustomEvent('player:loading', {
             detail: {
@@ -1631,6 +1656,8 @@ class IdlixManager {
         }
       }
 
+      if (isCancelled()) return;
+
       window.dispatchEvent(new CustomEvent('player:loading', {
         detail: {
           isLoading: true,
@@ -1640,6 +1667,8 @@ class IdlixManager {
 
       // Claim and redeem stream
       const streamResult = await window.electronAPI.idlixClaimAndRedeemStream(session.gateToken, targetUnlock);
+
+      if (isCancelled()) return;
 
       if (!streamResult?.streamUrl) {
         throw new Error('Tautan streaming tidak valid.');
@@ -1700,12 +1729,18 @@ class IdlixManager {
       this.saveHistoryProgress(mediaObj, episodeObj, title, startTime, estDuration);
 
     } catch (err) {
+      this.preUnlockedSessions.delete(cacheKey);
       window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
       console.error('[Idlix] Playback error:', err);
+      const slug = mediaObj?.slug || mediaObj?.id || '';
+      const webUrl = (contentType === 'tv_series' || contentType === 'episode' || episodeObj)
+        ? `https://z3.idlixku.com/series/${slug}`
+        : `https://z3.idlixku.com/movie/${slug}`;
       window.dispatchEvent(new CustomEvent('player:error', {
         detail: {
           message: `Gagal memutar streaming Idlix: ${err.message}`,
-          codeName: 'IDLIX_STREAM_ERROR'
+          codeName: 'IDLIX_STREAM_ERROR',
+          webUrl
         }
       }));
     }
@@ -1757,6 +1792,7 @@ class IdlixManager {
   }
 
   cancelUnlock() {
+    this.activePlaybackSeq = (this.activePlaybackSeq || 0) + 1;
     this.hideQuickSpinner();
     this.hideUnlockOverlay();
     window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
@@ -1833,6 +1869,225 @@ class IdlixManager {
       poster,
       extra
     ).catch(e => console.warn('Failed to save idlix online history:', e));
+  }
+
+  bindAccountEvents() {
+    const openRegister = () => {
+      if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
+        window.electronAPI.openExternal('https://z3.idlixku.com/auth/register');
+      }
+    };
+
+    if (this.btnAccount) {
+      this.btnAccount.addEventListener('click', () => this.openAccountModal());
+    }
+    if (this.btnCreateAccountExternal) {
+      this.btnCreateAccountExternal.addEventListener('click', openRegister);
+    }
+    if (this.btnRegisterExternal) {
+      this.btnRegisterExternal.addEventListener('click', openRegister);
+    }
+    if (this.btnCloseAccountModal) {
+      this.btnCloseAccountModal.addEventListener('click', () => this.closeAccountModal());
+    }
+    if (this.accountModal) {
+      this.accountModal.addEventListener('click', (e) => {
+        if (e.target === this.accountModal) {
+          this.closeAccountModal();
+        }
+      });
+    }
+
+    if (this.btnTogglePassword && this.loginPasswordInput) {
+      this.btnTogglePassword.addEventListener('click', () => {
+        const isPassword = this.loginPasswordInput.type === 'password';
+        this.loginPasswordInput.type = isPassword ? 'text' : 'password';
+        this.btnTogglePassword.textContent = isPassword ? 'Sembunyikan' : 'Tampilkan';
+      });
+    }
+
+    if (this.loginForm) {
+      this.loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await this.submitLogin();
+      });
+    }
+
+    if (this.btnLogout) {
+      this.btnLogout.addEventListener('click', () => this.handleLogout());
+    }
+    if (this.btnQuickLogout) {
+      this.btnQuickLogout.addEventListener('click', () => this.handleLogout());
+    }
+  }
+
+  async refreshAccountState() {
+    if (!window.electronAPI?.idlixGetCurrentUser) return;
+    try {
+      const user = await window.electronAPI.idlixGetCurrentUser();
+      this.currentUser = user || null;
+    } catch {
+      this.currentUser = null;
+    }
+    this.updateAccountUI();
+  }
+
+  updateAccountUI() {
+    const user = this.currentUser;
+    if (user) {
+      const displayName = user.username || user.name || user.email || 'Pengguna';
+      if (this.accountStatusText) {
+        this.accountStatusText.textContent = `Masuk sebagai ${displayName}`;
+      }
+      if (this.accountTierBadge) {
+        this.accountTierBadge.textContent = 'Akun Aktif';
+        this.accountTierBadge.classList.add('is-auth');
+      }
+      if (this.btnAccount) {
+        this.btnAccount.textContent = 'Akun Saya';
+      }
+      if (this.btnQuickLogout) {
+        this.btnQuickLogout.classList.remove('hidden');
+      }
+      if (this.btnCreateAccountExternal) {
+        this.btnCreateAccountExternal.classList.add('hidden');
+      }
+      if (this.profileNameEl) this.profileNameEl.textContent = displayName;
+      if (this.profileEmailEl) this.profileEmailEl.textContent = user.email || '-';
+      if (this.profileTierEl) this.profileTierEl.textContent = user.role ? `Aktif (${user.role})` : 'Aktif (Lokal)';
+      if (this.loginView) this.loginView.classList.add('hidden');
+      if (this.profileView) this.profileView.classList.remove('hidden');
+    } else {
+      if (this.accountStatusText) {
+        this.accountStatusText.textContent = 'Mode Tamu (Maks. 720p)';
+      }
+      if (this.accountTierBadge) {
+        this.accountTierBadge.textContent = 'Guest';
+        this.accountTierBadge.classList.remove('is-auth');
+      }
+      if (this.btnAccount) {
+        this.btnAccount.textContent = 'Masuk Akun';
+      }
+      if (this.btnQuickLogout) {
+        this.btnQuickLogout.classList.add('hidden');
+      }
+      if (this.btnCreateAccountExternal) {
+        this.btnCreateAccountExternal.classList.remove('hidden');
+      }
+      if (this.loginView) this.loginView.classList.remove('hidden');
+      if (this.profileView) this.profileView.classList.add('hidden');
+    }
+  }
+
+  openAccountModal() {
+    if (!this.accountModal) return;
+    this.hideLoginError();
+    this.hideProfileError();
+    this.updateAccountUI();
+    this.accountModal.classList.remove('hidden');
+    if (this.currentUser && this.btnLogout) {
+      this.btnLogout.focus();
+    } else if (this.loginIdentifierInput) {
+      this.loginIdentifierInput.focus();
+    }
+  }
+
+  closeAccountModal() {
+    if (!this.accountModal) return;
+    this.accountModal.classList.add('hidden');
+    if (this.btnAccount) {
+      this.btnAccount.focus();
+    }
+  }
+
+  showLoginError(msg) {
+    if (!this.loginErrorBox || !this.loginErrorText) return;
+    this.loginErrorText.textContent = msg;
+    this.loginErrorBox.classList.remove('hidden');
+  }
+
+  hideLoginError() {
+    if (this.loginErrorBox) {
+      this.loginErrorBox.classList.add('hidden');
+    }
+  }
+
+  showProfileError(msg) {
+    if (!this.profileErrorBox || !this.profileErrorText) return;
+    this.profileErrorText.textContent = msg;
+    this.profileErrorBox.classList.remove('hidden');
+  }
+
+  hideProfileError() {
+    if (this.profileErrorBox) {
+      this.profileErrorBox.classList.add('hidden');
+    }
+  }
+
+  async submitLogin() {
+    this.hideLoginError();
+    const identifier = (this.loginIdentifierInput?.value || '').trim();
+    const password = this.loginPasswordInput?.value || '';
+
+    if (!identifier || !password) {
+      this.showLoginError('Username/email dan kata sandi wajib diisi.');
+      return;
+    }
+
+    if (!window.electronAPI?.idlixLogin) {
+      this.showLoginError('Fitur login tidak tersedia.');
+      return;
+    }
+
+    if (this.btnLoginSubmit) {
+      this.btnLoginSubmit.disabled = true;
+      this.btnLoginSubmit.textContent = 'Memproses...';
+    }
+
+    try {
+      const res = await window.electronAPI.idlixLogin(identifier, password);
+      if (res && res.success) {
+        this.currentUser = res.user || { username: identifier };
+        this.preUnlockedSessions.clear();
+        if (this.loginPasswordInput) this.loginPasswordInput.value = '';
+        this.updateAccountUI();
+        this.closeAccountModal();
+      } else {
+        this.showLoginError('Login gagal. Periksa kembali kredensial Anda.');
+      }
+    } catch (err) {
+      this.showLoginError(err.message || 'Gagal masuk ke akun.');
+    } finally {
+      if (this.btnLoginSubmit) {
+        this.btnLoginSubmit.disabled = false;
+        this.btnLoginSubmit.textContent = 'Masuk';
+      }
+    }
+  }
+
+  async handleLogout() {
+    this.hideProfileError();
+    if (!window.electronAPI?.idlixLogout) return;
+    if (this.btnLogout) {
+      this.btnLogout.disabled = true;
+      this.btnLogout.textContent = 'Keluar...';
+    }
+    try {
+      await window.electronAPI.idlixLogout();
+      this.currentUser = null;
+      this.preUnlockedSessions.clear();
+      this.updateAccountUI();
+      if (this.accountModal && !this.accountModal.classList.contains('hidden')) {
+        this.closeAccountModal();
+      }
+    } catch (err) {
+      this.showProfileError(err.message || 'Gagal keluar dari akun.');
+    } finally {
+      if (this.btnLogout) {
+        this.btnLogout.disabled = false;
+        this.btnLogout.textContent = 'Keluar dari Akun';
+      }
+    }
   }
 }
 

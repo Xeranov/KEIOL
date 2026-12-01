@@ -14,6 +14,10 @@ ipcMain.handle('idlix:getFilterOptions', async (_event, type) => idlixService.ge
 ipcMain.handle('idlix:getTrending', async () => idlixService.getTrending());
 ipcMain.handle('idlix:initiateStreamSession', async (_event, contentType, contentId) => idlixService.initiateStreamSession(contentType, contentId));
 ipcMain.handle('idlix:claimAndRedeemStream', async (_event, gateToken, unlockAt) => idlixService.claimAndRedeemStream(gateToken, unlockAt));
+ipcMain.handle('idlix:closeStreamSession', (_event, contentType, contentId) => {
+  if (contentType && contentId) mediaServer.closeIdlixSession(`${contentType}:${contentId}`);
+  return { success: true };
+});
 ipcMain.handle('idlix:login', async (_event, identifier, password) => idlixService.login(identifier, password));
 ipcMain.handle('idlix:logout', async () => idlixService.logout());
 ipcMain.handle('idlix:getCurrentUser', async () => idlixService.getCurrentUser());
@@ -67,6 +71,7 @@ app.whenReady().then(async () => {
       const quickSpinner = document.getElementById('idlixQuickSpinner');
       const accountModal = document.getElementById('idlixAccountModal');
       const btnAccount = document.getElementById('btnIdlixAccount');
+      const loginForm = document.getElementById('idlixLoginForm');
       const btnQualityDirect = document.getElementById('btnQualityDirect');
       const subDisplay = document.getElementById('subtitleDisplay');
 
@@ -81,8 +86,9 @@ app.whenReady().then(async () => {
         hasQuickSpinner: !!quickSpinner,
         hasQualityDirect: !!btnQualityDirect,
         hasSubDisplay: !!subDisplay,
-        noAccountModal: !accountModal,
-        noAccountBtn: !btnAccount,
+        hasAccountModal: !!accountModal,
+        hasAccountBtn: !!btnAccount,
+        hasLoginForm: !!loginForm,
         hasIdlixManager: !!window.idlixManager
       };
     })()
@@ -227,6 +233,31 @@ app.whenReady().then(async () => {
   console.log('✓ Subtitle Rich Text & Quality Direct Button Check:', featureCheck);
   if (!featureCheck.hasItalicNode || !featureCheck.hasBoldNode || !featureCheck.qualityBtnVisible) {
     console.error('❌ Subtitle rich text or quality button check failed:', featureCheck);
+    process.exit(1);
+  }
+
+  // Test Account Login Modal open, empty validation, and Escape close
+  const accountModalCheck = await win.webContents.executeJavaScript(`
+    (async () => {
+      const btn = document.getElementById('btnIdlixAccount');
+      const modal = document.getElementById('idlixAccountModal');
+      const form = document.getElementById('idlixLoginForm');
+      const errBox = document.getElementById('idlixLoginError');
+      btn.click();
+      await new Promise(r => setTimeout(r, 50));
+      const opened = !modal.classList.contains('hidden');
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      await new Promise(r => setTimeout(r, 50));
+      const validationShown = !errBox.classList.contains('hidden');
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await new Promise(r => setTimeout(r, 50));
+      const closedOnEsc = modal.classList.contains('hidden');
+      return { opened, validationShown, closedOnEsc };
+    })()
+  `);
+  console.log('✓ Account Modal Check:', accountModalCheck);
+  if (!accountModalCheck.opened || !accountModalCheck.validationShown || !accountModalCheck.closedOnEsc) {
+    console.error('❌ Account modal check failed:', accountModalCheck);
     process.exit(1);
   }
 

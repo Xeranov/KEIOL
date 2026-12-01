@@ -7,6 +7,7 @@ const otakudesuService = require('./otakudesuService');
 const kusonimeService = require('./kusonimeService');
 const anichinService = require('./anichinService');
 const idlixService = require('./idlixService');
+const { isDebugEnabled, debugLog } = require('./debugLogger');
 const bacakomikService = require('./bacakomikService');
 const komiktapService = require('./komiktapService');
 const downloadManager = require('./downloadManager');
@@ -129,6 +130,14 @@ async function createWindow() {
     if (!app.isQuitting && trayManager.isCloseToTrayEnabled()) {
       event.preventDefault();
       mainWindow.hide();
+    }
+  });
+
+  // Stop active playback and HLS renewal sessions whenever window hides to tray
+  mainWindow.on('hide', () => {
+    mediaServer.closeAllIdlixSessions();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:stop-playback');
     }
   });
 
@@ -489,6 +498,13 @@ ipcMain.handle('idlix:renewStreamSession', async (_event, contentType, contentId
   return await idlixService.renewStreamSession(contentType, contentId);
 });
 
+ipcMain.handle('idlix:closeStreamSession', (_event, contentType, contentId) => {
+  if (contentType && contentId) {
+    mediaServer.closeIdlixSession(`${contentType}:${contentId}`);
+  }
+  return { success: true };
+});
+
 ipcMain.handle('idlix:login', async (_event, identifier, password) => {
   return await idlixService.login(identifier, password);
 });
@@ -500,6 +516,7 @@ ipcMain.handle('idlix:logout', async () => {
 ipcMain.handle('idlix:getCurrentUser', async () => {
   return await idlixService.getCurrentUser();
 });
+
 
 // IPC Handler: Application Version
 ipcMain.handle('app:getVersion', () => {
@@ -624,8 +641,19 @@ ipcMain.handle('settings:set-close-to-tray', (_event, enabled) => {
 });
 
 app.whenReady().then(async () => {
+  if (isDebugEnabled()) {
+    debugLog('App', 'Debug mode enabled (status and redacted API responses active)', {
+      hasStoredAuthSession: idlixService.hasStoredAuthSession()
+    });
+  }
   await createWindow();
-  idlixService.ensureAuthenticatedSession().catch(() => {});
+  if (idlixService.hasStoredAuthSession()) {
+    idlixService.refreshSession().catch(() => {});
+  }
+});
+
+app.on('before-quit', () => {
+  mediaServer.stop();
 });
 
 app.on('window-all-closed', () => {

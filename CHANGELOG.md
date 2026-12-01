@@ -4,6 +4,24 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.2.2] - 2026-12-02
+
+### Ditambahkan (Added)
+- **Autentikasi Akun Per-Pengguna (Film & Series Streaming)**:
+  - Bar status akun dan dialog login/profil khusus di halaman Film & Series sehingga setiap pengguna dapat membuat dan masuk menggunakan akun pribadinya sendiri (disimpan terisolasi secara lokal per perangkat).
+  - Tombol **"Buka & Tonton di Web"** pada halaman detail dan tampilan error sebagai opsi cadangan ke browser.
+- **Mode Debug Log API (`npm run start:debug` / `KEIOL_DEBUG=1`)**:
+  - Menampilkan log status HTTP, durasi request, dan ringkasan respons API serta proxy HLS di terminal dengan penyensoran otomatis pada token dan kata sandi.
+
+### Diperbaiki & Ditingkatkan (Fixed & Improved)
+- **Pengamanan Sesi & Proteksi Batas Rate**:
+  - Memperbaiki error startup pemanggilan fungsi sesi yang hilang serta kegagalan mode tamu akibat sisa cookie autentikasi lama.
+  - Menambahkan deduplikasi request in-flight, kepatuhan jeda `unlockAt`, cooldown otomatis pada respons `429 Too Many Requests`, pengiriman body JSON via `stdin` yang aman, serta penghapusan inisiasi sesi latar belakang saat hover/slide billboard.
+- **Penutupan Sesi Streaming Secara Menyeluruh**:
+  - Sesi streaming dan timer *Streaming Token Auto-Renewal* kini langsung dihentikan saat video selesai (`ended`), kembali ke beranda, pindah tab, refresh halaman, keluar aplikasi, maupun saat jendela disembunyikan (*Close to Tray*).
+
+---
+
 ## [2.2.1] - 2026-11-17
 
 ### Diperbaiki (Fixed)

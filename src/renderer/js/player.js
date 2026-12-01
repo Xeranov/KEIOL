@@ -66,6 +66,10 @@ class VidPlayerCore {
         // Fallback port if server not running yet
       }
     }
+    if (!this._beforeUnloadBound) {
+      this._beforeUnloadBound = true;
+      window.addEventListener('beforeunload', () => this.closeActiveRemoteSession());
+    }
   }
 
   initListeners() {
@@ -135,6 +139,7 @@ class VidPlayerCore {
     });
 
     this.video.addEventListener('ended', () => {
+      this.closeActiveRemoteSession();
       window.dispatchEvent(new CustomEvent('player:ended'));
     });
 
@@ -199,6 +204,7 @@ class VidPlayerCore {
    * Load and probe media file
    */
   async loadFile(filePath) {
+    this.closeActiveRemoteSession();
     this.currentFilePath = filePath;
     this.streamSeekOffset = 0;
     this.isTransmuxSeeking = false;
@@ -703,6 +709,7 @@ class VidPlayerCore {
    * Load and stream online video directly (e.g. Otakudesu direct MP4 stream)
    */
   async loadRemoteStream(streamUrl, options = {}) {
+    this.closeActiveRemoteSession();
     this.currentFilePath = null;
     this.remoteStreamUrl = streamUrl;
     this.remoteStreamOptions = options;
@@ -1233,10 +1240,27 @@ class VidPlayerCore {
     window.dispatchEvent(new CustomEvent('player:modechange', { detail: { mode } }));
   }
 
+  closeActiveRemoteSession() {
+    const opts = this.remoteStreamOptions;
+    if (opts && opts.source === 'idlix' && opts.contentType && opts.contentId) {
+      const sid = `${opts.contentType}:${opts.contentId}`;
+      if (window.electronAPI && typeof window.electronAPI.idlixCloseStreamSession === 'function') {
+        window.electronAPI.idlixCloseStreamSession(opts.contentType, opts.contentId).catch(() => {});
+      }
+      if (this.serverPort) {
+        fetch(`http://127.0.0.1:${this.serverPort}/idlix-hls/close-session?sid=${encodeURIComponent(sid)}`, {
+          keepalive: true
+        }).catch(() => {});
+      }
+    }
+    this.remoteStreamOptions = null;
+  }
+
   /**
    * Stop video playback completely and unload source
    */
   stop() {
+    this.closeActiveRemoteSession();
     if (this.video) {
       this.video.pause();
       this.video.removeAttribute('src');
@@ -1262,6 +1286,7 @@ class VidPlayerCore {
     this.playbackMode = 'direct';
     window.dispatchEvent(new CustomEvent('player:statechange', { detail: { isPlaying: false } }));
     window.dispatchEvent(new CustomEvent('player:buffering', { detail: { isBuffering: false } }));
+    window.dispatchEvent(new CustomEvent('player:stopped'));
   }
 
   updateBufferedRanges() {

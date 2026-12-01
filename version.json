@@ -1,11 +1,11 @@
 {
   "name": "KEIOL",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.2.1 menghadirkan perbaikan kendala pada layanan film dan serial (Fix known problem in film and series service provider) serta peningkatan stabilitas sesi streaming 1080p.",
-  "releaseDate": "2026-11-17",
-  "changelog": "- Fix known problem in film and series service provider: Memperbaiki kendala koneksi dan inisiasi sesi streaming pada layanan film dan serial daring.\n- Peningkatan Keandalan Sesi & Resolusi 1080p: Memastikan pemulihan sesi otomatis dan dukungan resolusi Full HD 1080p.",
+  "forceUpdateMessage": "Pembaruan v2.2.2 menghadirkan halaman login akun per-pengguna untuk Film & Series Streaming, peningkatan proteksi rate-limit dan sesi pemutaran, penutupan sesi otomatis saat keluar/idle, serta mode debug log API.",
+  "releaseDate": "2026-12-02",
+  "changelog": "- Halaman Akun & Login Per-Pengguna (Film & Series Streaming): Setiap pengguna dapat masuk dengan akun pribadinya masing-masing yang tersimpan lokal pada perangkat, mendukung mode tamu maupun pemutaran 1080p untuk akun aktif.\n- Pengamanan Sesi & Rate-Limit: Kepatuhan jeda unlock, deduplikasi request paralel, proteksi batas rate (429/403), dan penghapusan inisiasi sesi otomatis saat hover/scroll katalog.\n- Penutupan Sesi Otomatis: Sesi streaming & timer token renewal langsung ditutup saat video selesai, kembali ke galeri, berpindah tab, reload, atau sembunyi ke system tray.\n- Mode Debug Log API: Mendukung npm run start:debug / KEIOL_DEBUG=1 untuk memantau status HTTP dan respons API yang disensor secara aman.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.1/KEIOL-Setup-2.2.1.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.2/KEIOL-Setup-2.2.2.exe"
 }

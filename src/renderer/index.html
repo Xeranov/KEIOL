@@ -478,6 +478,22 @@
 
         <!-- Content Body -->
         <div id="idlixContentBody" class="web-content-body idlix-content-body">
+          <!-- Account Status & Login Bar (Per-User Local Session) -->
+          <div id="idlixAccountBar" class="idlix-account-bar">
+            <div class="idlix-account-info">
+              <svg class="idlix-account-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+              </svg>
+              <span id="idlixAccountStatusText" class="idlix-account-status-text">Mode Tamu (Maks. 720p)</span>
+              <span id="idlixAccountTierBadge" class="idlix-account-tier-badge">Guest</span>
+            </div>
+            <div class="idlix-account-actions">
+              <button type="button" id="btnIdlixCreateAccountExternal" class="btn-idlix-account-secondary" title="Buat akun pribadi di web resmi">Buat Akun</button>
+              <button type="button" id="btnIdlixAccount" class="btn-idlix-account-primary">Masuk Akun</button>
+              <button type="button" id="btnIdlixQuickLogout" class="btn-idlix-account-secondary hidden">Keluar</button>
+            </div>
+          </div>
+
           <!-- Featured Hero Billboard (Trending/Featured Movie or Series Carousel) -->
           <div id="idlixBillboard" class="netflix-billboard hidden">
             <div class="billboard-backdrop" id="idlixBillboardBackdrop"></div>
@@ -1446,6 +1462,7 @@
             <div id="errorCodeBadge" class="error-code-badge hidden"></div>
             <div class="error-actions">
               <button id="btnRetryTranscode" class="btn-primary">Coba Transcode Ulang</button>
+              <button id="btnFallbackOpenWeb" class="btn-secondary hidden" style="background:#0284c7;color:#fff;font-weight:600;">🌐 Buka &amp; Tonton di Web</button>
               <button id="btnFallbackKusonime" class="btn-secondary hidden" style="background:#f59e0b;color:#000;font-weight:600;">📦 Cari Versi Download Batch Lengkap</button>
               <button id="btnErrorBackHome" class="btn-secondary">Kembali ke Beranda</button>
             </div>
@@ -2370,6 +2387,68 @@
             <input type="text" class="comic-chapters-search-input" id="inputFilterChapters" placeholder="Cari chapter...">
           </div>
           <div class="comic-chapters-grid" id="comicChaptersGrid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Film & Series Account Login Modal -->
+    <div class="idlix-account-modal-overlay hidden" id="idlixAccountModal" role="dialog" aria-modal="true" aria-labelledby="idlixAccountModalTitle">
+      <div class="idlix-account-modal">
+        <div class="idlix-account-modal-header">
+          <div>
+            <h2 class="idlix-account-modal-title" id="idlixAccountModalTitle">Akun Film &amp; Series</h2>
+            <p class="idlix-account-modal-subtitle">Masuk dengan akun pribadi Anda. Sesi disimpan lokal di perangkat ini.</p>
+          </div>
+          <button type="button" class="btn-idlix-modal-close" id="btnCloseIdlixAccountModal" aria-label="Tutup dialog akun">&times;</button>
+        </div>
+
+        <div id="idlixLoginView" class="idlix-login-view">
+          <form id="idlixLoginForm" class="idlix-login-form" novalidate>
+            <div class="idlix-form-field">
+              <label for="idlixLoginIdentifier" class="idlix-form-label">Username atau Email</label>
+              <input type="text" id="idlixLoginIdentifier" class="idlix-form-input" autocomplete="username" placeholder="Masukkan username atau email" required>
+            </div>
+            <div class="idlix-form-field">
+              <label for="idlixLoginPassword" class="idlix-form-label">Kata Sandi</label>
+              <div class="idlix-password-wrap">
+                <input type="password" id="idlixLoginPassword" class="idlix-form-input" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
+                <button type="button" id="btnToggleIdlixPassword" class="btn-idlix-toggle-pw" aria-label="Tampilkan kata sandi">Tampilkan</button>
+              </div>
+            </div>
+            <div id="idlixLoginError" class="idlix-login-error hidden" role="alert">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
+              </svg>
+              <span id="idlixLoginErrorText">Terjadi kesalahan.</span>
+            </div>
+            <button type="submit" id="btnIdlixLoginSubmit" class="btn-idlix-login-submit">Masuk</button>
+          </form>
+
+          <div class="idlix-register-box">
+            <span class="idlix-register-note">Belum punya akun? Buat akun pribadi di browser lalu masuk di sini.</span>
+            <button type="button" id="btnIdlixRegisterExternal" class="btn-idlix-account-secondary">Daftar Akun Baru di Web</button>
+          </div>
+        </div>
+
+        <div id="idlixProfileView" class="idlix-profile-view hidden">
+          <div class="idlix-profile-card">
+            <div class="idlix-profile-row">
+              <span class="idlix-profile-key">Pengguna</span>
+              <span id="idlixProfileName" class="idlix-profile-val">-</span>
+            </div>
+            <div class="idlix-profile-row">
+              <span class="idlix-profile-key">Email</span>
+              <span id="idlixProfileEmail" class="idlix-profile-val">-</span>
+            </div>
+            <div class="idlix-profile-row">
+              <span class="idlix-profile-key">Status Sesi</span>
+              <span id="idlixProfileTier" class="idlix-profile-val">Aktif (Lokal)</span>
+            </div>
+          </div>
+          <div id="idlixProfileActionError" class="idlix-login-error hidden" role="alert">
+            <span id="idlixProfileActionErrorText"></span>
+          </div>
+          <button type="button" id="btnIdlixLogout" class="btn-idlix-logout">Keluar dari Akun</button>
         </div>
       </div>
     </div>

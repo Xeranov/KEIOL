@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { ffmpegPath } = require('./binHelper');
+const { debugLog } = require('./debugLogger');
 let electronApp = null;
 try {
   electronApp = require('electron').app;
@@ -45,18 +46,18 @@ class MediaServer {
     }
     this.activeProcesses.clear();
 
-    // Clear active Idlix token renewal timers
-    for (const session of this.idlixSessions.values()) {
-      if (session.proactiveTimer) {
-        clearTimeout(session.proactiveTimer);
-      }
-    }
-    this.idlixSessions.clear();
-    this.idlixRefreshPromises.clear();
+    this.closeAllIdlixSessions();
 
     if (this.server) {
       this.server.close();
     }
+  }
+
+  closeAllIdlixSessions() {
+    for (const sid of Array.from(this.idlixSessions.keys())) {
+      this.closeIdlixSession(sid);
+    }
+    this.idlixRefreshPromises.clear();
   }
 
   handleRequest(req, res) {
@@ -494,6 +495,9 @@ class MediaServer {
       this.idlixSessions.set(sid, session);
     }
     this.scheduleProactiveRefresh(sid);
+    debugLog('MediaServer', `Registered HLS session sid=${sid}`, {
+      expiryIso: new Date(session.expiryTime).toISOString()
+    });
     return session;
   }
 
@@ -520,9 +524,10 @@ class MediaServer {
     const session = this.idlixSessions.get(sid);
     if (!session) return;
 
-    // Only proactively refresh if active (requested segment within the last 5 minutes)
+    // Skip proactive renewal once playback has been idle for 5+ minutes
     const idleTime = Date.now() - (session.lastAccessTime || 0);
     if (idleTime > 5 * 60 * 1000) {
+      this.closeIdlixSession(sid);
       return;
     }
 
@@ -530,7 +535,15 @@ class MediaServer {
       await this.refreshIdlixSessionToken(sid, true);
     } catch (err) {
       console.warn(`[MediaServer] Proactive token refresh failed for ${sid}:`, err.message);
-      if (session.expiryTime > Date.now()) {
+      const msg = err.message || '';
+      const isHardStop =
+        msg.includes('429') ||
+        msg.includes('Too Many Requests') ||
+        msg.includes('403') ||
+        msg.includes('Forbidden') ||
+        msg.includes('Playback verification required') ||
+        msg.includes('verification');
+      if (!isHardStop && session.expiryTime > Date.now()) {
         session.proactiveTimer = setTimeout(() => this.triggerProactiveRefresh(sid), 60 * 1000);
       }
     }
@@ -592,6 +605,7 @@ class MediaServer {
     if (session) {
       if (session.proactiveTimer) clearTimeout(session.proactiveTimer);
       this.idlixSessions.delete(sid);
+      debugLog('MediaServer', `Closed HLS session sid=${sid}`);
     }
     this.idlixRefreshPromises.delete(sid);
   }
@@ -683,6 +697,7 @@ class MediaServer {
         'Content-Type': 'application/vnd.apple.mpegurl',
         'Access-Control-Allow-Origin': '*'
       });
+      debugLog('MediaServer', `Master m3u8 HTTP 200 (sid=${sid || 'none'})`);
       res.end(rewritten);
     } catch (err) {
       if (!res.headersSent) {
@@ -745,6 +760,7 @@ class MediaServer {
         'Content-Type': 'application/vnd.apple.mpegurl',
         'Access-Control-Allow-Origin': '*'
       });
+      debugLog('MediaServer', `Sub-playlist m3u8 HTTP 200 (sid=${sid || 'none'})`);
       res.end(rewritten);
     } catch (err) {
       if (!res.headersSent) {
@@ -825,6 +841,7 @@ class MediaServer {
         if (upstreamRes.headers['content-range']) forwardHeaders['Content-Range'] = upstreamRes.headers['content-range'];
         if (upstreamRes.headers['accept-ranges']) forwardHeaders['Accept-Ranges'] = upstreamRes.headers['accept-ranges'];
 
+        debugLog('MediaServer', `Segment HTTP ${upstreamRes.statusCode} (sid=${sid || 'none'}, bytes=${upstreamRes.headers['content-length'] || '?'})`);
         res.writeHead(upstreamRes.statusCode, forwardHeaders);
         upstreamRes.pipe(res);
       });

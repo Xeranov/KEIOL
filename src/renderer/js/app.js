@@ -124,12 +124,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnTitlebarRefresh = document.getElementById('btnTitlebarRefresh');
   if (btnTitlebarRefresh) {
     btnTitlebarRefresh.addEventListener('click', () => {
+      player.stop();
       btnTitlebarRefresh.style.transform = 'rotate(360deg)';
       btnTitlebarRefresh.style.transition = 'transform 0.4s ease';
       // Hard refresh seluruh halaman aplikasi
       setTimeout(() => {
         window.location.reload();
       }, 150);
+    });
+  }
+
+  if (window.electronAPI && typeof window.electronAPI.onStopPlayback === 'function') {
+    window.electronAPI.onStopPlayback(() => {
+      player.stop();
+      if (window.libraryManager && typeof window.libraryManager.showGalleryView === 'function') {
+        window.libraryManager.showGalleryView();
+      }
     });
   }
 
@@ -335,6 +345,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     // Sembunyikan tombol transcode ulang untuk streaming web karena tidak relevan
     const btnFallbackKusonime = document.getElementById('btnFallbackKusonime');
+    const btnFallbackOpenWeb = document.getElementById('btnFallbackOpenWeb');
     if (player.remoteStreamUrl && !player.currentFilePath) {
       btnRetryTranscode.classList.add('hidden');
       if (btnFallbackKusonime && window.libraryManager && window.libraryManager.currentOnlineAnime) {
@@ -347,9 +358,21 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         };
       }
+      if (btnFallbackOpenWeb && (e.detail?.webUrl || e.detail?.codeName === 'IDLIX_STREAM_ERROR')) {
+        btnFallbackOpenWeb.classList.remove('hidden');
+        const targetUrl = e.detail?.webUrl || 'https://z3.idlixku.com/';
+        btnFallbackOpenWeb.onclick = () => {
+          if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
+            window.electronAPI.openExternal(targetUrl);
+          }
+        };
+      } else if (btnFallbackOpenWeb) {
+        btnFallbackOpenWeb.classList.add('hidden');
+      }
     } else {
       btnRetryTranscode.classList.remove('hidden');
       if (btnFallbackKusonime) btnFallbackKusonime.classList.add('hidden');
+      if (btnFallbackOpenWeb) btnFallbackOpenWeb.classList.add('hidden');
     }
     errorState.classList.remove('hidden');
   });

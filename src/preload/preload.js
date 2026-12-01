@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   idlixClaimAndRedeemStream: (gateToken, unlockAt) => ipcRenderer.invoke('idlix:claimAndRedeemStream', gateToken, unlockAt),
   idlixGetStreamDirect: (contentType, contentId) => ipcRenderer.invoke('idlix:getStreamDirect', contentType, contentId),
   idlixRenewStreamSession: (contentType, contentId) => ipcRenderer.invoke('idlix:renewStreamSession', contentType, contentId),
+  idlixCloseStreamSession: (contentType, contentId) => ipcRenderer.invoke('idlix:closeStreamSession', contentType, contentId),
   idlixLogin: (identifier, password) => ipcRenderer.invoke('idlix:login', identifier, password),
   idlixLogout: () => ipcRenderer.invoke('idlix:logout'),
   idlixGetCurrentUser: () => ipcRenderer.invoke('idlix:getCurrentUser'),
@@ -156,6 +157,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   onTogglePlayFromMain: (callback) => {
     ipcRenderer.on('player:toggle-play', () => callback());
+  },
+  onStopPlayback: (callback) => {
+    ipcRenderer.on('app:stop-playback', () => callback());
   },
 
   // Screen & UI Zoom Controls
