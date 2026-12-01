@@ -20,7 +20,7 @@ let cachedEnvDebug = null;
  * Determine whether verbose API/media debug logging is enabled via CLI flag or env.
  */
 function isDebugEnabled() {
-  if (process.argv.includes('--debug')) return true;
+  if (process.argv.includes('--keiol-debug')) return true;
   const envVal = (process.env.KEIOL_DEBUG || '').trim().toLowerCase();
   if (envVal === '1' || envVal === 'true') return true;
 
