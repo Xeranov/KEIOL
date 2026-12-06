@@ -76,11 +76,9 @@ class IdlixManager {
 
     this.cacheDomElements();
     this.bindEvents();
-    this.loadGenreOptions();
-    this.refreshAccountState();
-
-    // Load initial all-in-one Netflix multi-row catalog
-    await this.loadCatalog(this.currentSubTab);
+    this._accountLoaded = false;
+    this._genresLoaded = false;
+    this._catalogInitialized = false;
   }
 
   cacheDomElements() {
@@ -135,11 +133,10 @@ class IdlixManager {
       });
     });
 
-    // Genre filter dropdown
-    if (this.genreSelect) {
+    // Genre filter dropdown (delegated via library.js when library is attached)
+    if (this.genreSelect && !this.library) {
       this.genreSelect.addEventListener('change', () => {
-        this.currentGenre = this.genreSelect.value;
-        this.loadCatalog(this.currentSubTab, { genre: this.currentGenre });
+        this.handleGenreSelect(this.genreSelect.value);
       });
     }
 
@@ -201,7 +198,7 @@ class IdlixManager {
     const searchInput = document.getElementById('inputSearchAnime');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
-        if (this.library && this.library.activeNav === 'idlix') {
+        if (this.library && this.library.activeNav === 'idlix' && this.library.activeFilmSource === 'idlix') {
           const q = (e.target.value || '').trim();
           clearTimeout(this.searchDebounceTimer);
           this.searchDebounceTimer = setTimeout(() => {
@@ -267,22 +264,43 @@ class IdlixManager {
     }
   }
 
+  _renderGenreOptions(genres) {
+    if (!this.genreSelect || !Array.isArray(genres)) return;
+    const prev = this.currentGenre || '';
+    this.genreSelect.innerHTML = '<option value="">Semua Genre</option>';
+    genres.forEach(g => {
+      const opt = document.createElement('option');
+      opt.value = g.slug;
+      opt.textContent = g.name;
+      this.genreSelect.appendChild(opt);
+    });
+    this.genreSelect.value = prev;
+  }
+
   async loadGenreOptions() {
     if (!this.genreSelect || !window.electronAPI?.idlixGetFilterOptions) return;
+    if (this._genresLoaded && Array.isArray(this._cachedGenres)) {
+      this._renderGenreOptions(this._cachedGenres);
+      return;
+    }
+    this._genresLoaded = true;
     try {
       const filters = await window.electronAPI.idlixGetFilterOptions('movies');
       if (filters?.genres && Array.isArray(filters.genres)) {
-        this.genreSelect.innerHTML = '<option value="">Semua Genre</option>';
-        filters.genres.forEach(g => {
-          const opt = document.createElement('option');
-          opt.value = g.slug;
-          opt.textContent = g.name;
-          this.genreSelect.appendChild(opt);
-        });
+        this._cachedGenres = filters.genres;
+        this._renderGenreOptions(filters.genres);
       }
     } catch (err) {
+      this._genresLoaded = false;
       console.warn('Failed to load Idlix genres:', err);
     }
+  }
+
+  handleGenreSelect(genreSlug) {
+    this.currentGenre = genreSlug || '';
+    if (this.genreSelect) this.genreSelect.value = this.currentGenre;
+    this.closeDetail();
+    this.loadCatalog(this.currentSubTab, { genre: this.currentGenre });
   }
 
   switchSubTab(subTab) {
@@ -346,6 +364,9 @@ class IdlixManager {
   async loadCatalog(type, filters = {}) {
     this._loadSeq = (this._loadSeq || 0) + 1;
     const currentSeq = this._loadSeq;
+    if (!this._genresLoaded) {
+      this.loadGenreOptions();
+    }
     // If active search query exists, route to search
     if (this.searchQuery) {
       await this.handleSearch(this.searchQuery);
@@ -438,8 +459,14 @@ class IdlixManager {
         // Fetch additional genre rows in background
         this.renderMultiRows(sections);
 
-        // Fetch genre rows lazily to enrich browsing
-        this.appendLazyGenreRows();
+        // Fetch genre rows lazily after brief stagger to avoid 429 bursts
+        if (trendingData.length > 0 || moviesData.length > 0 || seriesData.length > 0) {
+          setTimeout(() => {
+            if (this.currentSubTab === 'all' && !this.searchQuery && !this.currentGenre) {
+              this.appendLazyGenreRows();
+            }
+          }, 1200);
+        }
 
       } else if (type === 'movies') {
         const [popRes, actRes, comRes] = await Promise.allSettled([
@@ -968,6 +995,7 @@ class IdlixManager {
         <img src="${posterUrl}" alt="${item.title}" class="idlix-poster-img" loading="lazy">
         <div class="idlix-badge-rating">${rating}</div>
         <div class="idlix-badge-quality">${quality}</div>
+        <span class="film-source-badge is-idlix">Idlix</span>
         ${epBadge}
         <div class="idlix-poster-hover-overlay">
           <div class="idlix-hover-play-icon">
@@ -1081,6 +1109,7 @@ class IdlixManager {
       <div class="idlix-poster-wrap">
         <img src="${posterUrl}" alt="${title}" class="idlix-poster-img" loading="lazy">
         <div class="idlix-badge-rating">▶ Lanjutkan</div>
+        <span class="film-source-badge is-idlix">Idlix</span>
         <div class="card-progress-bar-bg">
           <div class="card-progress-bar-fill" style="width: ${progressPercent}%;"></div>
         </div>
@@ -1387,7 +1416,7 @@ class IdlixManager {
             <img src="${posterUrl}" alt="${detail.title}" class="detail-poster-img">
           </div>
           <div class="detail-info-col">
-            <div class="detail-badge-type">${isSeries ? 'SERIAL TV' : 'FILM'}</div>
+            <div class="detail-badge-type">IDLIX • ${isSeries ? 'SERIAL TV' : 'FILM'}</div>
             <h1 class="detail-title">${detail.title}</h1>
             <div class="detail-meta-line">${metaLine}</div>
             <p class="detail-synopsis">${detail.overview || 'Sinopsis belum tersedia untuk judul ini.'}</p>
@@ -1799,9 +1828,13 @@ class IdlixManager {
   }
 
   onTabActivated() {
+    if (!this._accountLoaded) {
+      this._accountLoaded = true;
+      this.refreshAccountState();
+    }
     const searchInput = document.getElementById('inputSearchAnime');
     if (searchInput) {
-      searchInput.placeholder = 'Cari Film & Serial TV (cth: Wednesday, Avatar)...';
+      searchInput.placeholder = 'Cari Film & Serial TV Idlix (cth: Wednesday, Avatar)...';
       searchInput.value = this.searchQuery || '';
     }
     this.resumeBillboard();
@@ -1810,14 +1843,18 @@ class IdlixManager {
     if (!this.searchQuery && !this.currentGenre && (!this.detailContainer || this.detailContainer.classList.contains('hidden'))) {
       if (this.currentRenderedSubTab !== this.currentSubTab || !this.catalogGrid || this.catalogGrid.children.length === 0) {
         this.loadCatalog(this.currentSubTab);
+      } else {
+        this.loadGenreOptions();
       }
+    } else {
+      this.loadGenreOptions();
     }
   }
 
   onTabDeactivated() {
     const searchInput = document.getElementById('inputSearchAnime');
     if (searchInput) {
-      searchInput.placeholder = 'Cari koleksi video, anime, atau film...';
+      searchInput.placeholder = 'Cari video lokal, anime, donghua, film, series, komik...';
     }
     this.pauseBillboard();
   }

@@ -243,7 +243,7 @@ class LibraryService {
 
   deleteHistoryItem(id, type) {
     if (!this.history) return false;
-    if (type === 'online' || type === 'anime' || type === 'idlix' || type === 'movie' || type === 'series') {
+    if (type === 'online' || type === 'anime' || type === 'idlix' || type === 'lk21' || type === 'movie' || type === 'series') {
       if (this.history.onlineHistory && this.history.onlineHistory[id]) {
         delete this.history.onlineHistory[id];
       }
@@ -312,20 +312,22 @@ class LibraryService {
       for (const [slug, entry] of Object.entries(this.history.onlineHistory)) {
         if (!entry) continue;
         const isIdlix = entry.source === 'idlix' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('idlix://')) || slug.startsWith('idlix:');
-        const isSeries = isIdlix ? (!!entry.episodeObj || (entry.mediaObj && entry.mediaObj.contentType === 'tv_series')) : true;
+        const isLk21 = entry.source === 'lk21' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('lk21://')) || slug.startsWith('lk21:');
+        const isFilm = isIdlix || isLk21;
+        const isSeries = isFilm ? (!!entry.episodeObj || (entry.mediaObj && (entry.mediaObj.contentType === 'tv_series' || entry.mediaObj.isSeries))) : true;
         const curTime = entry.currentTime || 0;
         const dur = entry.duration || 0;
         const pct = dur > 0 ? Math.min(100, Math.round((curTime / dur) * 100)) : 0;
 
         let contentType = 'anime';
-        if (isIdlix) {
+        if (isFilm) {
           contentType = isSeries ? 'series' : 'movie';
         }
 
         const isAnichin = entry.source === 'anichin' || entry.isAnichin ||
                           (entry.lastEpisodeUrl && entry.lastEpisodeUrl.includes('anichin')) ||
                           (slug && slug.includes('anichin'));
-        const resolvedSource = isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime');
+        const resolvedSource = isLk21 ? 'lk21' : (isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime'));
 
         seenIds.add(slug);
         list.push({

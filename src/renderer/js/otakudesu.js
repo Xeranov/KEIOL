@@ -167,40 +167,50 @@ class OtakudesuManager {
       return;
     }
 
-    try {
-      if (typeof onProgress === 'function') onProgress('Memuat server anime & donghua...');
-
-      // Pemuatan asinkronus instan: jalankan preloading tab web lainnya (jadwal, genre, daftar anime) di latar belakang secara paralel
-      this.preloadBackgroundTabs();
-
-      const promises = [];
-      if (!this.cache.ongoing && window.electronAPI && typeof window.electronAPI.otakudesuGetOngoing === 'function') {
-        promises.push(
-          window.electronAPI.otakudesuGetOngoing(1)
-            .then(res => { this.cache.ongoing = res; })
-            .catch(err => console.warn('Otakudesu preload error:', err))
-        );
-      }
-      if (!this.cache.anichinOngoing && window.electronAPI && typeof window.electronAPI.anichinGetOngoing === 'function') {
-        promises.push(
-          window.electronAPI.anichinGetOngoing(1)
-            .then(res => { this.cache.anichinOngoing = res; })
-            .catch(err => console.warn('Anichin preload error:', err))
-        );
-      }
-
-      if (promises.length > 0) {
-        await Promise.all(promises);
-      }
-
-      if (typeof onProgress === 'function') onProgress('Menyiapkan katalog anime...');
-      await this.loadOngoing(true);
-    } catch (e) {
-      console.warn('Preload web catalog error:', e);
+    if (this.preloadWebPromise) {
+      return this.preloadWebPromise;
     }
+
+    this.preloadWebPromise = (async () => {
+      try {
+        if (typeof onProgress === 'function') onProgress('Memuat server anime & donghua...');
+
+        const promises = [];
+        if (!this.cache.ongoing && window.electronAPI && typeof window.electronAPI.otakudesuGetOngoing === 'function') {
+          promises.push(
+            window.electronAPI.otakudesuGetOngoing(1)
+              .then(res => { this.cache.ongoing = res; })
+              .catch(err => console.warn('Otakudesu preload error:', err))
+          );
+        }
+        if (!this.cache.anichinOngoing && window.electronAPI && typeof window.electronAPI.anichinGetOngoing === 'function') {
+          promises.push(
+            window.electronAPI.anichinGetOngoing(1)
+              .then(res => { this.cache.anichinOngoing = res; })
+              .catch(err => console.warn('Anichin preload error:', err))
+          );
+        }
+
+        if (promises.length > 0) {
+          await Promise.all(promises);
+        }
+
+        if (typeof onProgress === 'function') onProgress('Menyiapkan katalog anime...');
+        await this.loadOngoing(true);
+
+        // Muat tab latar belakang ringan (jadwal & genre) setelah ongoing selesai agar bandwidth awal maksimal
+        setTimeout(() => {
+          this.preloadBackgroundTabs(false);
+        }, 1200);
+      } catch (e) {
+        console.warn('Preload web catalog error:', e);
+      }
+    })();
+
+    return this.preloadWebPromise;
   }
 
-  preloadBackgroundTabs() {
+  preloadBackgroundTabs(includeHeavyAnimeList = false) {
     if (!navigator.onLine) return;
 
     // 1. Asynchronously load Schedule in background
@@ -222,8 +232,8 @@ class OtakudesuManager {
         .catch(() => {});
     }
 
-    // 3. Asynchronously load all sources for Anime List (Otakudesu, Kusonime, Ani-Chin Donghua) in background
-    if (!this.cache.animeList) {
+    // 3. Hanya preload A-Z Anime List ketika diminta / idle agar tidak menghambat koneksi awal
+    if (includeHeavyAnimeList && !this.cache.animeList) {
       this.fetchAndMergeAnimeList().catch(() => {});
     }
   }
@@ -231,16 +241,23 @@ class OtakudesuManager {
   prefetchEpisodeStream(epUrl, isDonghua = false) {
     if (!epUrl || !window.electronAPI || !navigator.onLine) return;
     if (!this.streamCache) this.streamCache = new Map();
-    if (this.streamCache.has(epUrl)) return;
+    if (!this.inFlightStreamPrefetches) this.inFlightStreamPrefetches = new Map();
+    if (this.streamCache.has(epUrl) || this.inFlightStreamPrefetches.has(epUrl)) return;
 
+    let promise = null;
     if (isDonghua && typeof window.electronAPI.anichinGetEpisodeStream === 'function') {
-      window.electronAPI.anichinGetEpisodeStream(epUrl)
-        .then(stream => { if (stream) this.streamCache.set(epUrl, stream); })
-        .catch(() => {});
+      promise = window.electronAPI.anichinGetEpisodeStream(epUrl)
+        .then(stream => { if (stream) this.streamCache.set(epUrl, stream); return stream; })
+        .catch(() => null)
+        .finally(() => { this.inFlightStreamPrefetches.delete(epUrl); });
     } else if (typeof window.electronAPI.otakudesuGetEpisodeStream === 'function') {
-      window.electronAPI.otakudesuGetEpisodeStream(epUrl)
-        .then(stream => { if (stream) this.streamCache.set(epUrl, stream); })
-        .catch(() => {});
+      promise = window.electronAPI.otakudesuGetEpisodeStream(epUrl)
+        .then(stream => { if (stream) this.streamCache.set(epUrl, stream); return stream; })
+        .catch(() => null)
+        .finally(() => { this.inFlightStreamPrefetches.delete(epUrl); });
+    }
+    if (promise) {
+      this.inFlightStreamPrefetches.set(epUrl, promise);
     }
   }
 
@@ -280,9 +297,9 @@ class OtakudesuManager {
         const animeHistory = {};
         for (const [k, v] of Object.entries(rawHistory)) {
           if (!v) continue;
-          if (v.source === 'idlix') continue;
-          if (v.lastEpisodeUrl && v.lastEpisodeUrl.startsWith('idlix://')) continue;
-          if (v.episodes && Object.keys(v.episodes).some(u => u.startsWith('idlix://'))) continue;
+          if (v.source === 'idlix' || v.source === 'lk21') continue;
+          if (v.lastEpisodeUrl && (v.lastEpisodeUrl.startsWith('idlix://') || v.lastEpisodeUrl.startsWith('lk21://'))) continue;
+          if (v.episodes && Object.keys(v.episodes).some(u => u.startsWith('idlix://') || u.startsWith('lk21://'))) continue;
           animeHistory[k] = v;
         }
         this.onlineHistory = animeHistory;
@@ -296,9 +313,9 @@ class OtakudesuManager {
   async renderContinueWatchingRow() {
     const isAnimeItem = (h) => {
       if (!h || !h.animeTitle) return false;
-      if (h.source === 'idlix') return false;
-      if (h.lastEpisodeUrl && h.lastEpisodeUrl.startsWith('idlix://')) return false;
-      if (h.episodes && Object.keys(h.episodes).some(u => u.startsWith('idlix://'))) return false;
+      if (h.source === 'idlix' || h.source === 'lk21') return false;
+      if (h.lastEpisodeUrl && (h.lastEpisodeUrl.startsWith('idlix://') || h.lastEpisodeUrl.startsWith('lk21://'))) return false;
+      if (h.episodes && Object.keys(h.episodes).some(u => u.startsWith('idlix://') || u.startsWith('lk21://'))) return false;
       return true;
     };
 
@@ -492,25 +509,7 @@ class OtakudesuManager {
       });
     }
 
-    // Search input dynamic hook
-    if (this.inputSearchAnime) {
-      this.inputSearchAnime.addEventListener('input', (e) => {
-        if (this.library && this.library.activeNav === 'web') {
-          const q = (e.target.value || '').trim();
-          this.searchQuery = q;
-          clearTimeout(this.searchDebounceTimer);
-          this.searchDebounceTimer = setTimeout(() => {
-            if (q.length >= 2) {
-              this.executeSearch(q);
-            } else if (q.length === 0) {
-              this.switchSubTab(this.activeSub);
-            }
-          }, 350);
-        }
-      });
-    }
-
-    // Cancel stream loading button
+    // Cancel stream loading button (Global Search is handled centrally by library.js)
     if (this.btnCancelStreamLoading) {
       this.btnCancelStreamLoading.addEventListener('click', () => {
         this.cancelStreamLoading();
@@ -695,7 +694,9 @@ class OtakudesuManager {
       !this.webDynamicContainer.querySelector('.web-loading-spinner');
 
     if (!isAlreadyPreloaded || forceRefresh) {
-      this.showLoading('Memuat anime & donghua sedang tayang...');
+      if (!this.activeSub || this.activeSub === 'ongoing') {
+        this.showLoading('Memuat anime & donghua sedang tayang...');
+      }
     } else {
       // Konten web sudah siap saji di DOM dari preloading screen
       return;
@@ -722,6 +723,11 @@ class OtakudesuManager {
         await Promise.all(promises);
       }
 
+      // Jangan timpa DOM jika user sudah berpindah ke sub-tab lain (mis. Genre/Jadwal) saat preload berjalan
+      if (this.activeSub && this.activeSub !== 'ongoing') {
+        return;
+      }
+
       const data = this.cache.ongoing;
       const anichinData = this.cache.anichinOngoing;
 
@@ -746,9 +752,9 @@ class OtakudesuManager {
       // 1. Row: Lanjutkan Menonton (Online Watch History Anime ONLY)
       const isAnimeItem = (h) => {
         if (!h || !h.animeTitle) return false;
-        if (h.source === 'idlix') return false;
-        if (h.lastEpisodeUrl && h.lastEpisodeUrl.startsWith('idlix://')) return false;
-        if (h.episodes && Object.keys(h.episodes).some(u => u.startsWith('idlix://'))) return false;
+        if (h.source === 'idlix' || h.source === 'lk21') return false;
+        if (h.lastEpisodeUrl && (h.lastEpisodeUrl.startsWith('idlix://') || h.lastEpisodeUrl.startsWith('lk21://'))) return false;
+        if (h.episodes && Object.keys(h.episodes).some(u => u.startsWith('idlix://') || u.startsWith('lk21://'))) return false;
         return true;
       };
 
@@ -1385,8 +1391,12 @@ class OtakudesuManager {
           <h2 class="web-section-heading">Genre</h2>
           <span class="web-section-count">${genres.length + 1} Kategori Tersedia</span>
         </div>
-        <div class="genres-pill-slider" id="genresPillSlider">
-          <button class="genre-chip genre-chip-donghua ${this.activeGenre === 'donghua' ? 'active' : ''}" data-slug="donghua">Donghua</button>
+        <div class="genres-slider-wrap">
+          <button type="button" class="genres-scroll-arrow" id="btnGenreScrollLeft" title="Geser genre ke kiri" aria-label="Geser genre ke kiri">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          </button>
+          <div class="genres-pill-slider" id="genresPillSlider">
+            <button class="genre-chip genre-chip-donghua ${this.activeGenre === 'donghua' ? 'active' : ''}" data-slug="donghua">Donghua</button>
       `;
 
       genres.forEach(g => {
@@ -1395,6 +1405,10 @@ class OtakudesuManager {
       });
 
       html += `
+          </div>
+          <button type="button" class="genres-scroll-arrow" id="btnGenreScrollRight" title="Geser genre ke kanan" aria-label="Geser genre ke kanan">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
         </div>
         <div id="genreAnimeGridContainer" class="genre-anime-grid-container">
           <div class="web-loading-spinner"><div class="yt-spinner"></div><span>Memuat anime genre...</span></div>
@@ -1403,6 +1417,28 @@ class OtakudesuManager {
 
       this.webDynamicContainer.innerHTML = html;
       this.currentRenderedSubTab = 'genres';
+
+      const pillSlider = document.getElementById('genresPillSlider');
+      const btnLeft = document.getElementById('btnGenreScrollLeft');
+      const btnRight = document.getElementById('btnGenreScrollRight');
+      if (pillSlider) {
+        pillSlider.addEventListener('wheel', (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.preventDefault();
+            pillSlider.scrollLeft += e.deltaY * 1.4;
+          }
+        }, { passive: false });
+      }
+      if (btnLeft && pillSlider) {
+        btnLeft.addEventListener('click', () => {
+          pillSlider.scrollBy({ left: -280, behavior: 'smooth' });
+        });
+      }
+      if (btnRight && pillSlider) {
+        btnRight.addEventListener('click', () => {
+          pillSlider.scrollBy({ left: 280, behavior: 'smooth' });
+        });
+      }
 
       // Event listener genre pills
       this.webDynamicContainer.querySelectorAll('.genre-chip').forEach(btn => {
@@ -3454,15 +3490,26 @@ class OtakudesuManager {
       });
     });
 
-    // Attach Card / Box Click (defaults to play) and Hover Prefetch
+    // Attach Card / Box Click (defaults to play) and delayed Hover Prefetch (skip Donghua grids to respect API rate limits)
     gridContainer.querySelectorAll('.ep-landscape-card, .ep-numbered-box').forEach(card => {
-      card.addEventListener('mouseenter', () => {
-        const idx = parseInt(card.dataset.index, 10);
-        const ep = episodes[idx];
-        if (ep && ep.url) {
-          this.prefetchEpisodeStream(ep.url, isDonghua);
-        }
-      }, { once: true });
+      if (!isDonghua) {
+        let hoverTimer = null;
+        card.addEventListener('mouseenter', () => {
+          const idx = parseInt(card.dataset.index, 10);
+          const ep = episodes[idx];
+          if (ep && ep.url) {
+            hoverTimer = setTimeout(() => {
+              this.prefetchEpisodeStream(ep.url, false);
+            }, 450);
+          }
+        });
+        card.addEventListener('mouseleave', () => {
+          if (hoverTimer) {
+            clearTimeout(hoverTimer);
+            hoverTimer = null;
+          }
+        });
+      }
 
       card.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
@@ -3656,9 +3703,20 @@ class OtakudesuManager {
     if (triggeringElement) {
       triggeringElement.classList.add('btn-loading-pulse', 'is-loading');
     }
+    const streamSeq = (this._activeStreamSeq = (this._activeStreamSeq || 0) + 1);
     this.isStreamLoadingCancelled = false;
-    this.showStreamLoadingOverlay(animeDetail.title, ep.title, animeDetail.poster);
-    this.showDownloadToastNotification(`Menghubungkan stream Donghua ${ep.title}...`);
+    this.closeDetailModal();
+
+    // Sistem loading instan ala Film: langsung masuk ke view pemutar dengan spinner pemutar (tanpa toast pojok kanan bawah)
+    if (this.library) {
+      this.library.showPlayerView();
+    }
+    window.dispatchEvent(new CustomEvent('player:loading', {
+      detail: {
+        isLoading: true,
+        message: `Menyiapkan ${animeDetail.title} - ${ep.title}...`
+      }
+    }));
 
     try {
       // Pastikan detail episode donghua lengkap jika dipanggil dari riwayat / playlist
@@ -3675,7 +3733,12 @@ class OtakudesuManager {
         }
       }
 
+      if (this.isStreamLoadingCancelled || this._activeStreamSeq !== streamSeq) return;
+
       let streamData = this.streamCache?.get(ep.url);
+      if (!streamData && this.inFlightStreamPrefetches?.has(ep.url)) {
+        streamData = await this.inFlightStreamPrefetches.get(ep.url);
+      }
       if (!streamData && window.electronAPI && typeof window.electronAPI.anichinGetEpisodeStream === 'function') {
         streamData = await window.electronAPI.anichinGetEpisodeStream(ep.url);
         if (streamData) {
@@ -3684,19 +3747,16 @@ class OtakudesuManager {
         }
       }
 
-      if (this.isStreamLoadingCancelled) return;
+      if (this.isStreamLoadingCancelled || this._activeStreamSeq !== streamSeq) return;
 
       if (!streamData || !streamData.streamUrl) {
         if (streamData && streamData.downloadOptions && streamData.downloadOptions.length > 0) {
-          this.hideStreamLoadingOverlay();
-          this.showDownloadToastNotification('Stream direct sedang offline. Membuka opsi server unduhan...');
+          window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
           this.openAnichinResolutionPicker(ep, animeDetail);
           return;
         }
         throw new Error('Link streaming Donghua tidak dapat diekstrak.');
       }
-
-      this.closeDetailModal();
 
       if (this.player && typeof this.player.loadRemoteStream === 'function') {
         if (this.library) {
@@ -3731,7 +3791,48 @@ class OtakudesuManager {
           }
         }
 
-        await this.player.loadRemoteStream(streamData.streamUrl, {
+        const prefServer = localStorage.getItem('keiol_pref_anime_server') || '';
+        const prefQuality = localStorage.getItem('keiol_pref_anime_quality') || '';
+        let chosenUrl = streamData.streamUrl;
+        let chosenType = streamData.streamType || 'hls';
+        let chosenServer = streamData.chosenServer || (streamData.availableServers?.[0]?.name || '');
+        let chosenQualities = streamData.availableQualities || [];
+
+        const affinitySrv = (window.ServerAffinityHelper && Array.isArray(streamData.availableServers))
+          ? window.ServerAffinityHelper.pickPreferredServer('anichin', streamData.availableServers, prefServer, prefQuality)
+          : null;
+        const matchedSrv = affinitySrv || (prefServer && Array.isArray(streamData.availableServers)
+          ? streamData.availableServers.find(s => (s.name || '').toLowerCase().includes(prefServer.toLowerCase()))
+          : null);
+
+        if (matchedSrv) {
+          if (matchedSrv.name !== chosenServer && (matchedSrv.embedUrl || matchedSrv.hash) && window.electronAPI?.anichinResolveServer) {
+            try {
+              const resolveArg = matchedSrv.embedUrl || {
+                hash: matchedSrv.hash,
+                refererUrl: matchedSrv.refererUrl,
+                name: matchedSrv.name
+              };
+              const resolved = await window.electronAPI.anichinResolveServer(resolveArg, matchedSrv.name);
+              if (resolved && resolved.streamUrl) {
+                chosenUrl = resolved.streamUrl;
+                chosenType = resolved.streamType;
+                chosenServer = matchedSrv.name;
+                matchedSrv.embedUrl = resolved.embedUrl || matchedSrv.embedUrl;
+                if (Array.isArray(resolved.availableQualities) && resolved.availableQualities.length > 0) {
+                  chosenQualities = resolved.availableQualities;
+                }
+              }
+            } catch (e) {}
+          }
+        }
+
+        const serversWithDefault = (streamData.availableServers || []).map(s => ({
+          ...s,
+          isDefault: s.name === chosenServer
+        }));
+
+        await this.player.loadRemoteStream(chosenUrl, {
           title: `${animeDetail.title} - ${ep.title}`,
           animeSlug: animeDetail.slug,
           animeTitle: animeDetail.title,
@@ -3739,7 +3840,13 @@ class OtakudesuManager {
           episodeTitle: ep.title,
           poster: animeDetail.poster,
           startTime: resumeTime,
-          currentQuality: 'HD'
+          streamType: chosenType,
+          availableQualities: chosenQualities,
+          currentQuality: prefQuality || 'HD',
+          preferredQuality: prefQuality || null,
+          availableServers: serversWithDefault,
+          currentServer: chosenServer,
+          source: 'anichin'
         });
 
         // Pemuatan asinkronus: prefetch episode berikutnya di latar belakang
@@ -4130,9 +4237,20 @@ class OtakudesuManager {
     if (triggeringElement) {
       triggeringElement.classList.add('btn-loading-pulse', 'is-loading');
     }
+    const streamSeq = (this._activeStreamSeq = (this._activeStreamSeq || 0) + 1);
     this.isStreamLoadingCancelled = false;
-    this.showStreamLoadingOverlay(animeDetail.title, ep.title, animeDetail.poster);
-    this.showDownloadToastNotification(`Menghubungkan stream untuk ${ep.title}...`);
+    this.closeDetailModal();
+
+    // Sistem loading instan ala Film: langsung masuk ke view pemutar dengan spinner pemutar (tanpa toast pojok kanan bawah)
+    if (this.library) {
+      this.library.showPlayerView();
+    }
+    window.dispatchEvent(new CustomEvent('player:loading', {
+      detail: {
+        isLoading: true,
+        message: `Menyiapkan ${animeDetail.title} - ${ep.title}...`
+      }
+    }));
 
     try {
       let streamData = this.streamCache?.get(ep.url);
@@ -4144,7 +4262,7 @@ class OtakudesuManager {
         }
       }
 
-      if (this.isStreamLoadingCancelled) return;
+      if (this.isStreamLoadingCancelled || this._activeStreamSeq !== streamSeq) return;
 
       // Pastikan data episodes lengkap jika dipanggil dari kartu riwayat / quick stream
       if ((!animeDetail.episodes || animeDetail.episodes.length === 0) && (animeDetail.slug || animeDetail.url)) {
@@ -4158,12 +4276,11 @@ class OtakudesuManager {
         }
       }
 
-      if (this.isStreamLoadingCancelled) return;
+      if (this.isStreamLoadingCancelled || this._activeStreamSeq !== streamSeq) return;
 
       if (!streamData || (!streamData.streamUrl && !streamData.embedUrl)) {
         if (streamData && streamData.downloadOptions && streamData.downloadOptions.length > 0) {
-          this.hideStreamLoadingOverlay();
-          this.showDownloadToastNotification('Stream direct default offline. Membuka server alternatif...');
+          window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
           this.openResolutionPicker(ep, animeDetail);
           if (this.resolutionModalDesc) {
             this.resolutionModalDesc.innerHTML = `
@@ -4203,10 +4320,7 @@ class OtakudesuManager {
         }
       }
 
-      // Close modal
-      this.closeDetailModal();
-
-      if (this.isStreamLoadingCancelled) return;
+      if (this.isStreamLoadingCancelled || this._activeStreamSeq !== streamSeq) return;
 
       // Extract episode number for background AniSkip
       let epNum = 1;
@@ -4237,8 +4351,68 @@ class OtakudesuManager {
           this.library.showPlayerView();
         }
 
-        const finalStreamUrl = streamData.streamUrl || streamData.embedUrl;
-        const streamType = streamData.streamType || (streamData.streamUrl && !streamData.streamUrl.includes('/dstream/') ? 'direct' : 'iframe');
+        const prefServer = localStorage.getItem('keiol_pref_anime_server') || '';
+        const prefQuality = localStorage.getItem('keiol_pref_anime_quality') || '';
+        let finalStreamUrl = streamData.streamUrl || streamData.embedUrl;
+        let streamType = streamData.streamType || (streamData.streamUrl && !streamData.streamUrl.includes('/dstream/') ? 'direct' : 'iframe');
+        let currentQuality = streamData.currentQuality || (streamType === 'iframe' ? 'Auto' : '720p');
+        let currentServer = streamData.chosenServer || '';
+        let embedUrl = streamData.embedUrl;
+
+        // Auto-apply learned affinity server OR explicit saved preferred server/quality when available
+        const affinitySrv = (window.ServerAffinityHelper && Array.isArray(streamData.availableServers))
+          ? window.ServerAffinityHelper.pickPreferredServer('otakudesu', streamData.availableServers, prefServer, prefQuality)
+          : null;
+        const matchedSrv = affinitySrv || (prefServer && Array.isArray(streamData.availableServers)
+          ? streamData.availableServers.find(s =>
+              (s.host || s.name || '').toLowerCase().includes(prefServer.toLowerCase()) &&
+              (!prefQuality || (s.quality || '').toLowerCase() === prefQuality.toLowerCase() || s.quality === 'Auto')
+            )
+          : null);
+
+        if (matchedSrv) {
+          if (matchedSrv.name !== currentServer) {
+            try {
+              const srvTarget = matchedSrv.mirrorPayload || (matchedSrv.pixeldrainUrl ? { pixeldrainUrl: matchedSrv.pixeldrainUrl, quality: matchedSrv.quality, name: matchedSrv.name } : null);
+              if (srvTarget && window.electronAPI?.otakudesuResolveMirrorServer) {
+                const resolved = await window.electronAPI.otakudesuResolveMirrorServer(srvTarget);
+                if (resolved && resolved.streamUrl) {
+                  finalStreamUrl = resolved.streamUrl;
+                  streamType = resolved.streamType || streamType;
+                  currentQuality = resolved.quality || currentQuality;
+                  currentServer = matchedSrv.name;
+                  embedUrl = resolved.embedUrl || embedUrl;
+                }
+              }
+            } catch (e) {}
+          }
+        } else if (prefQuality && prefQuality !== currentQuality && Array.isArray(streamData.availableQualities)) {
+          const matchedQual = streamData.availableQualities.find(q => q.quality.toLowerCase() === prefQuality.toLowerCase());
+          if (matchedQual) {
+            if (matchedQual.streamUrl) {
+              finalStreamUrl = matchedQual.streamUrl;
+              streamType = matchedQual.streamType || (finalStreamUrl.includes('.m3u8') ? 'hls' : 'direct');
+              currentQuality = matchedQual.quality;
+            } else if (matchedQual.mirrorPayload && window.electronAPI?.otakudesuResolveMirrorServer) {
+              try {
+                const resolved = await window.electronAPI.otakudesuResolveMirrorServer(matchedQual.mirrorPayload);
+                if (resolved && resolved.streamUrl) {
+                  finalStreamUrl = resolved.streamUrl;
+                  streamType = resolved.streamType || streamType;
+                  currentQuality = matchedQual.quality;
+                  currentServer = resolved.server || currentServer;
+                  matchedQual.streamUrl = resolved.streamUrl;
+                  matchedQual.streamType = resolved.streamType;
+                }
+              } catch (e) {}
+            }
+          }
+        }
+
+        const serversWithDefault = (streamData.availableServers || []).map(s => ({
+          ...s,
+          isDefault: currentServer ? s.name === currentServer : s.isDefault
+        }));
 
         await this.player.loadRemoteStream(finalStreamUrl, {
           title: `${animeDetail.title} - ${ep.title}`,
@@ -4249,10 +4423,14 @@ class OtakudesuManager {
           poster: animeDetail.poster,
           startTime: resumeTime,
           availableQualities: streamData.availableQualities || [],
-          currentQuality: streamData.currentQuality || (streamType === 'iframe' ? 'Auto' : '720p'),
+          currentQuality,
+          preferredQuality: prefQuality || null,
+          availableServers: serversWithDefault,
+          currentServer,
           skipIntervals: null,
-          streamType: streamType,
-          embedUrl: streamData.embedUrl
+          streamType,
+          embedUrl,
+          source: 'otakudesu'
         });
 
         // Asynchronously fetch AniSkip in background without blocking video playback

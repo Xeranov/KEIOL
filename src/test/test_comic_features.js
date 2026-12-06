@@ -60,7 +60,8 @@ const stubHandlers = [
   'server:getPort', 'library:scan', 'library:getOnlineHistory', 'library:getDownloadPath',
   'otakudesu:getOngoing', 'otakudesu:getSchedule', 'otakudesu:getGenres', 'otakudesu:getAnimeList',
   'kusonime:getAnimeList', 'anichin:getSchedule', 'anichin:getAnimeList', 'anichin:getOngoing',
-  'idlix:getFilterOptions', 'idlix:getTrending'
+  'idlix:getFilterOptions', 'idlix:getTrending', 'idlix:getMovies', 'idlix:getSeries', 'idlix:getCurrentUser',
+  'comix:getHome', 'updater:get-status', 'app:getVersion', 'settings:get-close-to-tray'
 ];
 stubHandlers.forEach(name => {
   try {

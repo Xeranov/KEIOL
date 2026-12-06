@@ -22,56 +22,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.initIdlix(player, window.libraryManager);
   }
 
+  if (typeof window.initLk21 === 'function') {
+    window.initLk21(player, window.libraryManager);
+  }
+
   if (window.comicManager && typeof window.comicManager.init === 'function') {
     await window.comicManager.init();
   }
 
-  // Preload web catalog saat startup loading screen aktif
+  // Preload web catalog di latar belakang tanpa memblokir masuk aplikasi (seperti sistem loading Film)
   if (startupLoadingEl) {
-    const btnSkipStartupLoading = document.getElementById('btnSkipStartupLoading');
-    let isStartupDismissed = false;
-
-    const dismissStartupLoading = () => {
-      if (isStartupDismissed) return;
-      isStartupDismissed = true;
-      startupLoadingEl.classList.add('fade-out');
-      setTimeout(() => {
-        startupLoadingEl.classList.add('hidden');
-      }, 450);
-    };
-
-    if (btnSkipStartupLoading) {
-      btnSkipStartupLoading.addEventListener('click', () => {
-        dismissStartupLoading();
-      });
-    }
-
-    // Jika offline, tidak perlu menunggu loading web
-    if (!navigator.onLine) {
-      dismissStartupLoading();
-    } else {
-      // Jika loading screen lebih dari 10 detik, berikan tombol skip loading
-      const skipTimer = setTimeout(() => {
-        if (!isStartupDismissed && btnSkipStartupLoading) {
-          btnSkipStartupLoading.classList.remove('hidden');
-        }
-      }, 10000);
-
-      // Jalankan preloading web catalog di latar belakang
-      const preloadPromise = (async () => {
-        if (window.otakudesuManager && typeof window.otakudesuManager.preloadWebCatalog === 'function') {
-          await window.otakudesuManager.preloadWebCatalog((msg) => {
-            if (startupLoadingText) startupLoadingText.textContent = msg;
-          });
-        }
-      })();
-
-      // Batas waktu maksimal aman (15s) agar pengguna tidak terblokir permanen jika jaringan lambat
-      const safetyTimeout = new Promise(resolve => setTimeout(resolve, 15000));
-      await Promise.race([preloadPromise, safetyTimeout]);
-      clearTimeout(skipTimer);
-      dismissStartupLoading();
-    }
+    startupLoadingEl.classList.add('fade-out', 'hidden');
+  }
+  if (navigator.onLine && window.otakudesuManager && typeof window.otakudesuManager.preloadWebCatalog === 'function') {
+    window.otakudesuManager.preloadWebCatalog().catch(() => {});
   }
 
   const emptyState = document.getElementById('emptyState');
@@ -346,7 +310,58 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Sembunyikan tombol transcode ulang untuk streaming web karena tidak relevan
     const btnFallbackKusonime = document.getElementById('btnFallbackKusonime');
     const btnFallbackOpenWeb = document.getElementById('btnFallbackOpenWeb');
+    const errorServerSwitchContainer = document.getElementById('errorServerSwitchContainer');
+    const errorServerSwitchList = document.getElementById('errorServerSwitchList');
+    const btnErrorTryNextServer = document.getElementById('btnErrorTryNextServer');
+
+    if (errorServerSwitchContainer && errorServerSwitchList) {
+      errorServerSwitchList.innerHTML = '';
+      errorServerSwitchContainer.classList.add('hidden');
+    }
+    if (btnErrorTryNextServer) {
+      btnErrorTryNextServer.classList.add('hidden');
+      btnErrorTryNextServer.onclick = null;
+    }
+
     if (player.remoteStreamUrl && !player.currentFilePath) {
+      const currentSrc = player.remoteStreamOptions?.source || 'anime';
+      if (player.currentServer && window.ServerAffinityHelper && e.detail?.codeName !== 'SERVER_SWITCH_FAILED') {
+        window.ServerAffinityHelper.recordFailure(currentSrc, player.currentServer);
+      }
+
+      const rawServers = Array.isArray(player.availableServers) ? player.availableServers : [];
+      const rankedServers = window.ServerAffinityHelper
+        ? window.ServerAffinityHelper.rankServers(currentSrc, rawServers, player.currentServer || '')
+        : rawServers;
+      const altServers = rankedServers.filter(s => s.name !== player.currentServer);
+
+      if (altServers.length > 0 && btnErrorTryNextServer) {
+        const nextBest = altServers[0];
+        btnErrorTryNextServer.textContent = `↻ Ganti ke ${nextBest.name}`;
+        btnErrorTryNextServer.classList.remove('hidden');
+        btnErrorTryNextServer.onclick = async () => {
+          errorState.classList.add('hidden');
+          await player.switchServer(nextBest);
+        };
+      }
+
+      if (rankedServers.length > 0 && errorServerSwitchContainer && errorServerSwitchList) {
+        errorServerSwitchContainer.classList.remove('hidden');
+        rankedServers.forEach(srv => {
+          const isFailedCurrent = srv.name === player.currentServer;
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = `error-server-chip${srv.isRecommended ? ' is-recommended' : ''}${isFailedCurrent ? ' is-current-failed' : ''}`;
+          chip.title = isFailedCurrent ? 'Server ini gagal diputar' : `Putar lewat ${srv.name}`;
+          chip.innerHTML = `<span>${srv.label || srv.name}</span>${srv.isRecommended ? '<span class="server-affinity-badge">Lancar</span>' : ''}`;
+          chip.addEventListener('click', async () => {
+            errorState.classList.add('hidden');
+            await player.switchServer(srv);
+          });
+          errorServerSwitchList.appendChild(chip);
+        });
+      }
+
       btnRetryTranscode.classList.add('hidden');
       if (btnFallbackKusonime && window.libraryManager && window.libraryManager.currentOnlineAnime) {
         btnFallbackKusonime.classList.remove('hidden');
@@ -358,7 +373,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         };
       }
-      if (btnFallbackOpenWeb && (e.detail?.webUrl || e.detail?.codeName === 'IDLIX_STREAM_ERROR')) {
+      if (btnFallbackOpenWeb && (e.detail?.webUrl || e.detail?.codeName === 'IDLIX_STREAM_ERROR' || e.detail?.codeName === 'LK21_STREAM_ERROR')) {
         btnFallbackOpenWeb.classList.remove('hidden');
         const targetUrl = e.detail?.webUrl || 'https://z3.idlixku.com/';
         btnFallbackOpenWeb.onclick = () => {

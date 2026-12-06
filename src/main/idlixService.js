@@ -37,8 +37,43 @@ class IdlixService {
     this.activeUnlocks = new Map();
     this.inFlightInitiations = new Map();
     this.inFlightClaims = new Map();
+    this.inFlightGets = new Map();
     this.refreshPromise = null;
     this.rateLimitedUntil = 0;
+    this._activeRequests = 0;
+    this._reqQueue = [];
+    this._maxConcurrency = 2;
+    this._minSpacingMs = 220;
+    this._lastReqAt = 0;
+  }
+
+  _enqueueRequest(taskFn) {
+    return new Promise((resolve, reject) => {
+      this._reqQueue.push({ taskFn, resolve, reject });
+      this._drainRequestQueue();
+    });
+  }
+
+  _drainRequestQueue() {
+    while (this._activeRequests < this._maxConcurrency && this._reqQueue.length > 0) {
+      const { taskFn, resolve, reject } = this._reqQueue.shift();
+      this._activeRequests++;
+      Promise.resolve()
+        .then(async () => {
+          const now = Date.now();
+          const waitUntil = Math.max(this.rateLimitedUntil || 0, this._lastReqAt + this._minSpacingMs);
+          if (waitUntil > now && (waitUntil - now) < 3000) {
+            await new Promise(r => setTimeout(r, waitUntil - now));
+          }
+          this._lastReqAt = Date.now();
+          return await taskFn();
+        })
+        .then(resolve, reject)
+        .finally(() => {
+          this._activeRequests = Math.max(0, this._activeRequests - 1);
+          this._drainRequestQueue();
+        });
+    }
   }
 
   getCookiePath() {
@@ -102,7 +137,18 @@ class IdlixService {
    * Execute request via curl.exe to preserve TLS fingerprint and handle session cookies.
    */
   request(endpoint, { method = 'GET', body = null, useCookies = true, timeoutMs = 20000, headers = {}, _isRetry = false } = {}) {
-    return new Promise((resolve, reject) => {
+    if (this.rateLimitedUntil > Date.now() && !endpoint.includes('/auth/')) {
+      const waitSec = Math.max(1, Math.ceil((this.rateLimitedUntil - Date.now()) / 1000));
+      return Promise.reject(new Error(`Idlix sedang membatasi permintaan (429 Too Many Requests). Coba lagi dalam ${waitSec} detik.`));
+    }
+
+    const isDedupableGet = method === 'GET' && !_isRetry && !endpoint.includes('/auth/');
+    const dedupKey = isDedupableGet ? `${endpoint}|${useCookies ? 'c' : 'n'}` : null;
+    if (dedupKey && this.inFlightGets.has(dedupKey)) {
+      return this.inFlightGets.get(dedupKey);
+    }
+
+    const runPromise = this._enqueueRequest(() => new Promise((resolve, reject) => {
       if (this.rateLimitedUntil > Date.now() && !endpoint.includes('/auth/')) {
         const waitSec = Math.max(1, Math.ceil((this.rateLimitedUntil - Date.now()) / 1000));
         return reject(new Error(`Idlix sedang membatasi permintaan (429 Too Many Requests). Coba lagi dalam ${waitSec} detik.`));
@@ -225,7 +271,17 @@ class IdlixService {
         }
         child.stdin.end();
       }
-    });
+    }));
+
+    if (dedupKey) {
+      this.inFlightGets.set(dedupKey, runPromise);
+      runPromise.finally(() => {
+        if (this.inFlightGets.get(dedupKey) === runPromise) {
+          this.inFlightGets.delete(dedupKey);
+        }
+      }).catch(() => {});
+    }
+    return runPromise;
   }
 
   /**
@@ -243,7 +299,16 @@ class IdlixService {
 
     const query = params.toString();
     const endpoint = `/movies${query ? '?' + query : ''}`;
-    return await this.request(endpoint);
+    const cacheKey = `movies_${endpoint}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && cached.timestamp && (Date.now() - cached.timestamp < 5 * 60 * 1000)) {
+      return cached.data;
+    }
+    const data = await this.request(endpoint);
+    if (data && Array.isArray(data.data)) {
+      this.cache.set(cacheKey, { timestamp: Date.now(), data });
+    }
+    return data;
   }
 
   /**
@@ -260,7 +325,16 @@ class IdlixService {
 
     const query = params.toString();
     const endpoint = `/series${query ? '?' + query : ''}`;
-    return await this.request(endpoint);
+    const cacheKey = `series_${endpoint}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && cached.timestamp && (Date.now() - cached.timestamp < 5 * 60 * 1000)) {
+      return cached.data;
+    }
+    const data = await this.request(endpoint);
+    if (data && Array.isArray(data.data)) {
+      this.cache.set(cacheKey, { timestamp: Date.now(), data });
+    }
+    return data;
   }
 
   /**
@@ -329,7 +403,10 @@ class IdlixService {
         return data;
       }
       throw new Error('No browse popular data');
-    } catch {
+    } catch (browseErr) {
+      if (this.rateLimitedUntil > Date.now() || (browseErr?.message && browseErr.message.includes('429'))) {
+        throw browseErr;
+      }
       try {
         const [popMovies, popSeries] = await Promise.all([
           this.getMovies({ page: 1, limit: Math.ceil(limit / 2), sort: 'views' }),
@@ -343,6 +420,9 @@ class IdlixService {
         this.cache.set(cacheKey, { timestamp: Date.now(), data: result });
         return result;
       } catch (fallbackErr) {
+        if (this.rateLimitedUntil > Date.now() || (fallbackErr?.message && fallbackErr.message.includes('429'))) {
+          throw fallbackErr;
+        }
         return await this.getMovies({ page: 1, limit, sort: 'views' });
       }
     }

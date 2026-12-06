@@ -1,11 +1,11 @@
 {
   "name": "KEIOL",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.2.2 menghadirkan halaman login akun per-pengguna untuk Film & Series Streaming, peningkatan proteksi rate-limit dan sesi pemutaran, penutupan sesi otomatis saat keluar/idle, serta mode debug log API.",
-  "releaseDate": "2026-12-02",
-  "changelog": "- Halaman Akun & Login Per-Pengguna (Film & Series Streaming): Setiap pengguna dapat masuk dengan akun pribadinya masing-masing yang tersimpan lokal pada perangkat, mendukung mode tamu maupun pemutaran 1080p untuk akun aktif.\n- Pengamanan Sesi & Rate-Limit: Kepatuhan jeda unlock, deduplikasi request paralel, proteksi batas rate (429/403), dan penghapusan inisiasi sesi otomatis saat hover/scroll katalog.\n- Penutupan Sesi Otomatis: Sesi streaming & timer token renewal langsung ditutup saat video selesai, kembali ke galeri, berpindah tab, reload, atau sembunyi ke system tray.\n- Mode Debug Log API: Mendukung npm run start:debug / KEIOL_DEBUG=1 untuk memantau status HTTP dan respons API yang disensor secara aman.",
+  "forceUpdateMessage": "Pembaruan v2.3.0 menghadirkan sumber utama baru untuk Film & Series Streaming (1080p & multi-server), ekspansi Perpustakaan Komik, DNS-over-HTTPS resolver, serta penyempurnaan UI subtab sidebar.",
+  "releaseDate": "2026-12-06",
+  "changelog": "- Film & Series Streaming (Multi-Sumber): Penambahan sumber utama baru dengan switcher Sumber Utama vs Backup, pemilih server di halaman detail & kontrol player, dukungan kualitas hingga 1080p, dan jendela verifikasi keamanan interaktif tanpa mengganggu sumber cadangan.\n- Anime & Donghua Streaming: Peningkatan fallback server, perbaikan parsing katalog & episode, serta penambahan DNS-over-HTTPS (DoH) resolver untuk koneksi lebih stabil.\n- Perpustakaan Komik / Manga Reader: Ekspansi sumber katalog & kategori bacaan baru dengan proteksi akses, peningkatan UI reader, navigasi chapter, dan filter pencarian.\n- Pemutar & Kontrol Player: Pemilih server langsung di bar kontrol player, dukungan proxy embed terisolasi dengan pemblokiran popup, dan perbaikan responsivitas kontrol.\n- Penyempurnaan UI & Navigasi: Subtab Anime & Film otomatis terbuka saat tab dibuka dan otomatis tertutup saat berpindah tab lain, sinkronisasi filter genre antar sumber Film & Series, serta dukungan fokus keyboard.",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.2.2/KEIOL-Setup-2.2.2.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.3.0/KEIOL-Setup-2.3.0.exe"
 }

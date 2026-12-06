@@ -4,6 +4,8 @@
  * dan webtoon images dari komiktap.info
  */
 
+const { dohFetch } = require('./dohResolver');
+
 const BASE_URL = 'https://komiktap.info';
 
 const DEFAULT_HEADERS = {
@@ -16,6 +18,7 @@ const DEFAULT_HEADERS = {
 class KomiktapService {
   constructor() {
     this.baseUrl = BASE_URL;
+    this.useDoh = true;
   }
 
   async fetchHtml(url) {
@@ -24,10 +27,27 @@ class KomiktapService {
     const timeout = setTimeout(() => controller.abort(), 18000);
 
     try {
-      const res = await fetch(fullUrl, {
-        headers: DEFAULT_HEADERS,
-        signal: controller.signal
-      });
+      let res = null;
+      if (this.useDoh) {
+        try {
+          res = await dohFetch(fullUrl, {
+            headers: DEFAULT_HEADERS,
+            signal: controller.signal,
+            timeoutMs: 18000
+          });
+        } catch (dohErr) {
+          // Fallback ke fetch standar jika resolver 1.1.1.1 gagal sementara
+          res = await fetch(fullUrl, {
+            headers: DEFAULT_HEADERS,
+            signal: controller.signal
+          });
+        }
+      } else {
+        res = await fetch(fullUrl, {
+          headers: DEFAULT_HEADERS,
+          signal: controller.signal
+        });
+      }
 
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: Gagal memuat data dari Komiktap (${fullUrl})`);
@@ -276,16 +296,28 @@ class KomiktapService {
       }
     }
 
-    // 2. Fallback jika ts_reader tidak tersedia: parse img dari readerarea
+    // 2. Fallback jika ts_reader tidak tersedia: parse img dari readerarea dengan prioritas data-lazy-src / data-src
     if (images.length === 0) {
-      const imgMatches = [...html.matchAll(/<div id=["']readerarea["'][\s\S]*?<\/div>/i)];
-      if (imgMatches[0]) {
-        const imgs = [...imgMatches[0].matchAll(/<img[^>]+src=["']([^"'>]+)["']/gi)];
-        for (const im of imgs) {
-          const src = im[1].trim();
-          if (src && !src.startsWith('data:') && !src.includes('logo') && !src.includes('banner')) {
-            images.push(src);
-          }
+      const readerStart = html.match(/<div[^>]+id=["']readerarea["'][^>]*>/i);
+      const scope = readerStart
+        ? html.slice(readerStart.index, readerStart.index + 120000).split(/<div[^>]+class=["'][^"']*nextprev/i)[0]
+        : html;
+      const imgTags = [...scope.matchAll(/<img\b[^>]*>/gi)];
+      const extractAttr = (tag, attr) => {
+        const m = tag.match(new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+        return m ? (m[1] || m[2] || '').replace(/&amp;/g, '&').trim() : '';
+      };
+      for (const tm of imgTags) {
+        const tag = tm[0];
+        let src = [
+          extractAttr(tag, 'data-lazy-src'),
+          extractAttr(tag, 'data-src'),
+          extractAttr(tag, 'data-original'),
+          extractAttr(tag, 'src')
+        ].find(c => c && !c.startsWith('data:')) || '';
+        if (src.startsWith('//')) src = 'https:' + src;
+        if (src && !src.includes('logo') && !src.includes('banner') && !images.includes(src)) {
+          images.push(src);
         }
       }
     }

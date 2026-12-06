@@ -1,10 +1,12 @@
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { ffmpegPath } = require('./binHelper');
 const { debugLog } = require('./debugLogger');
+const { dohFetch, isPrivateOrReservedIp } = require('./dohResolver');
 let electronApp = null;
 try {
   electronApp = require('electron').app;
@@ -84,6 +86,8 @@ class MediaServer {
         this.handleSubtitleExtract(parsedUrl, req, res);
       } else if (pathname === '/thumbnail') {
         this.handleThumbnail(parsedUrl, req, res);
+      } else if (pathname === '/image-proxy') {
+        this.handleImageProxy(parsedUrl, req, res);
       } else if (pathname === '/idlix-hls/master.m3u8') {
         this.handleIdlixMaster(parsedUrl, req, res);
       } else if (pathname === '/idlix-hls/playlist.m3u8') {
@@ -94,6 +98,12 @@ class MediaServer {
         this.handleIdlixSessionStatus(parsedUrl, req, res);
       } else if (pathname === '/idlix-hls/close-session') {
         this.handleIdlixCloseSession(parsedUrl, req, res);
+      } else if (pathname === '/lk21-hls/playlist.m3u8') {
+        this.handleLk21Playlist(parsedUrl, req, res);
+      } else if (pathname === '/lk21-hls/segment') {
+        this.handleLk21Segment(parsedUrl, req, res);
+      } else if (pathname === '/lk21-embed') {
+        this.handleLk21Embed(parsedUrl, res);
       } else {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('Not Found');
@@ -885,6 +895,349 @@ class MediaServer {
         res.on('end', () => resolve(data));
       }).on('error', reject);
     });
+  }
+
+  /**
+   * Proxy gambar komik dengan header Referer dinamis dan validasi SSRF
+   */
+  async handleImageProxy(parsedUrl, _req, res) {
+    const targetUrl = parsedUrl.searchParams.get('url') || '';
+    const referer = parsedUrl.searchParams.get('referer') || '';
+
+    let target;
+    try {
+      target = new URL(targetUrl);
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('Invalid URL');
+      return;
+    }
+
+    if (!['http:', 'https:'].includes(target.protocol)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden protocol');
+      return;
+    }
+
+    const host = target.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      (net.isIP(host) && isPrivateOrReservedIp(host))
+    ) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden host');
+      return;
+    }
+
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+    };
+    if (referer && /^https?:\/\//i.test(referer)) {
+      headers['Referer'] = referer;
+    } else if (host.includes('desu.pics') || host.includes('desu.xxx') || host.includes('doujindesu')) {
+      headers['Referer'] = 'https://doujin.desu.xxx/';
+    } else if (host.includes('komiktap')) {
+      headers['Referer'] = 'https://komiktap.info/';
+    }
+
+    const prefersDohFirst = host.includes('nhentai.net') ||
+      host.includes('desu.xxx') ||
+      host.includes('desu.pics') ||
+      host.includes('doujindesu') ||
+      host.includes('komiktap');
+
+    try {
+      let netFetch = null;
+      try {
+        const { net: electronNet, session: electronSession } = require('electron');
+        if (electronSession && typeof electronSession.fromPartition === 'function') {
+          if (host.includes('desu.xxx') || host.includes('desu.pics') || host.includes('doujindesu')) {
+            netFetch = electronSession.fromPartition('persist:doujindesu').fetch.bind(electronSession.fromPartition('persist:doujindesu'));
+          } else if (host.includes('nhentai.net')) {
+            netFetch = electronSession.fromPartition('persist:nhentai').fetch.bind(electronSession.fromPartition('persist:nhentai'));
+          }
+        }
+        if (!netFetch && electronNet && typeof electronNet.fetch === 'function') {
+          netFetch = electronNet.fetch.bind(electronNet);
+        }
+      } catch (e) {}
+
+      let upstream = null;
+      let fetchError = null;
+      if (prefersDohFirst) {
+        try {
+          const dohRes = await dohFetch(target.toString(), {
+            headers,
+            timeoutMs: 15000
+          });
+          if (dohRes && dohRes.ok) {
+            upstream = dohRes;
+          }
+        } catch (err) {
+          fetchError = err;
+        }
+      }
+
+      if (!upstream) {
+        const doFetch = netFetch || fetch;
+        try {
+          upstream = await doFetch(target.toString(), {
+            headers,
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000)
+          });
+        } catch (err) {
+          fetchError = err;
+        }
+      }
+
+      // Fallback ke built-in 1.1.1.1 DoH jika koneksi terblokir DNS/TLS ISP atau mengembalikan HTML blokir
+      const upstreamType = upstream ? String(upstream.headers.get('content-type') || '').toLowerCase() : '';
+      if (!upstream || (!upstream.ok && upstream.status >= 400) || upstreamType.includes('text/html')) {
+        try {
+          const dohRes = await dohFetch(target.toString(), {
+            headers,
+            timeoutMs: 15000
+          });
+          if (dohRes && dohRes.ok) {
+            upstream = dohRes;
+            fetchError = null;
+          }
+        } catch (dohErr) {
+          if (!upstream && !fetchError) fetchError = dohErr;
+        }
+      }
+
+      if (!upstream) {
+        throw fetchError || new Error('Upstream fetch failed');
+      }
+
+      if (!upstream.ok) {
+        res.writeHead(upstream.status, { 'Content-Type': 'text/plain' });
+        res.end(`Upstream HTTP ${upstream.status}`);
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+      const arrayBuf = await upstream.arrayBuffer();
+      const buffer = Buffer.from(arrayBuf);
+
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': buffer.length,
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(buffer);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end(`Image proxy failed: ${err.message}`);
+      }
+    }
+  }
+
+  validatePublicHttpUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch (e) {
+      return null;
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      (net.isIP(host) && isPrivateOrReservedIp(host))
+    ) {
+      return null;
+    }
+    return parsed;
+  }
+
+  fetchLk21Text(url, referer = 'https://playcdn.de/', origin = 'https://playcdn.de') {
+    const { execFile } = require('child_process');
+    return new Promise((resolve, reject) => {
+      const args = [
+        '-sSL',
+        '--compressed',
+        '-m', '20',
+        '-w', '\n__HTTP_CODE__:%{http_code}',
+        '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        '-H', 'Accept: */*'
+      ];
+      if (referer && /^https?:\/\//i.test(referer)) args.push('-H', `Referer: ${referer}`);
+      if (origin && /^https?:\/\//i.test(origin)) args.push('-H', `Origin: ${origin}`);
+      args.push(url);
+
+      execFile('curl.exe', args, { maxBuffer: 5 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) return reject(new Error(stderr || err.message));
+        const marker = '\n__HTTP_CODE__:';
+        const idx = stdout.lastIndexOf(marker);
+        let status = 200;
+        let body = stdout;
+        if (idx !== -1) {
+          status = parseInt(stdout.slice(idx + marker.length).trim(), 10) || 200;
+          body = stdout.slice(0, idx);
+        }
+        if (status >= 400) {
+          return reject(new Error(`HTTP ${status} from ${url}`));
+        }
+        resolve(body);
+      });
+    });
+  }
+
+  async handleLk21Playlist(parsedUrl, _req, res) {
+    const rawUrl = parsedUrl.searchParams.get('url');
+    const referer = parsedUrl.searchParams.get('ref') || 'https://playcdn.de/';
+    const origin = parsedUrl.searchParams.get('org') || 'https://playcdn.de';
+    const target = this.validatePublicHttpUrl(rawUrl);
+
+    if (!target) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      return res.end('Invalid or forbidden playlist URL');
+    }
+
+    try {
+      const targetStr = target.toString();
+      const playlistText = await this.fetchLk21Text(targetStr, referer, origin);
+      const isMaster = playlistText.includes('#EXT-X-STREAM-INF');
+      const refQ = `&ref=${encodeURIComponent(referer)}&org=${encodeURIComponent(origin)}`;
+
+      const rewritten = playlistText.split(/\r?\n/).map(line => {
+        const trimmed = line.trim();
+        if (line.includes('URI="')) {
+          return line.replace(/URI="([^"]+)"/, (_m, uri) => {
+            const abs = new URL(uri, targetStr).href;
+            const endpoint = isMaster ? 'playlist.m3u8' : 'segment';
+            return `URI="http://127.0.0.1:${this.port}/lk21-hls/${endpoint}?url=${encodeURIComponent(abs)}${refQ}"`;
+          });
+        }
+        if (trimmed && !trimmed.startsWith('#')) {
+          const abs = new URL(trimmed, targetStr).href;
+          const endpoint = (isMaster || abs.includes('.m3u8')) ? 'playlist.m3u8' : 'segment';
+          return `http://127.0.0.1:${this.port}/lk21-hls/${endpoint}?url=${encodeURIComponent(abs)}${refQ}`;
+        }
+        return line;
+      }).join('\n');
+
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.apple.mpegurl',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(rewritten);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+      }
+      res.end(`LK21 playlist proxy error: ${err.message}`);
+    }
+  }
+
+  async handleLk21Segment(parsedUrl, req, res) {
+    const rawUrl = parsedUrl.searchParams.get('url');
+    const referer = parsedUrl.searchParams.get('ref') || 'https://playcdn.de/';
+    const origin = parsedUrl.searchParams.get('org') || 'https://playcdn.de';
+    const target = this.validatePublicHttpUrl(rawUrl);
+
+    if (!target) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      return res.end('Invalid or forbidden segment URL');
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    const targetStr = target.toString();
+    const isHttps = target.protocol === 'https:';
+    const client = isHttps ? require('https') : require('http');
+
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': '*/*'
+    };
+    if (referer && /^https?:\/\//i.test(referer)) headers['Referer'] = referer;
+    if (origin && /^https?:\/\//i.test(origin)) headers['Origin'] = origin;
+    if (req.headers.range) headers['Range'] = req.headers.range;
+
+    const upstreamReq = client.get(targetStr, { headers }, (upstreamRes) => {
+      const forwardHeaders = {
+        'Access-Control-Allow-Origin': '*'
+      };
+      const isPictOrTs = /\.(pict|ts)(\?|$)/i.test(targetStr);
+      const rawContentType = String(upstreamRes.headers['content-type'] || '').toLowerCase();
+      if (isPictOrTs || rawContentType.startsWith('image/') || !rawContentType) {
+        forwardHeaders['Content-Type'] = 'video/mp2t';
+      } else {
+        forwardHeaders['Content-Type'] = upstreamRes.headers['content-type'];
+      }
+      if (upstreamRes.headers['content-length']) forwardHeaders['Content-Length'] = upstreamRes.headers['content-length'];
+      if (upstreamRes.headers['content-range']) forwardHeaders['Content-Range'] = upstreamRes.headers['content-range'];
+      if (upstreamRes.headers['accept-ranges']) forwardHeaders['Accept-Ranges'] = upstreamRes.headers['accept-ranges'];
+
+      res.writeHead(upstreamRes.statusCode, forwardHeaders);
+      upstreamRes.pipe(res);
+    });
+
+    upstreamReq.on('error', (err) => {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end(`LK21 segment fetch error: ${err.message}`);
+      }
+    });
+
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        upstreamReq.destroy();
+      }
+    });
+  }
+
+  handleLk21Embed(parsedUrl, res) {
+    const rawUrl = parsedUrl.searchParams.get('url');
+    const target = this.validatePublicHttpUrl(rawUrl);
+
+    if (!target) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      return res.end('Invalid or forbidden embed URL');
+    }
+
+    const escaped = target.toString()
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    res.end(
+      `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#000}</style></head><body><iframe src="${escaped}" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe></body></html>`
+    );
   }
 }
 

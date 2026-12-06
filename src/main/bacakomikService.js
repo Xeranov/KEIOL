@@ -373,19 +373,44 @@ class BacaKomikService {
     }
 
     // 2. Ekstrak Gambar Pembaca Komik
-    // Memfilter gambar logo, gif banner iklan, dan memastikan hanya gambar halaman komik yang diambil
+    // Scope ke kontainer reader utama agar gambar thumbnail sidebar/rekomendasi tidak ikut terbawa,
+    // lalu prioritaskan data-lazy-src / data-src / data-original sebelum src (mengatasi placeholder SVG)
     const images = [];
     const seenUrls = new Set();
 
-    // Cari area gambar chapter (#chapter-area, #ch-images, atau img di postbody)
-    const imgMatches = [...html.matchAll(/<img[^>]+(?:src|data-lazy-src|data-src)=["']([^"'>]+)["'][^>]*>/gi)];
+    let readerScope = html;
+    const readerStartMatch = html.match(/<div[^>]+id=["'](?:anjay_ini_id_kh|chimg-auh|readerarea)["'][^>]*>/i);
+    if (readerStartMatch) {
+      const startIdx = readerStartMatch.index;
+      const tail = html.slice(startIdx);
+      const endMatch = tail.match(/<div[^>]+class=["'][^"']*(?:nextprev|navig|chapter-nav|chapter_nav|social|komentar|comments|baca-juga|related)[^"']*["']/i) ||
+                       tail.match(/<\/article>/i);
+      readerScope = endMatch ? tail.slice(0, endMatch.index) : tail.slice(0, 120000);
+    }
 
-    for (const m of imgMatches) {
-      const src = m[1].trim();
+    const imgTags = [...readerScope.matchAll(/<img\b[^>]*>/gi)];
+    const extractAttr = (tag, attrName) => {
+      const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+      const match = tag.match(re);
+      return match ? (match[1] || match[2] || '').replace(/&amp;/g, '&').trim() : '';
+    };
 
-      // Filter gambar yang bukan komik (banner iklan, logo bacakomik, tracker gif, dll)
+    for (const tagMatch of imgTags) {
+      const tag = tagMatch[0];
+      const candidates = [
+        extractAttr(tag, 'data-lazy-src'),
+        extractAttr(tag, 'data-src'),
+        extractAttr(tag, 'data-original'),
+        extractAttr(tag, 'data-cfsrc'),
+        extractAttr(tag, 'src')
+      ];
+
+      let src = candidates.find(c => c && !c.startsWith('data:') && !c.includes('blank.') && !c.includes('loading.')) || '';
+      if (!src) continue;
+      if (src.startsWith('//')) src = 'https:' + src;
+
+      // Filter gambar yang bukan komik (banner iklan, logo bacakomik, tracker gif, thumbnail wp resize, dll)
       if (
-        !src ||
         src.startsWith('data:') ||
         src.includes('Ikon-HD-Bacakomik') ||
         src.includes('logo') ||
@@ -393,7 +418,8 @@ class BacaKomikService {
         src.includes('.gif') ||
         src.includes('wp-content/themes') ||
         src.includes('avatar') ||
-        src.includes('iklan')
+        src.includes('iklan') ||
+        /resize=146,208/i.test(src)
       ) {
         continue;
       }

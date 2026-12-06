@@ -510,13 +510,13 @@ class OtakudesuService {
       const res = await fetch(clean, {
         method: 'HEAD',
         headers,
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(6000)
       });
-      if (res.status === 405) {
+      if (res.status === 405 || res.status === 403) {
         const getRes = await fetch(clean, {
           method: 'GET',
           headers: { ...headers, 'Range': 'bytes=0-100' },
-          signal: AbortSignal.timeout(3500)
+          signal: AbortSignal.timeout(6000)
         });
         return getRes.status === 200 || getRes.status === 206;
       }
@@ -544,6 +544,7 @@ class OtakudesuService {
 
     let streamUrl = null;
     let embedUrl = iframeMatch ? iframeMatch[1] : null;
+    let chosenServer = embedUrl ? 'Desustream (Default)' : '';
 
     if (embedUrl) {
       try {
@@ -558,14 +559,18 @@ class OtakudesuService {
       }
     }
 
-    // 2b. Jika streamUrl belum ditemukan, atau streamUrl berupa Google Video (360p SD),
+    // 2b. Jika streamUrl belum ditemukan, atau streamUrl berupa Google Video (360p SD / 403-prone),
     // coba periksa mirrorstream alternatif (720p HD / 480p di yourupload/vidhide) untuk kualitas lebih prima
     const isLowQualityGoogleVideo = streamUrl && (streamUrl.includes('googlevideo.com') || streamUrl.includes('itag=18'));
     if (!streamUrl || isLowQualityGoogleVideo) {
+      if (isLowQualityGoogleVideo) {
+        streamUrl = null;
+      }
       try {
-        const mirrorStream = await this.resolveMirrorStreamUrl(html, url);
-        if (mirrorStream) {
-          streamUrl = mirrorStream;
+        const mirrorResolved = await this.resolveMirrorStreamDetail(html, url);
+        if (mirrorResolved && mirrorResolved.streamUrl) {
+          streamUrl = mirrorResolved.streamUrl;
+          chosenServer = `${mirrorResolved.server} (${mirrorResolved.quality})`;
         }
       } catch (err) {
         console.warn('Gagal mengekstrak direct MP4 dari mirrorstream AJAX:', err.message);
@@ -612,7 +617,11 @@ class OtakudesuService {
     // 2c. Fallback 2: Jika masih belum dapat streamUrl, coba cek mirror download Pixeldrain (direct HTTP API)
     if (!streamUrl && downloadOptions.length > 0) {
       try {
-        streamUrl = await this.resolvePixeldrainStream(downloadOptions);
+        const pdStream = await this.resolvePixeldrainStream(downloadOptions);
+        if (pdStream) {
+          streamUrl = pdStream;
+          chosenServer = 'Pixeldrain (Direct)';
+        }
       } catch (err) {
         console.warn('Gagal mengekstrak stream dari mirror Pixeldrain:', err.message);
       }
@@ -623,8 +632,9 @@ class OtakudesuService {
     if (!streamUrl && embedUrl) {
       streamUrl = embedUrl;
       streamType = 'iframe';
+      chosenServer = 'Desustream (Embed)';
     } else if (streamUrl) {
-      streamType = 'direct';
+      streamType = streamUrl.includes('.m3u8') ? 'hls' : 'direct';
     } else {
       streamType = null;
     }
@@ -634,8 +644,9 @@ class OtakudesuService {
     const nextMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>Next Eps\.<\/a>/i);
     const allEpsMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>See All Episodes<\/a>/i);
 
-    // 4. Ekstrak seluruh pilihan kualitas video (1080p, 720p, 480p, 360p)
+    // 4. Ekstrak seluruh pilihan kualitas video (1080p, 720p, 480p, 360p) dan daftar server mirror
     const availableQualities = await this.extractAvailableQualities(streamUrl, downloadOptions, html, url, streamType);
+    const availableServers = this.extractAvailableServers(html, url, embedUrl, streamUrl, streamType, chosenServer, downloadOptions);
 
     return {
       title: episodeTitle,
@@ -643,6 +654,8 @@ class OtakudesuService {
       streamUrl,
       embedUrl,
       streamType,
+      chosenServer,
+      availableServers,
       availableQualities,
       currentQuality: availableQualities.length > 0 ? (availableQualities.find(q => q.isDefault)?.quality || availableQualities[0].quality) : (streamType === 'iframe' ? 'Auto' : '720p'),
       downloadOptions,
@@ -655,13 +668,13 @@ class OtakudesuService {
   }
 
   /**
-   * Mengambil direct MP4 stream dari server mirrorstream alternatif via Otakudesu WordPress AJAX
+   * Ekstrak daftar mirror server & nonce/stream action dari HTML halaman episode
    */
-  async resolveMirrorStreamUrl(html, pageUrl) {
+  parseMirrorsAndActions(html) {
     const mirrorRegex = /<li[^>]*><a[^>]+data-content=['"]([^'"]+)['"][^>]*>([^<]+)<\/a><\/li>/gi;
     let m;
     const mirrors = [];
-    while ((m = mirrorRegex.exec(html)) !== null) {
+    while ((m = mirrorRegex.exec(html || '')) !== null) {
       try {
         const raw = Buffer.from(m[1], 'base64').toString('utf8');
         const data = JSON.parse(raw);
@@ -670,26 +683,239 @@ class OtakudesuService {
           data,
           rawContent: m[1]
         });
-      } catch (e) {
-        // Abaikan entri malformed
+      } catch (e) {}
+    }
+
+    let nonceAction = 'aa1208d27f29ca340c92c66d1926f13f';
+    let streamAction = '2a3505c93b0035d3f455df82bf976b84';
+    const nonceActionMatch = (html || '').match(/data:\s*\{\s*action:\s*["']([a-f0-9]{32})["']\s*\}/i);
+    if (nonceActionMatch) nonceAction = nonceActionMatch[1];
+    const streamActionMatch = (html || '').match(/nonce:[^,]+,\s*action:\s*["']([a-f0-9]{32})["']/i) ||
+                              (html || '').match(/action:\s*["']([a-f0-9]{32})["'],\s*nonce:/i) ||
+                              (html || '').match(/action:\s*["']([a-f0-9]{32})["']/i);
+    if (streamActionMatch) streamAction = streamActionMatch[1];
+
+    return { mirrors, nonceAction, streamAction };
+  }
+
+  /**
+   * Kumpulkan daftar seluruh server streaming untuk pemilih server di player
+   */
+  extractAvailableServers(html, pageUrl, embedUrl, activeStreamUrl, activeStreamType, chosenServer, downloadOptions = []) {
+    const servers = [];
+    const seen = new Set();
+
+    if (embedUrl) {
+      const name = 'Desustream (Default)';
+      seen.add(name);
+      servers.push({
+        id: 'default-embed',
+        name,
+        quality: 'Auto',
+        label: 'Desustream (Default Embed)',
+        embedUrl,
+        streamUrl: activeStreamType === 'iframe' ? embedUrl : activeStreamUrl,
+        streamType: activeStreamType || 'iframe',
+        isDefault: chosenServer.startsWith('Desustream'),
+        source: 'otakudesu'
+      });
+    }
+
+    const { mirrors, nonceAction, streamAction } = this.parseMirrorsAndActions(html);
+    const qualityPriority = { '1080p': 4, '720p': 3, '480p': 2, '360p': 1 };
+    const preferredServers = ['vidhide', 'odvidhide', 'yourupload', 'yuplod', 'odstream', 'arcg', 'ondesuvip', 'desu', 'mega', 'acefile'];
+
+    const sortedMirrors = [...mirrors]
+      .filter(mr => !/solidfiles/i.test(mr.server))
+      .sort((a, b) => {
+        const qA = qualityPriority[a.data?.q] || 0;
+        const qB = qualityPriority[b.data?.q] || 0;
+        if (qB !== qA) return qB - qA;
+        const sA = preferredServers.findIndex(s => a.server.toLowerCase().includes(s));
+        const sB = preferredServers.findIndex(s => b.server.toLowerCase().includes(s));
+        return (sA === -1 ? 99 : sA) - (sB === -1 ? 99 : sB);
+      });
+
+    for (const mr of sortedMirrors) {
+      const q = mr.data?.q || 'Auto';
+      const displayName = `${mr.server} (${q})`;
+      if (seen.has(displayName)) continue;
+      seen.add(displayName);
+      const isChosen = chosenServer === displayName;
+      servers.push({
+        id: `mirror-${q}-${mr.server}-${mr.data?.i ?? 0}`,
+        name: displayName,
+        host: mr.server,
+        quality: q,
+        label: `${mr.server} • ${q}`,
+        streamUrl: isChosen ? activeStreamUrl : null,
+        streamType: isChosen ? activeStreamType : null,
+        isDefault: isChosen,
+        source: 'otakudesu',
+        mirrorPayload: {
+          pageUrl,
+          id: mr.data.id,
+          i: mr.data.i,
+          q,
+          server: mr.server,
+          nonceAction,
+          streamAction
+        }
+      });
+    }
+
+    if (Array.isArray(downloadOptions)) {
+      for (const group of downloadOptions) {
+        const qMatch = (group.quality || '').match(/(1080p|720p|480p|360p)/i);
+        const q = qMatch ? qMatch[1].toLowerCase() : (group.quality || 'HD');
+        for (const m of (group.mirrors || [])) {
+          if (/pixeldrain|pdrain/i.test(m.host) || /pixeldrain\.com/i.test(m.url)) {
+            const label = `Pixeldrain (${q})`;
+            if (seen.has(label)) continue;
+            seen.add(label);
+            servers.push({
+              id: `pixeldrain-${q}`,
+              name: label,
+              host: 'Pixeldrain',
+              quality: q,
+              label: `Pixeldrain • ${q}${group.size ? ` (${group.size})` : ''}`,
+              pixeldrainUrl: m.url,
+              isDefault: chosenServer === 'Pixeldrain (Direct)' && servers.every(s => !s.isDefault),
+              source: 'otakudesu'
+            });
+          }
+        }
       }
     }
 
+    return servers;
+  }
+
+  /**
+   * Resolusi 1 server mirror tertentu secara on-demand ketika user memilih server / resolusi
+   */
+  async resolveMirrorServer(payload) {
+    if (!payload) return null;
+    if (payload.pixeldrainUrl) {
+      const directUrl = await this.resolvePixeldrainUrl(payload.pixeldrainUrl);
+      if (directUrl && (await this.isStreamAlive(directUrl))) {
+        return {
+          streamUrl: directUrl,
+          streamType: /\.mkv/i.test(directUrl) ? 'direct' : 'direct',
+          isMkv: /\.mkv/i.test(directUrl),
+          quality: payload.quality || '720p',
+          server: payload.name || 'Pixeldrain'
+        };
+      }
+      throw new Error('Server Pixeldrain tidak aktif atau kedaluwarsa.');
+    }
+
+    if (payload.embedUrl && !payload.id) {
+      const resolved = await this.resolveStreamUrl(payload.embedUrl);
+      if (resolved && (await this.isStreamAlive(resolved))) {
+        return {
+          streamUrl: resolved,
+          streamType: resolved.includes('.m3u8') ? 'hls' : 'direct',
+          embedUrl: payload.embedUrl,
+          quality: payload.quality || 'Auto',
+          server: payload.name || 'Desustream'
+        };
+      }
+      return {
+        streamUrl: payload.embedUrl,
+        streamType: 'iframe',
+        embedUrl: payload.embedUrl,
+        quality: payload.quality || 'Auto',
+        server: payload.name || 'Desustream'
+      };
+    }
+
+    const { pageUrl, id, i, q, server, nonceAction, streamAction } = payload;
+    const ajaxEndpoint = `${this.baseUrl}/wp-admin/admin-ajax.php`;
+    const nAction = nonceAction || 'aa1208d27f29ca340c92c66d1926f13f';
+    const sAction = streamAction || '2a3505c93b0035d3f455df82bf976b84';
+
+    const nonceRes = await fetch(ajaxEndpoint, {
+      method: 'POST',
+      headers: {
+        ...DEFAULT_HEADERS,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Referer': pageUrl || this.baseUrl
+      },
+      body: new URLSearchParams({ action: nAction }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!nonceRes.ok) throw new Error(`Gagal mengambil nonce server (${nonceRes.status})`);
+    const nonceData = await nonceRes.json().catch(() => null);
+    if (!nonceData || !nonceData.data) throw new Error('Token nonce server tidak valid.');
+
+    const streamRes = await fetch(ajaxEndpoint, {
+      method: 'POST',
+      headers: {
+        ...DEFAULT_HEADERS,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+        'Referer': pageUrl || this.baseUrl
+      },
+      body: new URLSearchParams({
+        action: sAction,
+        id: String(id),
+        i: String(i),
+        q: String(q),
+        nonce: nonceData.data
+      }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!streamRes.ok) throw new Error(`Server mirror merespons HTTP ${streamRes.status}`);
+    const streamJson = await streamRes.json().catch(() => null);
+    if (!streamJson || !streamJson.data) throw new Error('Respons server mirror kosong.');
+
+    const decodedHtml = Buffer.from(streamJson.data, 'base64').toString('utf8');
+    const iframeMatch = decodedHtml.match(/src=['"]([^'"]+)['"]/i);
+    if (!iframeMatch || !iframeMatch[1]) throw new Error('Embed URL server tidak ditemukan.');
+
+    let iframeUrl = iframeMatch[1];
+    if (iframeUrl.startsWith('//')) iframeUrl = 'https:' + iframeUrl;
+
+    const directUrl = await this.resolveStreamUrl(iframeUrl).catch(() => null);
+    if (directUrl) {
+      let referer = null;
+      if (/yourupload|yuplod/i.test(server)) referer = 'https://www.yourupload.com/';
+      else if (/vidhide|odvidhide/i.test(server)) referer = 'https://odvidhide.com/';
+      const alive = await this.isStreamAlive(directUrl, referer);
+      if (alive) {
+        return {
+          streamUrl: directUrl,
+          streamType: directUrl.includes('.m3u8') ? 'hls' : 'direct',
+          isMkv: /\.mkv/i.test(directUrl),
+          embedUrl: iframeUrl,
+          quality: q,
+          server: `${server} (${q})`
+        };
+      }
+    }
+
+    return {
+      streamUrl: iframeUrl,
+      streamType: 'iframe',
+      embedUrl: iframeUrl,
+      quality: q,
+      server: `${server} (${q})`
+    };
+  }
+
+  /**
+   * Mengambil direct MP4 stream dari server mirrorstream alternatif via Otakudesu WordPress AJAX
+   */
+  async resolveMirrorStreamUrl(html, pageUrl) {
+    const detail = await this.resolveMirrorStreamDetail(html, pageUrl);
+    return detail ? detail.streamUrl : null;
+  }
+
+  async resolveMirrorStreamDetail(html, pageUrl) {
+    const { mirrors, nonceAction, streamAction } = this.parseMirrorsAndActions(html);
     if (mirrors.length === 0) return null;
-
-    // Default action hashes untuk nonce & stream (dengan fallback ekstraksi regex dari script)
-    let nonceAction = 'aa1208d27f29ca340c92c66d1926f13f';
-    let streamAction = '2a3505c93b0035d3f455df82bf976b84';
-
-    const nonceActionMatch = html.match(/data:\s*\{\s*action:\s*["']([a-f0-9]{32})["']\s*\}/i);
-    if (nonceActionMatch) {
-      nonceAction = nonceActionMatch[1];
-    }
-    const streamActionMatch = html.match(/nonce:[^,]+,\s*action:\s*["']([a-f0-9]{32})["']/i) ||
-                              html.match(/action:\s*["']([a-f0-9]{32})["'],\s*nonce:/i);
-    if (streamActionMatch) {
-      streamAction = streamActionMatch[1];
-    }
 
     // Ambil token nonce
     const ajaxEndpoint = `${this.baseUrl}/wp-admin/admin-ajax.php`;
@@ -702,7 +928,7 @@ class OtakudesuService {
         'Referer': pageUrl
       },
       body: new URLSearchParams({ action: nonceAction }),
-      signal: AbortSignal.timeout(3000)
+      signal: AbortSignal.timeout(4500)
     });
 
     if (!nonceRes.ok) return null;
@@ -710,9 +936,9 @@ class OtakudesuService {
     if (!nonceData || !nonceData.data) return null;
     const nonce = nonceData.data;
 
-    // Prioritaskan mirror server berkualitas tinggi & cepat: yourupload, vidhide, odstream, arcg, ondesuvip, desu
-    // Sort resolusi: 720p duluan, lalu 480p, lalu 360p
-    const qualityPriority = { '720p': 3, '480p': 2, '360p': 1 };
+    // Prioritaskan mirror server berkualitas tinggi & cepat: vidhide, yourupload, odstream, arcg, ondesuvip, desu
+    // Sort resolusi: 1080p, 720p duluan, lalu 480p, lalu 360p
+    const qualityPriority = { '1080p': 4, '720p': 3, '480p': 2, '360p': 1 };
     const preferredServers = ['yourupload', 'yuplod', 'vidhide', 'odvidhide', 'odstream', 'arcg', 'ondesuvip', 'desu'];
 
     const sortedMirrors = [...mirrors].sort((a, b) => {
@@ -729,8 +955,9 @@ class OtakudesuService {
     const viableMirrors = sortedMirrors.filter(m => !/solidfiles/i.test(m.server));
     const mirrorCandidates = viableMirrors.length > 0 ? viableMirrors : sortedMirrors;
 
-    // Coba sampai dapat stream yang valid dan aktif (MP4 / HLS m3u8)
-    for (const mirror of mirrorCandidates.slice(0, 6)) {
+    // Coba sampai dapat stream yang valid dan aktif (MP4 / HLS m3u8), hindari Google Video jika ada server lain
+    let googleFallback = null;
+    for (const mirror of mirrorCandidates.slice(0, 8)) {
       try {
         const streamRes = await fetch(ajaxEndpoint, {
           method: 'POST',
@@ -747,7 +974,7 @@ class OtakudesuService {
             q: mirror.data.q,
             nonce: nonce
           }),
-          signal: AbortSignal.timeout(3000)
+          signal: AbortSignal.timeout(5000)
         });
 
         if (!streamRes.ok) continue;
@@ -764,7 +991,16 @@ class OtakudesuService {
             else if (/vidhide|odvidhide/i.test(mirror.server)) referer = 'https://odvidhide.com/';
             const alive = await this.isStreamAlive(directUrl, referer);
             if (alive) {
-              return directUrl;
+              const resultObj = {
+                streamUrl: directUrl,
+                server: mirror.server,
+                quality: mirror.data.q,
+                embedUrl: iframeMatch[1]
+              };
+              if (directUrl.includes('googlevideo.com') || directUrl.includes('itag=18')) {
+                continue;
+              }
+              return resultObj;
             }
           }
         }
@@ -923,36 +1159,48 @@ class OtakudesuService {
       }
     }
 
-    // 2. Ekstrak variasi resolusi dari mirrorstream (misal vidhide 480p, 360p) jika belum ada
-    if (streamType !== 'iframe' && html && pageUrl) {
+    // 2. Ekstrak variasi resolusi dari mirrorstream (termasuk 1080p, 720p, 480p, 360p)
+    // Sertakan juga opsi lazy mirrorPayload agar semua resolusi yang tersedia tampil cepat di menu Kualitas
+    if (html && pageUrl) {
       try {
-        const mirrorRegex = /<li[^>]*><a[^>]+data-content=['"]([^'"]+)['"][^>]*>([^<]+)<\/a><\/li>/gi;
-        let m;
-        const mirrors = [];
-        while ((m = mirrorRegex.exec(html)) !== null) {
-          try {
-            const data = JSON.parse(Buffer.from(m[1], 'base64').toString('utf8'));
-            mirrors.push({ server: m[2].trim(), data, rawContent: m[1] });
-          } catch(e) {}
-        }
+        const { mirrors, nonceAction, streamAction } = this.parseMirrorsAndActions(html);
+        const preferredHosts = /vidhide|odvidhide|yourupload|yuplod|odstream|ondesuvip|desu/i;
+        const labelMap = {
+          '1080p': '1080p Full HD',
+          '720p': '720p HD',
+          '480p': '480p SD',
+          '360p': '360p Hemat Kuota'
+        };
 
-        const candidateQualities = ['720p', '480p', '360p'];
+        const candidateQualities = ['1080p', '720p', '480p', '360p'];
         for (const cQ of candidateQualities) {
           if (seenQualities.has(cQ)) continue;
-          const matchMirror = mirrors.find(mr => mr.data.q === cQ && /vidhide|odvidhide|yourupload|yuplod|odstream/i.test(mr.server));
+          const viable = mirrors.filter(mr => mr.data?.q === cQ && !/solidfiles/i.test(mr.server));
+          const matchMirror = viable.find(mr => preferredHosts.test(mr.server)) || viable[0];
           if (matchMirror) {
-            const directUrl = await this.fetchSingleMirrorStream(matchMirror, html, pageUrl);
-            if (directUrl) {
-              const labelMap = { '720p': '720p HD', '480p': '480p SD', '360p': '360p Hemat Kuota' };
-              qualities.push({
-                quality: cQ,
-                label: `${labelMap[cQ] || cQ} (Mirror ${matchMirror.server})`,
-                streamUrl: directUrl,
-                isDefault: false,
-                isMkv: /\.mkv/i.test(directUrl)
-              });
-              seenQualities.add(cQ);
+            // Coba resolve langsung untuk 720p/480p jika ada host fast, atau sediakan lazy payload
+            let directUrl = null;
+            if (streamType !== 'iframe' && /vidhide|odvidhide|yourupload|yuplod/i.test(matchMirror.server)) {
+              directUrl = await this.fetchSingleMirrorStream(matchMirror, html, pageUrl);
             }
+            qualities.push({
+              quality: cQ,
+              label: `${labelMap[cQ] || cQ} (${matchMirror.server})`,
+              streamUrl: directUrl || null,
+              isDefault: false,
+              isMkv: directUrl ? /\.mkv/i.test(directUrl) : false,
+              streamType: directUrl ? (directUrl.includes('.m3u8') ? 'hls' : 'direct') : null,
+              mirrorPayload: {
+                pageUrl,
+                id: matchMirror.data.id,
+                i: matchMirror.data.i,
+                q: cQ,
+                server: matchMirror.server,
+                nonceAction,
+                streamAction
+              }
+            });
+            seenQualities.add(cQ);
           }
         }
       } catch (err) {
@@ -1017,7 +1265,7 @@ class OtakudesuService {
             ...DEFAULT_HEADERS,
             'Referer': this.baseUrl
           },
-          signal: AbortSignal.timeout(3500)
+          signal: AbortSignal.timeout(6000)
         });
         if (vhRes.ok) {
           const vhHtml = await vhRes.text();
@@ -1044,7 +1292,7 @@ class OtakudesuService {
         if (embedUrl.includes('desudrive.com')) {
           const yuRes = await fetch(embedUrl, {
             headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
-            signal: AbortSignal.timeout(3500)
+            signal: AbortSignal.timeout(6000)
           });
           if (yuRes.ok) {
             const yuHtml = await yuRes.text();
@@ -1055,7 +1303,7 @@ class OtakudesuService {
         if (yuUrl.includes('yourupload.com')) {
           const actualRes = await fetch(yuUrl, {
             headers: { ...DEFAULT_HEADERS, 'Referer': 'https://desudrive.com/' },
-            signal: AbortSignal.timeout(3500)
+            signal: AbortSignal.timeout(6000)
           });
           if (actualRes.ok) {
             const actualHtml = await actualRes.text();

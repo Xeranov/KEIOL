@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   otakudesuGetDetail: (urlOrSlug) => ipcRenderer.invoke('otakudesu:getDetail', urlOrSlug),
   otakudesuGetEpisodeStream: (urlOrSlug) => ipcRenderer.invoke('otakudesu:getEpisodeStream', urlOrSlug),
   otakudesuResolveStreamUrl: (embedUrl) => ipcRenderer.invoke('otakudesu:resolveStreamUrl', embedUrl),
+  otakudesuResolveMirrorServer: (payload) => ipcRenderer.invoke('otakudesu:resolveMirrorServer', payload),
   otakudesuGetBatchDetails: (urlOrSlug) => ipcRenderer.invoke('otakudesu:getBatchDetails', urlOrSlug),
   getAnimeSkipTimes: (animeTitle, episodeNum) => ipcRenderer.invoke('aniskip:getSkipTimes', animeTitle, episodeNum),
   validateAnimeSkipTimes: (intervals, videoDuration) => ipcRenderer.invoke('aniskip:validateSkipIntervals', intervals, videoDuration),
@@ -66,6 +67,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   anichinGetDetail: (urlOrSlug) => ipcRenderer.invoke('anichin:getDetail', urlOrSlug),
   anichinGetAnimeDetail: (urlOrSlug) => ipcRenderer.invoke('anichin:getDetail', urlOrSlug),
   anichinGetEpisodeStream: (urlOrSlug) => ipcRenderer.invoke('anichin:getEpisodeStream', urlOrSlug),
+  anichinResolveServer: (embedUrl, serverName) => ipcRenderer.invoke('anichin:resolveServer', embedUrl, serverName),
   anichinSearch: (query) => ipcRenderer.invoke('anichin:search', query),
 
   // Idlix Integration APIs (Movies & TV Series Streaming)
@@ -86,6 +88,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   idlixLogout: () => ipcRenderer.invoke('idlix:logout'),
   idlixGetCurrentUser: () => ipcRenderer.invoke('idlix:getCurrentUser'),
 
+  // LK21 & Nontondrama Integration APIs (Primary Film & Series Source)
+  lk21GetHome: () => ipcRenderer.invoke('lk21:getHome'),
+  lk21GetMovies: (options) => ipcRenderer.invoke('lk21:getMovies', options),
+  lk21GetSeries: (options) => ipcRenderer.invoke('lk21:getSeries', options),
+  lk21GetTrending: (options) => ipcRenderer.invoke('lk21:getTrending', options),
+  lk21GetDetail: (slug, contentType) => ipcRenderer.invoke('lk21:getDetail', slug, contentType),
+  lk21Search: (query) => ipcRenderer.invoke('lk21:search', query),
+  lk21GetFilterOptions: () => ipcRenderer.invoke('lk21:getFilterOptions'),
+  lk21ResolveStream: (slug, options) => ipcRenderer.invoke('lk21:resolveStream', slug, options),
+  lk21OpenVerification: (targetUrl, pageReferer) => ipcRenderer.invoke('lk21:openVerification', targetUrl, pageReferer),
+
   // Comic APIs (BacaKomik & Komiktap 18+)
   bacakomikGetHome: () => ipcRenderer.invoke('bacakomik:getHome'),
   bacakomikGetList: (options) => ipcRenderer.invoke('bacakomik:getList', options),
@@ -97,6 +110,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
   komiktapSearch: (query, page) => ipcRenderer.invoke('komiktap:search', query, page),
   komiktapGetDetail: (slugOrUrl) => ipcRenderer.invoke('komiktap:getDetail', slugOrUrl),
   komiktapGetChapter: (slugOrUrl) => ipcRenderer.invoke('komiktap:getChapter', slugOrUrl),
+
+  comixGetHome: () => ipcRenderer.invoke('comix:getHome'),
+  comixGetList: (options) => ipcRenderer.invoke('comix:getList', options),
+  comixSearch: (query, page) => ipcRenderer.invoke('comix:search', query, page),
+  comixGetDetail: (slugOrUrl) => ipcRenderer.invoke('comix:getDetail', slugOrUrl),
+  comixGetChapter: (slugOrUrl) => ipcRenderer.invoke('comix:getChapter', slugOrUrl),
+  comixOpenChallenge: (targetUrl) => ipcRenderer.invoke('comix:openChallenge', targetUrl),
+
+  doujindesuGetHome: (page) => ipcRenderer.invoke('doujindesu:getHome', page),
+  doujindesuSearch: (query, page) => ipcRenderer.invoke('doujindesu:search', query, page),
+  doujindesuGetDetail: (slugOrUrl) => ipcRenderer.invoke('doujindesu:getDetail', slugOrUrl),
+  doujindesuGetChapter: (chapterUrlOrId) => ipcRenderer.invoke('doujindesu:getChapter', chapterUrlOrId),
+  doujindesuOpenChallenge: (targetUrl) => ipcRenderer.invoke('doujindesu:openChallenge', targetUrl),
+
+  nhentaiGetHome: (page) => ipcRenderer.invoke('nhentai:getHome', page),
+  nhentaiSearch: (query, page) => ipcRenderer.invoke('nhentai:search', query, page),
+  nhentaiGetDetail: (slugOrUrl) => ipcRenderer.invoke('nhentai:getDetail', slugOrUrl),
+  nhentaiGetChapter: (chapterUrlOrId) => ipcRenderer.invoke('nhentai:getChapter', chapterUrlOrId),
+  nhentaiOpenChallenge: (targetUrl) => ipcRenderer.invoke('nhentai:openChallenge', targetUrl),
 
   // Application Version
   getAppVersion: () => ipcRenderer.invoke('app:getVersion'),

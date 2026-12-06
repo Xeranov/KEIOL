@@ -3,6 +3,151 @@
  * Handles media loading, adaptive streaming (Direct / Transmux / Transcode),
  * speed control up to 4x, pitch preservation, and audio/subtitle tracks.
  */
+const SERVER_AFFINITY_KEY = 'keiol_server_affinity_v1';
+
+class ServerAffinityTracker {
+  static _readStore() {
+    try {
+      const raw = localStorage.getItem(SERVER_AFFINITY_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  static _writeStore(store) {
+    try {
+      localStorage.setItem(SERVER_AFFINITY_KEY, JSON.stringify(store));
+    } catch {}
+  }
+
+  static normalizeProviderKey(serverNameOrHost) {
+    if (!serverNameOrHost) return '';
+    return String(serverNameOrHost)
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\b(1080p|720p|480p|360p|240p|fullhd|hd|sd)\b/g, ' ')
+      .replace(/[^a-z0-9.]+/g, ' ')
+      .trim();
+  }
+
+  static makeKey(source, serverNameOrHost) {
+    const provider = this.normalizeProviderKey(serverNameOrHost);
+    if (!provider) return '';
+    return `${(source || 'anime').toLowerCase()}:${provider}`;
+  }
+
+  static getEntry(source, serverNameOrHost) {
+    const key = this.makeKey(source, serverNameOrHost);
+    if (!key) return null;
+    const store = this._readStore();
+    return store[key] || null;
+  }
+
+  static getScore(source, srv) {
+    const label = typeof srv === 'string' ? srv : (srv?.host || srv?.name || '');
+    const entry = this.getEntry(source, label);
+    if (!entry) return 0;
+    const switches = Number(entry.switches) || 0;
+    const successes = Number(entry.successes) || 0;
+    const failures = Number(entry.failures) || 0;
+    return switches * 3 + successes * 2 - failures * 4;
+  }
+
+  static _update(source, serverNameOrHost, mutator) {
+    const key = this.makeKey(source, serverNameOrHost);
+    if (!key) return;
+    const store = this._readStore();
+    const cur = store[key] || { switches: 0, successes: 0, failures: 0, lastUsed: 0 };
+    mutator(cur);
+    cur.lastUsed = Date.now();
+    store[key] = cur;
+    this._writeStore(store);
+  }
+
+  static recordSwitch(source, serverNameOrHost) {
+    this._update(source, serverNameOrHost, (e) => {
+      e.switches = (e.switches || 0) + 1;
+    });
+  }
+
+  static recordSuccess(source, serverNameOrHost) {
+    this._update(source, serverNameOrHost, (e) => {
+      e.successes = (e.successes || 0) + 1;
+    });
+  }
+
+  static recordFailure(source, serverNameOrHost) {
+    this._update(source, serverNameOrHost, (e) => {
+      e.failures = (e.failures || 0) + 1;
+    });
+  }
+
+  static rankServers(source, availableServers = [], excludeServerName = '') {
+    if (!Array.isArray(availableServers) || availableServers.length === 0) return [];
+    const normExclude = this.normalizeProviderKey(excludeServerName);
+    const enriched = availableServers.map((srv, idx) => {
+      const score = this.getScore(source, srv);
+      const entry = this.getEntry(source, srv?.host || srv?.name || '');
+      const isExcluded = Boolean(excludeServerName && (srv.name === excludeServerName || (normExclude && this.normalizeProviderKey(srv.host || srv.name) === normExclude && srv.name === excludeServerName)));
+      return {
+        srv,
+        idx,
+        score,
+        lastUsed: entry?.lastUsed || 0,
+        isExcluded
+      };
+    });
+
+    const sorted = [...enriched].sort((a, b) => {
+      if (a.isExcluded !== b.isExcluded) return a.isExcluded ? 1 : -1;
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.lastUsed !== a.lastUsed) return b.lastUsed - a.lastUsed;
+      return a.idx - b.idx;
+    });
+
+    const bestPositive = sorted.find(x => !x.isExcluded && x.score > 0);
+    return sorted.map(x => ({
+      ...x.srv,
+      affinityScore: x.score,
+      isRecommended: Boolean(bestPositive && x.idx === bestPositive.idx)
+    }));
+  }
+
+  static pickPreferredServer(source, availableServers = [], explicitPref = '', prefQuality = '') {
+    if (!Array.isArray(availableServers) || availableServers.length === 0) return null;
+    if (explicitPref) {
+      const normExplicit = explicitPref.toLowerCase();
+      const matched = availableServers.find(s =>
+        (s.host || s.name || '').toLowerCase().includes(normExplicit) &&
+        (!prefQuality || (s.quality || '').toLowerCase() === prefQuality.toLowerCase() || s.quality === 'Auto')
+      ) || availableServers.find(s =>
+        (s.host || s.name || '').toLowerCase().includes(normExplicit)
+      );
+      if (matched && this.getScore(source, matched) >= -2) {
+        return matched;
+      }
+    }
+
+    const ranked = this.rankServers(source, availableServers);
+    if (ranked.length > 0 && ranked[0].isRecommended && ranked[0].affinityScore >= 2) {
+      if (prefQuality) {
+        const sameProviderWithQual = ranked.find(s =>
+          this.normalizeProviderKey(s.host || s.name) === this.normalizeProviderKey(ranked[0].host || ranked[0].name) &&
+          (s.quality || '').toLowerCase() === prefQuality.toLowerCase()
+        );
+        if (sameProviderWithQual) return sameProviderWithQual;
+      }
+      return ranked[0];
+    }
+    return null;
+  }
+}
+
+window.ServerAffinityHelper = ServerAffinityTracker;
+
 class VidPlayerCore {
   constructor() {
     this.video = document.getElementById('mainVideo');
@@ -747,6 +892,8 @@ class VidPlayerCore {
       const title = options.title || 'Online Stream';
       this.availableQualities = options.availableQualities || [];
       this.currentQuality = options.currentQuality || (this.availableQualities.find(q => q.isDefault)?.quality || '720p');
+      this.availableServers = options.availableServers || [];
+      this.currentServer = options.currentServer || (this.availableServers.find(s => s.isDefault)?.name || '');
 
       // Redundant validation & non-blocking auto-fetch of skip intervals if animeTitle is provided
       if (options.skipIntervals) {
@@ -774,6 +921,12 @@ class VidPlayerCore {
           currentQuality: this.currentQuality
         }
       }));
+      window.dispatchEvent(new CustomEvent('player:serversupdated', {
+        detail: {
+          availableServers: this.availableServers,
+          currentServer: this.currentServer
+        }
+      }));
 
       // Cek apakah mode streaming adalah iframe embed (anime lawas seperti Death Note, Toradora, Clannad, dll.)
       let effectiveStreamUrl = streamUrl;
@@ -782,7 +935,7 @@ class VidPlayerCore {
         (options.embedUrl && streamUrl === options.embedUrl);
 
       // Coba unwrap direct media (<video src> atau <source src>) dari embedUrl jika direct stream belum tersedia
-      if (isIframeStream && (options.embedUrl || streamUrl)) {
+      if (isIframeStream && options.source !== 'lk21' && (options.embedUrl || streamUrl)) {
         try {
           const unpacked = await this.resolveDirectMediaFromEmbed(options.embedUrl || streamUrl);
           if (unpacked) {
@@ -794,6 +947,9 @@ class VidPlayerCore {
 
       if (isIframeStream) {
         this.playbackMode = 'iframe';
+        if (this.currentServer && this.remoteStreamOptions?.source) {
+          ServerAffinityTracker.recordSuccess(this.remoteStreamOptions.source, this.currentServer);
+        }
         if (this.video) {
           this.video.pause();
           this.video.removeAttribute('src');
@@ -876,14 +1032,20 @@ class VidPlayerCore {
               }
             ];
 
-            // Autoplay highest resolution as requested by user
-            hls.currentLevel = maxLevelIdx;
-            if (qualities[maxLevelIdx]) {
-              qualities[maxLevelIdx].isDefault = true;
+            // Autoplay preferred or highest resolution
+            const prefQual = this.remoteStreamOptions?.preferredQuality;
+            let chosenIdx = maxLevelIdx;
+            if (prefQual) {
+              const prefIdx = qualities.findIndex(q => q.quality.toLowerCase() === String(prefQual).toLowerCase());
+              if (prefIdx !== -1) chosenIdx = prefIdx;
+            }
+            hls.currentLevel = chosenIdx;
+            if (qualities[chosenIdx]) {
+              qualities[chosenIdx].isDefault = true;
             }
 
             this.availableQualities = allQualities;
-            this.currentQuality = `${maxHeight}p`;
+            this.currentQuality = qualities[chosenIdx]?.quality || `${maxHeight}p`;
 
             window.dispatchEvent(new CustomEvent('player:qualitiesupdated', {
               detail: {
@@ -898,6 +1060,9 @@ class VidPlayerCore {
 
           if (options.startTime && options.startTime > 0) {
             this.video.currentTime = options.startTime;
+          }
+          if (this.currentServer && options.source) {
+            ServerAffinityTracker.recordSuccess(options.source, this.currentServer);
           }
           this.video.playbackRate = this.normalPlaybackRate;
           this.video.play().catch(() => {});
@@ -931,6 +1096,12 @@ class VidPlayerCore {
                 console.error('[Hls] Unrecoverable fatal error:', data);
                 hls.destroy();
                 this.hlsInstance = null;
+                window.dispatchEvent(new CustomEvent('player:error', {
+                  detail: {
+                    message: `Stream HLS dari server ${this.currentServer || 'utama'} gagal diputar (${data?.details || 'fatal error'}).`,
+                    codeName: `HLS_FATAL_${data?.details || 'ERROR'}`
+                  }
+                }));
                 break;
             }
           } else if (data.details === window.Hls?.ErrorDetails?.BUFFER_STALLED_ERROR) {
@@ -947,14 +1118,29 @@ class VidPlayerCore {
         this.video.src = initialSrc;
         this.video.playbackRate = this.normalPlaybackRate;
 
+        const recordRemoteOk = () => {
+          if (this.currentServer && this.remoteStreamOptions?.source) {
+            ServerAffinityTracker.recordSuccess(this.remoteStreamOptions.source, this.currentServer);
+          }
+        };
+        this.video.addEventListener('loadeddata', recordRemoteOk, { once: true });
+
         if (options.startTime && options.startTime > 0) {
-          this.video.currentTime = options.startTime;
+          const seekTarget = options.startTime;
+          const applySeek = () => {
+            try {
+              this.video.currentTime = Math.min(seekTarget, this.video.duration || seekTarget);
+            } catch (e) {}
+          };
+          if (this.video.readyState >= 1) {
+            applySeek();
+          } else {
+            this.video.addEventListener('loadedmetadata', applySeek, { once: true });
+          }
         }
 
         await this.video.play().catch(() => {});
       }
-
-      await this.video.play().catch(() => {});
     } catch (err) {
       console.error('Failed to load remote stream:', err);
       window.dispatchEvent(new CustomEvent('player:error', {
@@ -1114,28 +1300,65 @@ class VidPlayerCore {
     return null;
   }
 
-  async switchQuality(newStreamUrl, qualityLabel) {
+  async switchQuality(newStreamUrl, qualityLabel, qualityObj = null) {
     if (!qualityLabel) return;
 
-    // If native HLS.js is active, switch quality level directly!
-    if (this.hlsInstance && Array.isArray(this.availableQualities)) {
-      const qObj = this.availableQualities.find(q => q.quality === qualityLabel);
-      if (qObj && typeof qObj.levelIndex === 'number') {
-        this.hlsInstance.currentLevel = qObj.levelIndex;
-        this.currentQuality = qualityLabel;
-        window.dispatchEvent(new CustomEvent('player:qualitychanged', {
-          detail: { quality: qualityLabel }
-        }));
-        window.dispatchEvent(new CustomEvent('player:qualitiesupdated', {
-          detail: { availableQualities: this.availableQualities, currentQuality: this.currentQuality }
+    const qObj = qualityObj || (this.availableQualities || []).find(q => q.quality === qualityLabel);
+
+    // If native HLS.js is active and this quality maps to an HLS level index, switch level directly!
+    if (this.hlsInstance && qObj && typeof qObj.levelIndex === 'number') {
+      this.hlsInstance.currentLevel = qObj.levelIndex;
+      this.currentQuality = qualityLabel;
+      if (this.remoteStreamOptions && (this.remoteStreamOptions.source === 'otakudesu' || this.remoteStreamOptions.source === 'anichin')) {
+        try { localStorage.setItem('keiol_pref_anime_quality', qualityLabel); } catch (e) {}
+      }
+      window.dispatchEvent(new CustomEvent('player:qualitychanged', {
+        detail: { quality: qualityLabel }
+      }));
+      window.dispatchEvent(new CustomEvent('player:qualitiesupdated', {
+        detail: { availableQualities: this.availableQualities, currentQuality: this.currentQuality }
+      }));
+      return;
+    }
+
+    let resolvedUrl = newStreamUrl;
+    let resolvedStreamType = qObj?.streamType || null;
+    let resolvedIsMkv = qObj?.isMkv || false;
+
+    // Lazy resolution for Otakudesu mirror qualities that were deferred to avoid slow episode startup
+    if (!resolvedUrl && qObj?.mirrorPayload && window.electronAPI && typeof window.electronAPI.otakudesuResolveMirrorServer === 'function') {
+      window.dispatchEvent(new CustomEvent('player:loading', {
+        detail: { isLoading: true, message: `Menyiapkan resolusi ${qualityLabel}...` }
+      }));
+      try {
+        const resolved = await window.electronAPI.otakudesuResolveMirrorServer(qObj.mirrorPayload);
+        if (resolved && resolved.streamUrl) {
+          resolvedUrl = resolved.streamUrl;
+          resolvedStreamType = resolved.streamType;
+          resolvedIsMkv = Boolean(resolved.isMkv);
+          qObj.streamUrl = resolvedUrl;
+          qObj.streamType = resolvedStreamType;
+          qObj.isMkv = resolvedIsMkv;
+        }
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
+        window.dispatchEvent(new CustomEvent('player:toast', {
+          detail: { message: `Resolusi ${qualityLabel} tidak tersedia (${err.message})` }
         }));
         return;
       }
     }
 
-    if (!newStreamUrl || newStreamUrl === this.remoteStreamUrl) return;
+    if (!resolvedUrl || resolvedUrl === this.remoteStreamUrl) {
+      window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
+      return;
+    }
 
-    const savedTime = this.video ? this.video.currentTime : 0;
+    if (this.remoteStreamOptions && (this.remoteStreamOptions.source === 'otakudesu' || this.remoteStreamOptions.source === 'anichin')) {
+      try { localStorage.setItem('keiol_pref_anime_quality', qualityLabel); } catch (e) {}
+    }
+
+    const savedTime = this.getCurrentTime ? this.getCurrentTime() : (this.video ? this.video.currentTime : 0);
     const wasPlaying = this.video ? !this.video.paused : false;
     const previousSrc = this.video ? this.video.src : null;
     const previousRemoteUrl = this.remoteStreamUrl;
@@ -1152,26 +1375,37 @@ class VidPlayerCore {
       detail: { isLoading: true, message: `Beralih ke kualitas ${qualityLabel}...` }
     }));
 
-    // Cek apakah resolusi yang dipilih berupa format iframe embed
-    const qObj = this.availableQualities.find(q => q.quality === qualityLabel);
-    if (qObj?.streamType === 'iframe' || newStreamUrl.includes('/dstream/') || newStreamUrl.includes('/embed/')) {
-      return this.loadRemoteStream(newStreamUrl, {
+    // Destroy existing HLS.js instance cleanly before switching to another stream URL
+    if (this.hlsInstance) {
+      this.hlsInstance.destroy();
+      this.hlsInstance = null;
+    }
+
+    // Jika resolusi yang dipilih berupa iframe embed atau HLS (.m3u8), gunakan loadRemoteStream agar ditangani iframe / Hls.js dengan benar
+    const isIframeTarget = resolvedStreamType === 'iframe' || resolvedUrl.includes('/dstream/') || resolvedUrl.includes('/embed/');
+    const isHlsTarget = resolvedStreamType === 'hls' || resolvedUrl.includes('.m3u8');
+    if (isIframeTarget || isHlsTarget) {
+      this.isSwitchingQuality = false;
+      return this.loadRemoteStream(resolvedUrl, {
         ...this.remoteStreamOptions,
-        streamType: 'iframe',
-        currentQuality: qualityLabel
+        streamType: isIframeTarget ? 'iframe' : 'hls',
+        embedUrl: isIframeTarget ? resolvedUrl : this.remoteStreamOptions?.embedUrl,
+        availableQualities: this.availableQualities,
+        currentQuality: qualityLabel,
+        availableServers: this.availableServers,
+        currentServer: this.currentServer,
+        startTime: savedTime
       });
     }
 
-    // Cek apakah resolusi yang dipilih berupa format MKV atau HLS (.m3u8) yang memerlukan remux FFmpeg
-    const isMkv = qObj?.isMkv || /\.mkv/i.test(newStreamUrl);
-    const isHls = newStreamUrl.includes('.m3u8');
-    const requiresRemux = isMkv || isHls;
-    const targetUrl = requiresRemux
-      ? `http://127.0.0.1:${this.serverPort}/stream?path=${encodeURIComponent(newStreamUrl)}&mode=transmux&audio=0`
-      : newStreamUrl;
+    // Cek apakah resolusi yang dipilih berupa format MKV yang memerlukan remux FFmpeg
+    const isMkv = resolvedIsMkv || /\.mkv/i.test(resolvedUrl);
+    const targetUrl = isMkv
+      ? `http://127.0.0.1:${this.serverPort}/stream?path=${encodeURIComponent(resolvedUrl)}&mode=transmux&audio=0`
+      : resolvedUrl;
 
     try {
-      this.remoteStreamUrl = newStreamUrl;
+      this.remoteStreamUrl = resolvedUrl;
       this.currentQuality = qualityLabel;
       if (this.remoteStreamOptions) {
         this.remoteStreamOptions.currentQuality = qualityLabel;
@@ -1231,6 +1465,145 @@ class VidPlayerCore {
     }
   }
 
+  /**
+   * Beralih server streaming (Otakudesu / Anichin) sambil mempertahankan posisi waktu pemutaran
+   */
+  async switchServer(serverObj) {
+    if (!serverObj) return;
+    const savedTime = this.getCurrentTime ? this.getCurrentTime() : 0;
+    const srvSource = serverObj.source || this.remoteStreamOptions?.source || 'anime';
+    ServerAffinityTracker.recordSwitch(srvSource, serverObj.host || serverObj.name);
+
+    window.dispatchEvent(new CustomEvent('player:loading', {
+      detail: { isLoading: true, message: `Menghubungkan ke server ${serverObj.name}...` }
+    }));
+
+    try {
+      if (serverObj.source === 'lk21' && serverObj.slug && window.lk21Manager) {
+        const switched = await window.lk21Manager.startStreamPlayback(
+          serverObj.slug,
+          serverObj.contentType || this.remoteStreamOptions?.contentType || 'movie',
+          serverObj.title || this.remoteStreamOptions?.title || 'LK21 Stream',
+          serverObj.mediaObj || window.lk21Manager.currentPlaying?.mediaObj || null,
+          serverObj.episodeObj || window.lk21Manager.currentPlaying?.episodeObj || null,
+          savedTime,
+          serverObj.serverName || serverObj.id || 'p2p'
+        );
+        if (switched) {
+          window.dispatchEvent(new CustomEvent('player:serverchanged', {
+            detail: { server: serverObj.name }
+          }));
+        }
+        return;
+      }
+
+      let targetUrl = serverObj.streamUrl || null;
+      let targetType = serverObj.streamType || null;
+      let targetEmbed = serverObj.embedUrl || null;
+      let targetQualities = null;
+      let targetQuality = serverObj.quality || this.currentQuality || 'Auto';
+
+      if (serverObj.source === 'anichin' && (serverObj.embedUrl || serverObj.hash) && !targetUrl) {
+        if (window.electronAPI && typeof window.electronAPI.anichinResolveServer === 'function') {
+          const resolveArg = serverObj.embedUrl || {
+            hash: serverObj.hash,
+            refererUrl: serverObj.refererUrl,
+            name: serverObj.name
+          };
+          const resolved = await window.electronAPI.anichinResolveServer(resolveArg, serverObj.name);
+          if (resolved && resolved.streamUrl) {
+            targetUrl = resolved.streamUrl;
+            targetType = resolved.streamType;
+            targetEmbed = resolved.embedUrl || targetEmbed;
+            if (resolved.embedUrl) {
+              serverObj.embedUrl = resolved.embedUrl;
+            }
+            if (Array.isArray(resolved.availableQualities) && resolved.availableQualities.length > 0) {
+              targetQualities = resolved.availableQualities;
+            }
+          }
+        }
+      } else if (serverObj.mirrorPayload && !targetUrl) {
+        if (window.electronAPI && typeof window.electronAPI.otakudesuResolveMirrorServer === 'function') {
+          const resolved = await window.electronAPI.otakudesuResolveMirrorServer(serverObj.mirrorPayload);
+          if (resolved && resolved.streamUrl) {
+            targetUrl = resolved.streamUrl;
+            targetType = resolved.streamType;
+            targetEmbed = resolved.embedUrl;
+            targetQuality = resolved.quality || targetQuality;
+          }
+        }
+      } else if (serverObj.pixeldrainUrl && !targetUrl) {
+        if (window.electronAPI && typeof window.electronAPI.otakudesuResolveMirrorServer === 'function') {
+          const resolved = await window.electronAPI.otakudesuResolveMirrorServer({
+            pixeldrainUrl: serverObj.pixeldrainUrl,
+            quality: serverObj.quality,
+            name: serverObj.name
+          });
+          if (resolved && resolved.streamUrl) {
+            targetUrl = resolved.streamUrl;
+            targetType = resolved.streamType;
+          }
+        }
+      } else if (!targetUrl && targetEmbed) {
+        if (window.electronAPI && typeof window.electronAPI.otakudesuResolveMirrorServer === 'function') {
+          const resolved = await window.electronAPI.otakudesuResolveMirrorServer({
+            embedUrl: targetEmbed,
+            quality: serverObj.quality,
+            name: serverObj.name
+          });
+          if (resolved && resolved.streamUrl) {
+            targetUrl = resolved.streamUrl;
+            targetType = resolved.streamType;
+          }
+        }
+      }
+
+      if (!targetUrl && !targetEmbed) {
+        throw new Error('Server tidak merespons atau tautan tidak aktif.');
+      }
+
+      serverObj.streamUrl = targetUrl || targetEmbed;
+      serverObj.streamType = targetType || 'iframe';
+
+      this.availableServers = (this.availableServers || []).map(s => ({
+        ...s,
+        isDefault: s.id === serverObj.id || s.name === serverObj.name
+      }));
+      this.currentServer = serverObj.name;
+
+      try {
+        localStorage.setItem('keiol_pref_anime_server', serverObj.host || serverObj.name);
+      } catch (e) {}
+
+      await this.loadRemoteStream(targetUrl || targetEmbed, {
+        ...this.remoteStreamOptions,
+        streamType: targetType || (targetUrl && targetUrl.includes('.m3u8') ? 'hls' : 'direct'),
+        embedUrl: targetEmbed || this.remoteStreamOptions?.embedUrl,
+        availableQualities: targetQualities || this.availableQualities,
+        currentQuality: targetQuality,
+        availableServers: this.availableServers,
+        currentServer: serverObj.name,
+        startTime: savedTime
+      });
+
+      window.dispatchEvent(new CustomEvent('player:serverchanged', {
+        detail: { server: serverObj.name }
+      }));
+    } catch (err) {
+      console.error('Failed to switch server:', err);
+      ServerAffinityTracker.recordFailure(srvSource, serverObj.host || serverObj.name);
+      window.dispatchEvent(new CustomEvent('player:error', {
+        detail: {
+          message: `Server ${serverObj.name} gagal dimuat: ${err.message}`,
+          codeName: 'SERVER_SWITCH_FAILED'
+        }
+      }));
+    } finally {
+      window.dispatchEvent(new CustomEvent('player:loading', { detail: { isLoading: false } }));
+    }
+  }
+
   hasMedia() {
     return Boolean(this.currentFilePath || this.remoteStreamUrl);
   }
@@ -1276,7 +1649,10 @@ class VidPlayerCore {
     this.mediaInfo = null;
     this.availableQualities = [];
     this.currentQuality = null;
+    this.availableServers = [];
+    this.currentServer = null;
     this.currentSkipIntervals = null;
+    window.dispatchEvent(new CustomEvent('player:serversupdated', { detail: { availableServers: [], currentServer: '' } }));
     if (this.hlsInstance) {
       this.hlsInstance.destroy();
       this.hlsInstance = null;

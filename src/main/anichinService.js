@@ -5,8 +5,18 @@
  * series details, streaming extraction (OK.ru, VidHide, etc.), and download mirrors.
  */
 
-const https = require('https');
-const http = require('http');
+const { dohFetch } = require('./dohResolver');
+
+const ANICHIN_MIRROR_HOSTS = [
+  'ani-chin.id',
+  'anichin.ro',
+  'anichin.moe',
+  'anichin.live',
+  'anichin.cafe',
+  'anichin.vip',
+  'anichin.asia',
+  'anichin.ink'
+];
 
 const DEFAULT_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -26,6 +36,73 @@ class AnichinService {
       animeListTimestamp: 0
     };
     this.CACHE_TTL = 10 * 60 * 1000; // 10 menit
+    this.EPISODE_STREAM_TTL = 5 * 60 * 1000; // 5 menit
+    this.SERVER_SOURCE_TTL = 15 * 60 * 1000; // 15 menit
+    this.episodeStreamCache = new Map();
+    this.inFlightEpisodeStreams = new Map();
+    this.serverSourceCache = new Map();
+    this._anichinActiveRequests = 0;
+    this._anichinQueue = [];
+    this._maxAnichinConcurrency = 2;
+    this._minAnichinSpacingMs = 150;
+    this._lastAnichinRequestAt = 0;
+    this._anichinRateLimitResetAt = 0;
+  }
+
+  _enqueueAnichinRequest(taskFn) {
+    return new Promise((resolve, reject) => {
+      this._anichinQueue.push({ taskFn, resolve, reject });
+      this._drainAnichinQueue();
+    });
+  }
+
+  _drainAnichinQueue() {
+    while (this._anichinActiveRequests < this._maxAnichinConcurrency && this._anichinQueue.length > 0) {
+      const { taskFn, resolve, reject } = this._anichinQueue.shift();
+      this._anichinActiveRequests++;
+      Promise.resolve()
+        .then(async () => {
+          const now = Date.now();
+          const waitUntil = Math.max(
+            this._anichinRateLimitResetAt,
+            this._lastAnichinRequestAt + this._minAnichinSpacingMs
+          );
+          if (waitUntil > now) {
+            await new Promise(r => setTimeout(r, waitUntil - now));
+          }
+          this._lastAnichinRequestAt = Date.now();
+          return await taskFn();
+        })
+        .then(resolve, reject)
+        .finally(() => {
+          this._anichinActiveRequests = Math.max(0, this._anichinActiveRequests - 1);
+          this._drainAnichinQueue();
+        });
+    }
+  }
+
+  async _fetchAnichinWithRetry(url, options = {}, maxRetries = 2) {
+    let attempt = 0;
+    while (true) {
+      const res = await this._enqueueAnichinRequest(() => this.safeFetch(url, options));
+      if (res && res.status === 429 && attempt < maxRetries) {
+        attempt++;
+        const retryAfterSec = parseInt(res.headers?.get?.('retry-after') || '0', 10);
+        const delayMs = retryAfterSec > 0
+          ? Math.min(Math.max(retryAfterSec * 1000, 1000), 6000)
+          : Math.min(1200 * Math.pow(2, attempt - 1), 5000);
+        this._anichinRateLimitResetAt = Math.max(this._anichinRateLimitResetAt, Date.now() + delayMs);
+        await new Promise(r => setTimeout(r, delayMs));
+        continue;
+      }
+      if (res && res.headers) {
+        const remaining = parseInt(res.headers.get('x-ratelimit-remaining') || '', 10);
+        if (!Number.isNaN(remaining) && remaining <= 3) {
+          this._anichinRateLimitResetAt = Math.max(this._anichinRateLimitResetAt, Date.now() + 1200);
+        }
+      }
+      return res;
+    }
   }
 
   cleanText(str) {
@@ -77,15 +154,64 @@ class AnichinService {
     }
   }
 
-  async fetchHtml(url, customHeaders = {}) {
-    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url}`;
-    const res = await fetch(fullUrl, {
-      headers: {
-        ...DEFAULT_HEADERS,
-        'Referer': this.baseUrl,
-        ...customHeaders
+  normalizeKnownUrl(url) {
+    if (!url || typeof url !== 'string') return url;
+    try {
+      const parsed = new URL(url, this.baseUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (ANICHIN_MIRROR_HOSTS.some(m => host === m || host.endsWith('.' + m))) {
+        return `${this.baseUrl}${parsed.pathname}${parsed.search}`;
       }
-    });
+      return parsed.href;
+    } catch (e) {
+      return url;
+    }
+  }
+
+  async safeFetch(url, options = {}) {
+    const fetchOpts = {
+      signal: AbortSignal.timeout(options.timeoutMs || 12000),
+      ...options
+    };
+    try {
+      return await fetch(url, fetchOpts);
+    } catch (err) {
+      return await dohFetch(url, {
+        ...fetchOpts,
+        timeoutMs: options.timeoutMs || 12000
+      });
+    }
+  }
+
+  async fetchHtml(url, customHeaders = {}) {
+    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+    const headers = {
+      ...DEFAULT_HEADERS,
+      'Referer': this.baseUrl,
+      ...customHeaders
+    };
+
+    let res;
+    try {
+      res = await this._fetchAnichinWithRetry(fullUrl, { headers });
+    } catch (err) {
+      const rewritten = this.normalizeKnownUrl(fullUrl);
+      if (rewritten && rewritten !== fullUrl) {
+        res = await this._fetchAnichinWithRetry(rewritten, { headers });
+      } else {
+        throw err;
+      }
+    }
+
+    if (!res.ok) {
+      const rewritten = this.normalizeKnownUrl(fullUrl);
+      if (rewritten && rewritten !== fullUrl) {
+        const retryRes = await this._fetchAnichinWithRetry(rewritten, { headers });
+        if (retryRes.ok) {
+          res = retryRes;
+        }
+      }
+    }
 
     if (!res.ok) {
       throw new Error(`Gagal memuat halaman Ani-Chin (${res.status}): ${fullUrl}`);
@@ -227,50 +353,58 @@ class AnichinService {
     }
 
     const alphabetLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '0-9', '.'];
-    const groups = [];
+    const groupsMap = new Map();
 
-    // Ambil data untuk setiap huruf yang memiliki entri
-    // Batasi concurrent requests agar tidak membebani server
-    for (const letter of alphabetLetters) {
-      try {
-        const url = `/az-list/${letter}`;
-        const html = await this.fetchHtml(url);
+    // Ambil A-Z secara paralel terbatasi (batch 6) agar loading direktori 5x lebih cepat
+    const BATCH_SIZE = 6;
+    for (let i = 0; i < alphabetLetters.length; i += BATCH_SIZE) {
+      const batch = alphabetLetters.slice(i, i + BATCH_SIZE);
+      await Promise.allSettled(batch.map(async (letter) => {
+        try {
+          const url = `/az-list/${letter}`;
+          const html = await this.fetchHtml(url);
 
-        const items = [];
-        const cardRegex = /<article[^>]+class=['"]bs[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/article>/gi;
-        let m;
-        while ((m = cardRegex.exec(html)) !== null) {
-          const rawUrl = m[1];
-          if (!rawUrl.includes('/anime/')) continue;
+          const items = [];
+          const cardRegex = /<article[^>]+class=['"]bs[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/article>/gi;
+          let m;
+          while ((m = cardRegex.exec(html)) !== null) {
+            const rawUrl = m[1];
+            if (!rawUrl.includes('/anime/')) continue;
 
-          const titleMatch = m[0].match(/<div class=['"]tt['"][^>]*>([\s\S]*?)<\/div>/i) ||
-                             m[0].match(/title=['"]([^'"]+)['"]/i);
-          let rawTitle = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, '').trim() : '';
-          rawTitle = rawTitle.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
+            const titleMatch = m[0].match(/<div class=['"]tt['"][^>]*>([\s\S]*?)<\/div>/i) ||
+                               m[0].match(/title=['"]([^'"]+)['"]/i);
+            let rawTitle = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+            rawTitle = rawTitle.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
 
-          const posterMatch = m[0].match(/<img[^>]+src=['"]([^'"]+)['"]/i);
+            const posterMatch = m[0].match(/<img[^>]+src=['"]([^'"]+)['"]/i);
 
-          if (rawTitle && rawUrl) {
-            items.push({
-              title: this.cleanText(rawTitle),
-              url: this.resolveUrl(rawUrl),
-              slug: this.extractSlug(rawUrl),
-              poster: this.resolveUrl(posterMatch ? posterMatch[1] : ''),
-              source: 'anichin',
-              isDonghua: true
-            });
+            if (rawTitle && rawUrl) {
+              items.push({
+                title: this.cleanText(rawTitle),
+                url: this.resolveUrl(rawUrl),
+                slug: this.extractSlug(rawUrl),
+                poster: this.resolveUrl(posterMatch ? posterMatch[1] : ''),
+                source: 'anichin',
+                isDonghua: true
+              });
+            }
           }
-        }
 
-        const displayLetter = letter === '.' ? '#' : letter;
-        if (items.length > 0) {
-          groups.push({
-            letter: displayLetter,
-            items
-          });
+          const displayLetter = letter === '.' ? '#' : letter;
+          if (items.length > 0) {
+            groupsMap.set(displayLetter, items);
+          }
+        } catch (err) {
+          console.warn(`[Ani-Chin] Gagal memuat az-list/${letter}:`, err.message);
         }
-      } catch (err) {
-        console.warn(`[Ani-Chin] Gagal memuat az-list/${letter}:`, err.message);
+      }));
+    }
+
+    const groups = [];
+    for (const letter of alphabetLetters) {
+      const displayLetter = letter === '.' ? '#' : letter;
+      if (groupsMap.has(displayLetter)) {
+        groups.push({ letter: displayLetter, items: groupsMap.get(displayLetter) });
       }
     }
 
@@ -440,7 +574,28 @@ class AnichinService {
       });
     }
 
-    // Fallback jika tidak ada data-index: cari semua link episode
+    // Fallback jika tidak ada data-index (.ep-item baru atau link episode)
+    if (episodes.length === 0) {
+      const epItemRegex = /<a[^>]+href=['"]([^'"]+)['"][^>]*class=['"][^'"]*ep-item[^'"]*['"][^>]*data-number=['"]([^'"]+)['"][^>]*>/gi;
+      let eim;
+      const seenItem = new Set();
+      while ((eim = epItemRegex.exec(html)) !== null) {
+        const epUrl = this.resolveUrl(eim[1]);
+        if (!seenItem.has(epUrl)) {
+          seenItem.add(epUrl);
+          const num = String(eim[2] || (episodes.length + 1)).trim();
+          episodes.push({
+            index: num,
+            url: epUrl,
+            slug: this.extractSlug(epUrl),
+            episodeNumber: num,
+            title: `${title} Episode ${num}`,
+            source: 'anichin'
+          });
+        }
+      }
+    }
+
     if (episodes.length === 0) {
       const epFallbackRegex = /<a[^>]+href=['"]((?:https?:\/\/[^'"]+)?\/[a-z0-9-]+-episode-[0-9]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
       let efm;
@@ -492,9 +647,10 @@ class AnichinService {
   async getEpisodeServers(episodeId, refererUrl = '') {
     if (!episodeId) return null;
     const apiUrl = `${this.baseUrl}/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
-    const res = await fetch(apiUrl, {
+    const res = await this._fetchAnichinWithRetry(apiUrl, {
       headers: {
         ...DEFAULT_HEADERS,
+        'Accept': 'application/json, text/plain, */*',
         'Referer': refererUrl || this.baseUrl,
         'X-Requested-With': 'XMLHttpRequest'
       }
@@ -508,67 +664,136 @@ class AnichinService {
   }
 
   /**
-   * 6. Helper menyelesaikan hash server menjadi URL embed / stream
+   * 6. Helper menyelesaikan hash server menjadi URL embed / stream (with cache & 429 retry)
    */
   async resolveServerHash(hash, refererUrl = '') {
     if (!hash) return null;
+    const cached = this.serverSourceCache.get(hash);
+    if (cached && (Date.now() - cached.ts) < this.SERVER_SOURCE_TTL) {
+      return cached.data;
+    }
+
     const apiUrl = `${this.baseUrl}/api/theme/episode/source?get=${encodeURIComponent(hash)}`;
-    const res = await fetch(apiUrl, {
+    const res = await this._fetchAnichinWithRetry(apiUrl, {
       headers: {
         ...DEFAULT_HEADERS,
+        'Accept': 'application/json, text/plain, */*',
         'Referer': refererUrl || this.baseUrl,
         'X-Requested-With': 'XMLHttpRequest'
       }
     });
 
     if (!res.ok) return null;
-    return await res.json();
+    const data = await res.json();
+    if (data && data.url) {
+      this.serverSourceCache.set(hash, { data, ts: Date.now() });
+    }
+    return data;
   }
 
   /**
    * 7. Ekstrak streaming langsung (OK.ru / VidHide) dan mirror unduhan dari episode Ani-Chin
    */
   async getEpisodeStream(urlOrSlug) {
-    let url = urlOrSlug;
+    let url = this.normalizeKnownUrl(urlOrSlug);
     if (!url.startsWith('http')) {
       url = `${this.baseUrl}/${urlOrSlug}`;
     }
 
-    const html = await this.fetchHtml(url);
-
-    // Ambil episodeId dari data-episode
-    const epIdMatch = html.match(/id=['"]as-servers['"][^>]+data-episode=['"]([^'"]+)['"]/i) ||
-                      html.match(/data-episode=['"]([^'"]+)['"]/i);
-    const episodeId = epIdMatch ? epIdMatch[1] : null;
-
-    if (!episodeId) {
-      throw new Error('Episode ID tidak ditemukan di halaman Ani-Chin.');
+    const cached = this.episodeStreamCache.get(url);
+    if (cached && (Date.now() - cached.ts) < this.EPISODE_STREAM_TTL) {
+      return cached.data;
     }
 
-    const serverData = await this.getEpisodeServers(episodeId, url);
-    const serverHtml = (serverData && serverData.html) || '';
-    const downloadHtml = (serverData && serverData.downloads) || '';
+    if (this.inFlightEpisodeStreams.has(url)) {
+      return await this.inFlightEpisodeStreams.get(url);
+    }
 
-    // Parse list server
+    const workPromise = this._fetchEpisodeStreamUncached(url)
+      .then((result) => {
+        if (result && (result.streamUrl || (result.availableServers && result.availableServers.length > 0))) {
+          this.episodeStreamCache.set(url, { data: result, ts: Date.now() });
+        }
+        return result;
+      })
+      .finally(() => {
+        this.inFlightEpisodeStreams.delete(url);
+      });
+
+    this.inFlightEpisodeStreams.set(url, workPromise);
+    return await workPromise;
+  }
+
+  async _fetchEpisodeStreamUncached(url) {
+
+    const html = await this.fetchHtml(url);
+
+    // Ekstrak #as-servers dan #as-downloads yang sudah tersedia langsung di SSR HTML
+    const ssrServersBlock = html.match(/id=['"]as-servers['"][^>]*>([\s\S]*?)<section/i)?.[1] ||
+                            html.match(/id=['"]as-servers['"][^>]*>([\s\S]{0,6000})/i)?.[1] || '';
+    const ssrDownloadsBlock = html.match(/id=['"]as-downloads['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/i)?.[1] ||
+                              html.match(/id=['"]as-downloads['"][^>]*>([\s\S]{0,6000})/i)?.[1] || '';
+
     const serverRegex = /<div class=['"]server-item['"]>\s*<a[^>]+data-hash=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
-    let sm;
     const availableServers = [];
-    while ((sm = serverRegex.exec(serverHtml)) !== null) {
+    let sm;
+    while ((sm = serverRegex.exec(ssrServersBlock)) !== null) {
       availableServers.push({
         hash: sm[1],
         name: this.cleanText(sm[2])
       });
     }
 
+    // Jika tidak ada server di SSR HTML, fallback ke API /api/theme/episode/servers
+    let downloadHtml = ssrDownloadsBlock;
+    if (availableServers.length === 0) {
+      const epIdMatch = html.match(/id=['"]as-servers['"][^>]+data-episode=['"]([^'"]+)['"]/i) ||
+                        html.match(/data-episode=['"]([^'"]+)['"]/i);
+      const episodeId = epIdMatch ? epIdMatch[1] : null;
+      if (episodeId) {
+        const serverData = await this.getEpisodeServers(episodeId, url);
+        const apiServerHtml = (serverData && serverData.html) || '';
+        if (serverData && serverData.downloads) {
+          downloadHtml = serverData.downloads;
+        }
+        serverRegex.lastIndex = 0;
+        while ((sm = serverRegex.exec(apiServerHtml)) !== null) {
+          availableServers.push({
+            hash: sm[1],
+            name: this.cleanText(sm[2])
+          });
+        }
+      }
+    }
+
+    // Cek juga select.mirror jika tema memakai dropdown server
+    if (availableServers.length === 0) {
+      const optRegex = /<option[^>]+value=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/option>/gi;
+      let om;
+      while ((om = optRegex.exec(ssrServersBlock)) !== null) {
+        const val = om[1].trim();
+        const label = this.cleanText(om[2]);
+        if (val && !/pilih|select/i.test(label)) {
+          availableServers.push({ hash: val, name: label || 'Server' });
+        }
+      }
+    }
+
+    // Fallback iframe embed yang sudah ada di #pembed jika hash kosong
+    const ssrEmbedMatch = html.match(/id=['"]pembed['"][^>]*>\s*<iframe[^>]+src=['"]([^'"]+)['"]/i);
+    if (availableServers.length === 0 && !ssrEmbedMatch) {
+      throw new Error('Server atau Episode ID tidak ditemukan di halaman Ani-Chin.');
+    }
+
     // Resolusi server utama (Prioritas: OK.ru, VidHide, Abyss, Rumble)
     let streamUrl = null;
     let streamType = 'hls';
     let chosenServerName = '';
-    const resolvedMirrors = [];
+    let availableQualities = [];
 
-    // Cari server prioritas terlebih dahulu
     const sortedServers = [...availableServers].sort((a, b) => {
       const getScore = (name) => {
+        if (/^ok\.ru$/i.test(name.trim())) return 1050;
         if (/ok\.ru/i.test(name)) return 1000;
         if (/vidhide/i.test(name)) return 900;
         if (/abyss/i.test(name)) return 800;
@@ -578,75 +803,93 @@ class AnichinService {
       return getScore(b.name) - getScore(a.name);
     });
 
-    for (const server of sortedServers) {
+    // Daftarkan seluruh server dengan hash terlebih dahulu agar mirror lain di-resolve on-demand saat dipilih,
+    // menghindari burst 11+ HTTP requests sekaligus yang memicu Laravel HTTP 429 (limit 90/menit).
+    const resolvedMirrors = sortedServers.map((server) => ({
+      id: `anichin-${server.hash}`,
+      name: server.name,
+      label: server.name,
+      hash: server.hash,
+      refererUrl: url,
+      embedUrl: null,
+      type: 'iframe',
+      source: 'anichin',
+      isDefault: false
+    }));
+
+    // Resolve hanya kandidat teratas secara sekuensial sampai mendapat direct stream atau embed siap pakai
+    let firstWorkingEmbedMirror = null;
+    const maxProbeCount = Math.min(resolvedMirrors.length, 4);
+    for (let i = 0; i < maxProbeCount; i++) {
+      const mirrorEntry = resolvedMirrors[i];
       try {
-        const srcRes = await this.resolveServerHash(server.hash, url);
-        if (srcRes && srcRes.url) {
-          resolvedMirrors.push({
-            name: server.name,
-            embedUrl: srcRes.url,
-            type: srcRes.type || 'iframe'
-          });
+        const srcRes = await this.resolveServerHash(mirrorEntry.hash, url);
+        if (!srcRes || !srcRes.url) continue;
 
-          // Coba ekstrak direct stream jika belum dapat
-          if (!streamUrl) {
-            // A. OK.ru direct HLS / MP4
-            if (/ok\.ru\/videoembed/i.test(srcRes.url)) {
-              const okRes = await fetch(srcRes.url, { headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl } });
-              if (okRes.ok) {
-                const okHtml = await okRes.text();
-                const optMatch = okHtml.match(/data-options="([^"]+)"/);
-                if (optMatch) {
-                  const raw = optMatch[1].replace(/&quot;/g, '"');
-                  const opt = JSON.parse(raw);
-                  const meta = typeof opt.flashvars?.metadata === 'string' ? JSON.parse(opt.flashvars.metadata) : opt.flashvars?.metadata;
-                  if (meta && meta.hlsManifestUrl) {
-                    streamUrl = meta.hlsManifestUrl;
-                    streamType = 'hls';
-                    chosenServerName = server.name;
-                  } else if (meta && Array.isArray(meta.videos) && meta.videos.length > 0) {
-                    const best = meta.videos.find(v => v.name === 'full' || v.name === 'hd') || meta.videos[meta.videos.length - 1];
-                    if (best && best.url) {
-                      streamUrl = best.url;
-                      streamType = 'direct';
-                      chosenServerName = server.name;
-                    }
-                  }
-                }
-              }
-            }
+        mirrorEntry.embedUrl = srcRes.url;
+        mirrorEntry.type = srcRes.type || 'iframe';
+        if (!firstWorkingEmbedMirror) {
+          firstWorkingEmbedMirror = mirrorEntry;
+        }
 
-            // B. VidHide packed m3u8
-            if (!streamUrl && (/morencius\.com|vidhide/i.test(srcRes.url))) {
-              const vhRes = await fetch(srcRes.url, { headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl } });
-              if (vhRes.ok) {
-                const vhHtml = await vhRes.text();
-                const packedMatch = vhHtml.match(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?\.split\('\|'\)\)\)/);
-                if (packedMatch) {
-                  const unpacked = this.unpackJs(packedMatch[0]);
-                  if (unpacked) {
-                    const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
-                    if (m3u8Match) {
-                      streamUrl = m3u8Match[0].replace(/&amp;/g, '&');
-                      streamType = 'hls';
-                      chosenServerName = server.name;
-                    }
-                  }
-                }
-              }
-            }
+        const isDirectCandidate = /ok\.ru|vidhide|morencius/i.test(mirrorEntry.name) ||
+          /ok\.ru\/videoembed|morencius\.com|vidhide/i.test(mirrorEntry.embedUrl || '');
+        if (!isDirectCandidate) {
+          continue;
+        }
 
-            // C. Fallback iframe embed jika direct stream belum ditemukan
-            if (!streamUrl && srcRes.url) {
-              streamUrl = srcRes.url;
-              streamType = 'iframe';
-              chosenServerName = server.name;
-            }
+        const extracted = await this.resolveServerEmbed(mirrorEntry.embedUrl, mirrorEntry.name);
+        if (extracted && extracted.streamUrl && extracted.streamType !== 'iframe') {
+          streamUrl = extracted.streamUrl;
+          streamType = extracted.streamType;
+          chosenServerName = mirrorEntry.name;
+          mirrorEntry.streamUrl = extracted.streamUrl;
+          mirrorEntry.streamType = extracted.streamType;
+          mirrorEntry.isDefault = true;
+          if (Array.isArray(extracted.availableQualities) && extracted.availableQualities.length > 0) {
+            availableQualities = extracted.availableQualities;
           }
+          break;
         }
       } catch (err) {
-        console.warn(`[Ani-Chin] Gagal menyelesaikan server ${server.name}:`, err.message);
+        console.warn(`[Ani-Chin] Gagal menyelesaikan server ${mirrorEntry.name}:`, err.message);
       }
+    }
+
+    if (resolvedMirrors.length === 0 && ssrEmbedMatch?.[1]) {
+      resolvedMirrors.push({
+        id: 'anichin-default-embed',
+        name: 'Default',
+        label: 'Default',
+        embedUrl: ssrEmbedMatch[1],
+        type: 'iframe',
+        source: 'anichin',
+        isDefault: false
+      });
+    }
+
+    const fallbackMirror = firstWorkingEmbedMirror || resolvedMirrors.find(m => m.embedUrl);
+    if (!streamUrl && fallbackMirror) {
+      streamUrl = fallbackMirror.embedUrl;
+      streamType = fallbackMirror.type || 'iframe';
+      chosenServerName = fallbackMirror.name;
+      fallbackMirror.isDefault = true;
+    } else if (!streamUrl && resolvedMirrors[0]) {
+      // Resolusi darurat mirror pertama jika kandidat direct tidak memberi stream langsung
+      const firstMirror = resolvedMirrors[0];
+      try {
+        if (!firstMirror.embedUrl && firstMirror.hash) {
+          const srcRes = await this.resolveServerHash(firstMirror.hash, url);
+          if (srcRes && srcRes.url) {
+            firstMirror.embedUrl = srcRes.url;
+            firstMirror.type = srcRes.type || 'iframe';
+          }
+        }
+      } catch (_) {}
+      chosenServerName = firstMirror.name;
+      firstMirror.isDefault = true;
+      streamUrl = firstMirror.embedUrl || null;
+      streamType = firstMirror.type || 'iframe';
     }
 
     // Parse download packages dari downloadHtml
@@ -679,17 +922,128 @@ class AnichinService {
       streamType: streamType || 'hls',
       chosenServer: chosenServerName,
       availableServers: resolvedMirrors,
+      availableQualities,
       downloadOptions,
       source: 'anichin'
     };
   }
 
   /**
-   * 8. Pencarian Donghua di Ani-Chin
+   * Helper mengekstrak direct HLS/MP4 stream dan variasi kualitas dari embed URL atau hash Ani-Chin
+   */
+  async resolveServerEmbed(embedUrlOrPayload, serverName = '') {
+    let embedUrl = typeof embedUrlOrPayload === 'string' ? embedUrlOrPayload : '';
+    if (embedUrlOrPayload && typeof embedUrlOrPayload === 'object') {
+      embedUrl = embedUrlOrPayload.embedUrl || '';
+      serverName = serverName || embedUrlOrPayload.name || '';
+      if (!embedUrl && embedUrlOrPayload.hash) {
+        try {
+          const resolvedHash = await this.resolveServerHash(
+            embedUrlOrPayload.hash,
+            embedUrlOrPayload.refererUrl || ''
+          );
+          if (resolvedHash && resolvedHash.url) {
+            embedUrl = resolvedHash.url;
+          }
+        } catch (err) {
+          console.warn(`[Ani-Chin] Gagal resolve hash untuk ${serverName}:`, err.message);
+        }
+      }
+    }
+    if (!embedUrl) return null;
+    let streamUrl = null;
+    let streamType = 'iframe';
+    const availableQualities = [];
+
+    try {
+      // A. OK.ru direct HLS / MP4
+      if (/ok\.ru\/videoembed/i.test(embedUrl)) {
+        const okRes = await fetch(embedUrl, {
+          headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (okRes.ok) {
+          const okHtml = await okRes.text();
+          const optMatch = okHtml.match(/data-options="([^"]+)"/);
+          if (optMatch) {
+            const raw = optMatch[1].replace(/&quot;/g, '"');
+            const opt = JSON.parse(raw);
+            const meta = typeof opt.flashvars?.metadata === 'string' ? JSON.parse(opt.flashvars.metadata) : opt.flashvars?.metadata;
+            if (meta && Array.isArray(meta.videos)) {
+              const qMap = { full: '1080p', hd: '720p', sd: '480p', low: '360p', lowest: '240p', mobile: '144p' };
+              for (const v of meta.videos) {
+                if (v.url) {
+                  const qKey = qMap[v.name] || v.name;
+                  availableQualities.push({
+                    quality: qKey,
+                    label: `${qKey} (OK.ru)`,
+                    streamUrl: v.url,
+                    isDefault: false,
+                    streamType: 'direct'
+                  });
+                }
+              }
+            }
+            if (meta && meta.hlsManifestUrl) {
+              streamUrl = meta.hlsManifestUrl;
+              streamType = 'hls';
+            } else if (meta && Array.isArray(meta.videos) && meta.videos.length > 0) {
+              const best = meta.videos.find(v => v.name === 'full' || v.name === 'hd') || meta.videos[meta.videos.length - 1];
+              if (best && best.url) {
+                streamUrl = best.url;
+                streamType = 'direct';
+              }
+            }
+          }
+        }
+      }
+
+      // B. VidHide packed m3u8
+      if (!streamUrl && (/morencius\.com|vidhide/i.test(embedUrl))) {
+        const vhRes = await fetch(embedUrl, {
+          headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (vhRes.ok) {
+          const vhHtml = await vhRes.text();
+          const packedMatch = vhHtml.match(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?\.split\('\|'\)\)\)/);
+          if (packedMatch) {
+            const unpacked = this.unpackJs(packedMatch[0]);
+            if (unpacked) {
+              const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
+              if (m3u8Match) {
+                streamUrl = m3u8Match[0].replace(/&amp;/g, '&');
+                streamType = 'hls';
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(`[Ani-Chin] Gagal ekstrak direct stream untuk ${serverName}:`, err.message);
+    }
+
+    if (!streamUrl) {
+      streamUrl = embedUrl;
+      streamType = 'iframe';
+    }
+
+    return {
+      streamUrl,
+      streamType,
+      embedUrl,
+      server: serverName,
+      availableQualities
+    };
+  }
+
+  /**
+   * 8. Pencarian Donghua di Ani-Chin (/search?s=... + fallback API suggestions)
    */
   async search(query) {
-    if (!query) return [];
-    const url = `/?s=${encodeURIComponent(query)}`;
+    if (!query || !query.trim()) return [];
+    const cleanQuery = query.trim();
+    const url = `/search?s=${encodeURIComponent(cleanQuery)}`;
     const html = await this.fetchHtml(url);
 
     const results = [];
@@ -719,6 +1073,41 @@ class AnichinService {
         source: 'anichin',
         isDonghua: true
       });
+    }
+
+    // Fallback ke live search API jika HTML search tidak mengembalikan artikel
+    if (results.length === 0) {
+      try {
+        const sugRes = await this.safeFetch(`${this.baseUrl}/api/theme/search/suggestions?keyword=${encodeURIComponent(cleanQuery)}`, {
+          headers: { ...DEFAULT_HEADERS, 'Accept': 'application/json', 'Referer': this.baseUrl, 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        if (sugRes.ok) {
+          const sugData = await sugRes.json();
+          const sugHtml = sugData?.html || '';
+          const liRegex = /<li>\s*<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/li>/gi;
+          let lm;
+          while ((lm = liRegex.exec(sugHtml)) !== null) {
+            const href = lm[1];
+            const block = lm[2];
+            const imgM = block.match(/<img[^>]+src=['"]([^'"]+)['"]/i);
+            const titleM = block.match(/<span[^>]*class=['"][^'"]*post-title[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i) ||
+                           block.match(/alt=['"]([^'"]+)['"]/i);
+            const tText = this.cleanText((titleM ? titleM[1] : block).replace(/<[^>]+>/g, ''));
+            if (href && tText) {
+              results.push({
+                title: tText,
+                url: this.resolveUrl(href),
+                slug: this.extractSlug(href),
+                poster: this.resolveUrl(imgM ? imgM[1] : ''),
+                type: 'Donghua',
+                latestEpisode: 'Donghua',
+                source: 'anichin',
+                isDonghua: true
+              });
+            }
+          }
+        }
+      } catch (e) {}
     }
 
     return results;

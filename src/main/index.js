@@ -7,9 +7,13 @@ const otakudesuService = require('./otakudesuService');
 const kusonimeService = require('./kusonimeService');
 const anichinService = require('./anichinService');
 const idlixService = require('./idlixService');
+const lk21Service = require('./lk21Service');
 const { isDebugEnabled, debugLog } = require('./debugLogger');
 const bacakomikService = require('./bacakomikService');
 const komiktapService = require('./komiktapService');
+const comixService = require('./comixService');
+const doujindesuService = require('./doujindesuService');
+const nhentaiService = require('./nhentaiService');
 const downloadManager = require('./downloadManager');
 const extractorService = require('./extractorService');
 const aniSkipService = require('./aniSkipService');
@@ -55,6 +59,16 @@ async function createWindow() {
       requestHeaders['Origin'] = 'https://ok.ru';
     } else if (url.includes('ani-chin.id')) {
       requestHeaders['Referer'] = 'https://ani-chin.id/';
+    } else if (url.includes('assetsy.de')) {
+      requestHeaders['Referer'] = 'https://tv13.lk21official.cc/';
+    } else if (url.includes('abyssplayer.com') || url.includes('abyss.to')) {
+      const curRef = requestHeaders['Referer'] || requestHeaders['referer'] || '';
+      if (!curRef || curRef.startsWith('http://127.0.0.1') || curRef.startsWith('http://localhost')) {
+        requestHeaders['Referer'] = 'https://videonode.de/';
+      }
+    } else if (url.includes('mfw09.org')) {
+      requestHeaders['X-Embed-Origin'] = 'https://videonode.de';
+      requestHeaders['X-Embed-Referer'] = 'https://videonode.de/';
     } else if (url.includes('bacakomik.my') || url.includes('amatipolanyatirudesainnya') || url.includes('bukansiapasiapa')) {
       requestHeaders['Referer'] = 'https://bacakomik.my/';
     } else if (url.includes('komiktap.info') || url.includes('uqni.net')) {
@@ -71,7 +85,9 @@ async function createWindow() {
         delete responseHeaders[key];
       }
     }
-    responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+    if (!Object.keys(responseHeaders).some(k => k.toLowerCase() === 'access-control-allow-origin')) {
+      responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+    }
     callback({ cancel: false, responseHeaders });
   });
 
@@ -100,6 +116,14 @@ async function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
+  // Block ad popups from iframe embed players while allowing external YouTube trailer links
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
   // Forward download events to renderer
   downloadManager.onProgress((data) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -109,20 +133,28 @@ async function createWindow() {
 
   // Maximize / Unmaximize events
   mainWindow.on('maximize', () => {
-    mainWindow.webContents.send('window:state-changed', { isMaximized: true });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:state-changed', { isMaximized: true });
+    }
   });
 
   mainWindow.on('unmaximize', () => {
-    mainWindow.webContents.send('window:state-changed', { isMaximized: false });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:state-changed', { isMaximized: false });
+    }
   });
 
   // Fullscreen events
   mainWindow.on('enter-full-screen', () => {
-    mainWindow.webContents.send('window:fullscreen-changed', { isFullScreen: true });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:fullscreen-changed', { isFullScreen: true });
+    }
   });
 
   mainWindow.on('leave-full-screen', () => {
-    mainWindow.webContents.send('window:fullscreen-changed', { isFullScreen: false });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:fullscreen-changed', { isFullScreen: false });
+    }
   });
 
   // Handle close event for minimize to tray
@@ -403,6 +435,10 @@ ipcMain.handle('otakudesu:resolveStreamUrl', async (_event, embedUrl) => {
   return await otakudesuService.resolveStreamUrl(embedUrl);
 });
 
+ipcMain.handle('otakudesu:resolveMirrorServer', async (_event, payload) => {
+  return await otakudesuService.resolveMirrorServer(payload);
+});
+
 ipcMain.handle('otakudesu:getBatchDetails', async (_event, urlOrSlug) => {
   return await otakudesuService.getBatchDetails(urlOrSlug);
 });
@@ -443,6 +479,10 @@ ipcMain.handle('anichin:getAnimeDetail', async (_event, urlOrSlug) => {
 
 ipcMain.handle('anichin:getEpisodeStream', async (_event, urlOrSlug) => {
   return await anichinService.getEpisodeStream(urlOrSlug);
+});
+
+ipcMain.handle('anichin:resolveServer', async (_event, embedUrl, serverName) => {
+  return await anichinService.resolveServerEmbed(embedUrl, serverName);
 });
 
 ipcMain.handle('anichin:search', async (_event, query) => {
@@ -517,6 +557,57 @@ ipcMain.handle('idlix:getCurrentUser', async () => {
   return await idlixService.getCurrentUser();
 });
 
+// IPC Handlers: LK21 & Nontondrama Movie/Series Service
+ipcMain.handle('lk21:getHome', async () => {
+  return await lk21Service.getHome();
+});
+
+ipcMain.handle('lk21:getMovies', async (_event, options) => {
+  return await lk21Service.getMovies(options);
+});
+
+ipcMain.handle('lk21:getSeries', async (_event, options) => {
+  return await lk21Service.getSeries(options);
+});
+
+ipcMain.handle('lk21:getTrending', async (_event, options) => {
+  return await lk21Service.getTrending(options);
+});
+
+ipcMain.handle('lk21:getDetail', async (_event, slug, contentType) => {
+  return await lk21Service.getDetail(slug, contentType);
+});
+
+ipcMain.handle('lk21:search', async (_event, query) => {
+  return await lk21Service.search(query);
+});
+
+ipcMain.handle('lk21:getFilterOptions', () => {
+  return lk21Service.getFilterOptions();
+});
+
+ipcMain.handle('lk21:resolveStream', async (_event, slug, options) => {
+  try {
+    return await lk21Service.resolveStream(slug, options);
+  } catch (err) {
+    return {
+      error: true,
+      code: err.code || 'LK21_STREAM_ERROR',
+      message: err.message,
+      targetUrl: err.targetUrl || '',
+      embedParent: err.embedParent || '',
+      embedOrigin: err.embedOrigin || '',
+      serverName: err.serverName || '',
+      webUrl: err.webUrl || '',
+      servers: err.servers || []
+    };
+  }
+});
+
+ipcMain.handle('lk21:openVerification', async (_event, targetUrl, metaOrReferer) => {
+  return await lk21Service.openVerificationWindow(targetUrl, metaOrReferer);
+});
+
 
 // IPC Handler: Application Version
 ipcMain.handle('app:getVersion', () => {
@@ -580,6 +671,60 @@ ipcMain.handle('komiktap:getChapter', async (_event, slugOrUrl) => {
   return await komiktapService.getChapter(slugOrUrl);
 });
 
+// IPC Handlers: Comix.ws Integration (English Comic Source)
+ipcMain.handle('comix:getHome', async () => {
+  return await comixService.getHome();
+});
+ipcMain.handle('comix:getList', async (_event, options) => {
+  return await comixService.getList(options);
+});
+ipcMain.handle('comix:search', async (_event, query, page) => {
+  return await comixService.search(query, page);
+});
+ipcMain.handle('comix:getDetail', async (_event, slugOrUrl) => {
+  return await comixService.getDetail(slugOrUrl);
+});
+ipcMain.handle('comix:getChapter', async (_event, slugOrUrl) => {
+  return await comixService.getChapter(slugOrUrl);
+});
+ipcMain.handle('comix:openChallenge', async (_event, targetUrl) => {
+  return await comixService.openVerificationWindow(targetUrl);
+});
+
+// IPC Handlers: Doujindesu (18+ Comic Source)
+ipcMain.handle('doujindesu:getHome', async (_event, page) => {
+  return await doujindesuService.getHome(page);
+});
+ipcMain.handle('doujindesu:search', async (_event, query, page) => {
+  return await doujindesuService.search(query, page);
+});
+ipcMain.handle('doujindesu:getDetail', async (_event, slugOrUrl) => {
+  return await doujindesuService.getDetail(slugOrUrl);
+});
+ipcMain.handle('doujindesu:getChapter', async (_event, chapterUrlOrId) => {
+  return await doujindesuService.getChapter(chapterUrlOrId);
+});
+ipcMain.handle('doujindesu:openChallenge', async (_event, targetUrl) => {
+  return await doujindesuService.openVerificationWindow(targetUrl);
+});
+
+// IPC Handlers: NHentai (18+ Comic Source)
+ipcMain.handle('nhentai:getHome', async (_event, page) => {
+  return await nhentaiService.getHome(page);
+});
+ipcMain.handle('nhentai:search', async (_event, query, page) => {
+  return await nhentaiService.search(query, page);
+});
+ipcMain.handle('nhentai:getDetail', async (_event, slugOrUrl) => {
+  return await nhentaiService.getDetail(slugOrUrl);
+});
+ipcMain.handle('nhentai:getChapter', async (_event, chapterUrlOrId) => {
+  return await nhentaiService.getChapter(chapterUrlOrId);
+});
+ipcMain.handle('nhentai:openChallenge', async (_event, targetUrl) => {
+  return await nhentaiService.openVerificationWindow(targetUrl);
+});
+
 // IPC Handlers: Window Management
 ipcMain.handle('window:minimize', () => {
   if (mainWindow) mainWindow.minimize();
@@ -641,22 +786,39 @@ ipcMain.handle('settings:set-close-to-tray', (_event, enabled) => {
 });
 
 app.whenReady().then(async () => {
+  // Enable built-in Cloudflare 1.1.1.1 DNS-over-HTTPS for Chromium network requests
+  try {
+    if (typeof app.configureHostResolver === 'function') {
+      app.configureHostResolver({
+        enableBuiltInDns: true,
+        secureDnsMode: 'secure',
+        secureDnsServers: ['https://1.1.1.1/dns-query', 'https://cloudflare-dns.com/dns-query']
+      });
+    }
+  } catch (e) {
+    console.warn('Configure 1.1.1.1 DoH resolver warning:', e.message);
+  }
+
   if (isDebugEnabled()) {
     debugLog('App', 'Debug mode enabled (status and redacted API responses active)', {
       hasStoredAuthSession: idlixService.hasStoredAuthSession()
     });
   }
   await createWindow();
-  if (idlixService.hasStoredAuthSession()) {
-    idlixService.refreshSession().catch(() => {});
-  }
+  // Idlix session refresh is intentionally deferred until the user opens the Idlix backup source tab.
 });
 
 app.on('before-quit', () => {
+  lk21Service.destroy();
+  comixService.destroy();
+  doujindesuService.destroy();
   mediaServer.stop();
 });
 
 app.on('window-all-closed', () => {
+  lk21Service.destroy();
+  comixService.destroy();
+  doujindesuService.destroy();
   mediaServer.stop();
   if (process.platform !== 'darwin') {
     app.quit();

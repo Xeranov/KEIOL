@@ -107,6 +107,9 @@ app.whenReady().then(async () => {
     (async () => {
       const tabIdlix = document.getElementById('tabIdlix');
       tabIdlix.click();
+      await new Promise(r => setTimeout(r, 200));
+      const btnIdlixSource = document.getElementById('btnFilmSourceIdlix');
+      if (btnIdlixSource) btnIdlixSource.click();
       await new Promise(r => setTimeout(r, 400));
 
       const idlixSection = document.getElementById('idlixSection');

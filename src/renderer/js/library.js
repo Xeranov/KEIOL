@@ -31,6 +31,7 @@ class LibraryManager {
 
     // Tabs & Navigation
     this.activeNav = 'home'; // 'home' | 'playlist' | 'history' | 'web' | 'idlix' | 'downloads' | 'settings'
+    this.activeFilmSource = 'lk21'; // 'lk21' (primary) | 'idlix' (backup)
     this.tabHome = document.getElementById('tabHome');
     this.tabPlaylist = document.getElementById('tabPlaylist');
     this.tabHistory = document.getElementById('tabHistory');
@@ -233,8 +234,9 @@ class LibraryManager {
               await window.otakudesuManager.refreshCurrentSubTab();
             }
           } else if (this.activeNav === 'idlix') {
-            if (window.idlixManager && typeof window.idlixManager.loadCatalog === 'function') {
-              await window.idlixManager.loadCatalog(window.idlixManager.currentSubTab || 'all');
+            const activeMgr = this.activeFilmSource === 'idlix' ? window.idlixManager : window.lk21Manager;
+            if (activeMgr && typeof activeMgr.loadCatalog === 'function') {
+              await activeMgr.loadCatalog(activeMgr.currentSubTab || 'all');
             }
           } else if (this.activeNav === 'downloads') {
             if (window.otakudesuManager && typeof window.otakudesuManager.renderDedicatedDownloadsTab === 'function') {
@@ -582,6 +584,7 @@ class LibraryManager {
             try {
               localStorage.removeItem('vidplayer_watchlist');
               localStorage.removeItem('vidplayer_idlix_bookmarks');
+              localStorage.removeItem('vidplayer_lk21_bookmarks');
               window.dispatchEvent(new CustomEvent('vidplayer:watchlist-updated'));
               if (typeof this.renderPlaylistView === 'function') {
                 await this.renderPlaylistView();
@@ -956,7 +959,7 @@ class LibraryManager {
     if (btnNavPlaylist) btnNavPlaylist.classList.toggle('active', tabName === 'playlist' || tabName === 'history');
     document.querySelectorAll('.netflix-series-tab').forEach(t => t.classList.remove('active'));
 
-    // Buka otomatis dropdown menu jika tab induk diklik & kelola active state sub-menu
+    // Buka otomatis dropdown menu jika tab induk diklik & tutup otomatis saat pindah ke tab lain
     const dropdownAnime = document.getElementById('dropdownAnime');
     const dropdownIdlix = document.getElementById('dropdownIdlix');
     if (tabName === 'web') {
@@ -968,21 +971,30 @@ class LibraryManager {
         });
       }
       if (this.tabWeb) this.tabWeb.classList.add('dropdown-open');
-    } else if (dropdownAnime) {
-      dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+    } else {
+      if (dropdownAnime) {
+        dropdownAnime.classList.remove('open');
+        dropdownAnime.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+      }
+      if (this.tabWeb) this.tabWeb.classList.remove('dropdown-open');
     }
 
     if (tabName === 'idlix') {
       if (dropdownIdlix) {
         dropdownIdlix.classList.add('open');
-        const activeSub = (window.idlixManager && (window.idlixManager.currentSubTab || window.idlixManager.activeSub)) || 'all';
+        const activeMgr = this.activeFilmSource === 'idlix' ? window.idlixManager : window.lk21Manager;
+        const activeSub = (activeMgr && (activeMgr.currentSubTab || activeMgr.activeSub)) || 'all';
         dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => {
           b.classList.toggle('active', b.getAttribute('data-sub') === activeSub);
         });
       }
       if (this.tabIdlix) this.tabIdlix.classList.add('dropdown-open');
-    } else if (dropdownIdlix) {
-      dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+    } else {
+      if (dropdownIdlix) {
+        dropdownIdlix.classList.remove('open');
+        dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => b.classList.remove('active'));
+      }
+      if (this.tabIdlix) this.tabIdlix.classList.remove('dropdown-open');
     }
 
     // Sembunyikan semua section terlebih dahulu
@@ -1012,6 +1024,7 @@ class LibraryManager {
       this.searchQuery = '';
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
 
       if (this.libraryData && (this.libraryData.videos?.length > 0 || this.libraryData.series?.length > 0)) {
         this.render(currentNavSeq);
@@ -1026,6 +1039,7 @@ class LibraryManager {
       if (this.playlistSection) this.playlistSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
       await this.renderPlaylistTab();
     } else if (tabName === 'history') {
       this.activePlaylistSubTab = 'history';
@@ -1034,18 +1048,21 @@ class LibraryManager {
       if (this.playlistSection) this.playlistSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
       await this.renderPlaylistTab();
     } else if (tabName === 'web') {
       if (this.webSection) this.webSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabActivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
     } else if (tabName === 'idlix') {
       if (this.idlixSection) this.idlixSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
-      if (window.idlixManager) window.idlixManager.onTabActivated();
+      this.applyFilmSourceVisibility();
     } else if (tabName === 'downloads') {
       if (this.downloadsSection) this.downloadsSection.classList.remove('hidden');
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
       if (window.otakudesuManager) {
         window.otakudesuManager.onTabDeactivated();
         window.otakudesuManager.renderDedicatedDownloadsTab();
@@ -1054,6 +1071,7 @@ class LibraryManager {
       if (this.comicSection) this.comicSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
       if (window.comicManager) {
         window.comicManager.loadCatalog();
       }
@@ -1061,11 +1079,13 @@ class LibraryManager {
       if (this.settingsSection) this.settingsSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
       await this.renderSettingsTab();
     } else if (tabName === 'search') {
       if (this.searchSection) this.searchSection.classList.remove('hidden');
       if (window.otakudesuManager) window.otakudesuManager.onTabDeactivated();
       if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
     }
 
     // State preservation: Kembalikan posisi scroll tab tujuan
@@ -1109,7 +1129,9 @@ class LibraryManager {
         for (const [slug, entry] of Object.entries(onlineHistory)) {
           if (!entry) continue;
           const isIdlix = entry.source === 'idlix' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('idlix://')) || slug.startsWith('idlix:');
-          const isSeries = isIdlix ? (!!entry.episodeObj || (entry.mediaObj && entry.mediaObj.contentType === 'tv_series')) : true;
+          const isLk21 = entry.source === 'lk21' || (entry.lastEpisodeUrl && entry.lastEpisodeUrl.startsWith('lk21://')) || slug.startsWith('lk21:');
+          const isFilm = isIdlix || isLk21;
+          const isSeries = isFilm ? (!!entry.episodeObj || (entry.mediaObj && (entry.mediaObj.contentType === 'tv_series' || entry.mediaObj.isSeries))) : true;
           const curTime = entry.currentTime || 0;
           const dur = entry.duration || 0;
           const pct = dur > 0 ? Math.min(100, Math.round((curTime / dur) * 100)) : 0;
@@ -1118,11 +1140,11 @@ class LibraryManager {
                             (slug && slug.includes('anichin'));
           items.push({
             id: slug,
-            source: isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime'),
-            type: isIdlix ? (isSeries ? 'series' : 'movie') : 'anime',
+            source: isLk21 ? 'lk21' : (isIdlix ? 'idlix' : (isAnichin ? 'anichin' : 'anime')),
+            type: isFilm ? (isSeries ? 'series' : 'movie') : 'anime',
             title: entry.animeTitle || entry.mediaObj?.title || slug,
             episodeTitle: entry.lastEpisodeTitle || (isSeries ? 'Episode' : 'Film'),
-            poster: entry.poster || (entry.mediaObj?.posterPath ? `https://image.tmdb.org/t/p/w500${entry.mediaObj.posterPath}` : null),
+            poster: entry.poster || (entry.mediaObj?.posterPath ? (entry.mediaObj.posterPath.startsWith('http') ? entry.mediaObj.posterPath : `https://image.tmdb.org/t/p/w500${entry.mediaObj.posterPath}`) : null),
             currentTime: curTime,
             duration: dur,
             progressPercent: pct,
@@ -1135,9 +1157,14 @@ class LibraryManager {
 
       // Build Wishlist items: items in progress OR bookmarked
       let idlixBookmarks = [];
+      let lk21Bookmarks = [];
       try {
         const saved = JSON.parse(localStorage.getItem('vidplayer_idlix_bookmarks') || '[]');
         if (Array.isArray(saved)) idlixBookmarks = saved;
+      } catch (e) {}
+      try {
+        const savedLk = JSON.parse(localStorage.getItem('vidplayer_lk21_bookmarks') || '[]');
+        if (Array.isArray(savedLk)) lk21Bookmarks = savedLk;
       } catch (e) {}
 
       // Explicit watchlist (items bookmarked from catalog even if never played)
@@ -1148,17 +1175,19 @@ class LibraryManager {
       } catch (e) {}
 
       // Track existing IDs from watch history
-      const existingHistoryIds = new Set(items.map(i => String(i.id).replace(/^idlix:/, '')));
+      const existingHistoryIds = new Set(items.map(i => String(i.id).replace(/^(idlix|lk21):/, '')));
 
       // For every item in explicitWatchlist that has never been played, add to items list
       for (const wItem of explicitWatchlist) {
-        const cleanId = String(wItem.id).replace(/^idlix:/, '');
+        const cleanId = String(wItem.id).replace(/^(idlix|lk21):/, '');
         if (!existingHistoryIds.has(cleanId)) {
           const isSeries = wItem.type === 'series' || wItem.contentType === 'tv_series';
+          const wSource = wItem.source || 'idlix';
+          const prefix = wSource === 'lk21' ? 'lk21:' : 'idlix:';
           items.push({
-            id: String(wItem.id).startsWith('idlix:') ? String(wItem.id) : `idlix:${wItem.id}`,
+            id: /^(idlix|lk21):/.test(String(wItem.id)) ? String(wItem.id) : `${prefix}${wItem.id}`,
             cleanId: cleanId,
-            source: wItem.source || 'idlix',
+            source: wSource,
             title: wItem.title,
             type: isSeries ? 'series' : 'movie',
             isSeries,
@@ -1181,8 +1210,8 @@ class LibraryManager {
 
       const wishlistItems = items.filter(i => {
         const inProgress = !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90;
-        const cleanId = String(i.id).replace(/^idlix:/, '');
-        const isBookmarked = idlixBookmarks.includes(cleanId) || explicitWatchlist.some(w => String(w.id).replace(/^idlix:/, '') === cleanId);
+        const cleanId = String(i.id).replace(/^(idlix|lk21):/, '');
+        const isBookmarked = idlixBookmarks.includes(cleanId) || lk21Bookmarks.includes(cleanId) || explicitWatchlist.some(w => String(w.id).replace(/^(idlix|lk21):/, '') === cleanId);
         if (isBookmarked) i.isBookmarked = true;
         return inProgress || isBookmarked;
       });
@@ -1211,7 +1240,7 @@ class LibraryManager {
 
     if (elAll) elAll.textContent = items.length;
     if (elProg) elProg.textContent = items.filter(i => !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90).length;
-    if (elIdlix) elIdlix.textContent = items.filter(i => i.source === 'idlix').length;
+    if (elIdlix) elIdlix.textContent = items.filter(i => i.source === 'idlix' || i.source === 'lk21').length;
     if (elAnime) elAnime.textContent = items.filter(i => i.source === 'anime' || i.source === 'anichin' || i.isAnichin).length;
     if (elLocal) elLocal.textContent = items.filter(i => i.source === 'local').length;
   }
@@ -1235,7 +1264,7 @@ class LibraryManager {
     if (filter === 'in_progress') {
       list = list.filter(i => !i.completed && (i.currentTime > 5 || i.progressPercent > 0) && i.progressPercent < 90);
     } else if (filter === 'idlix') {
-      list = list.filter(i => i.source === 'idlix');
+      list = list.filter(i => i.source === 'idlix' || i.source === 'lk21');
     } else if (filter === 'anime') {
       list = list.filter(i => i.source === 'anime' || i.source === 'anichin' || i.isAnichin);
     } else if (filter === 'local') {
@@ -1298,8 +1327,11 @@ class LibraryManager {
     if (isDonghua) {
       sourceLabel = 'DONGHUA';
       sourceBadgeClass = 'badge-donghua';
+    } else if (item.source === 'lk21') {
+      sourceLabel = item.type === 'movie' ? 'LK21 • FILM' : 'LK21 • SERIES';
+      sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
     } else if (item.source === 'idlix') {
-      sourceLabel = item.type === 'movie' ? 'FILM' : 'SERIAL TV';
+      sourceLabel = item.type === 'movie' ? 'IDLIX • FILM' : 'IDLIX • SERIES';
       sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
     } else if (item.source === 'local') {
       sourceLabel = 'LOKAL';
@@ -1409,8 +1441,11 @@ class LibraryManager {
     if (isDonghua) {
       sourceLabel = 'DONGHUA';
       sourceBadgeClass = 'badge-donghua';
+    } else if (item.source === 'lk21') {
+      sourceLabel = item.type === 'movie' ? 'LK21 • FILM' : 'LK21 • SERIES';
+      sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
     } else if (item.source === 'idlix') {
-      sourceLabel = item.type === 'movie' ? 'FILM' : 'SERIAL TV';
+      sourceLabel = item.type === 'movie' ? 'IDLIX • FILM' : 'IDLIX • SERIES';
       sourceBadgeClass = item.type === 'movie' ? 'badge-movie' : 'badge-series';
     } else if (item.source === 'local') {
       sourceLabel = 'LOKAL';
@@ -1488,7 +1523,24 @@ class LibraryManager {
         episodes: [{ name: item.episodeTitle, path: item.filePath }]
       };
       this.playEpisode(series, item.filePath, item.currentTime);
+    } else if (item.source === 'lk21') {
+      this.switchFilmSource('lk21', false);
+      this.switchNavTab('idlix');
+      if (window.lk21Manager) {
+        const slug = item.slug || item.rawEntry?.mediaObj?.slug || (item.id ? String(item.id).replace(/^lk21:/, '') : '');
+        const isSeries = item.type === 'series' || item.rawEntry?.mediaObj?.contentType === 'tv_series' || item.rawEntry?.mediaObj?.isSeries;
+        const media = item.rawEntry?.mediaObj || {
+          id: slug,
+          slug,
+          title: item.title,
+          poster: item.poster,
+          contentType: isSeries ? 'tv_series' : 'movie',
+          isSeries
+        };
+        await window.lk21Manager.openDetail(media);
+      }
     } else if (item.source === 'idlix') {
+      this.switchFilmSource('idlix', false);
       this.switchNavTab('idlix');
       if (window.idlixManager) {
         const id = item.rawEntry?.seriesId || item.rawEntry?.mediaObj?.id || (item.id ? String(item.id).replace('idlix:', '') : '');
@@ -1671,7 +1723,7 @@ class LibraryManager {
       });
     });
 
-    // Idlix dropdown sub-tab buttons
+    // Film & Series dropdown sub-tab buttons (routed to active film source: LK21 or Idlix)
     const idlixSubBtns = dropdownIdlix ? dropdownIdlix.querySelectorAll('.sidebar-sub-btn') : [];
     idlixSubBtns.forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -1679,24 +1731,34 @@ class LibraryManager {
         idlixSubBtns.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const sub = btn.getAttribute('data-sub') || 'all';
-        if (window.idlixManager) {
-          window.idlixManager.closeDetail();
-          window.idlixManager.switchSubTab(sub);
+        const activeMgr = this.activeFilmSource === 'idlix' ? window.idlixManager : window.lk21Manager;
+        if (activeMgr) {
+          activeMgr.closeDetail();
+          activeMgr.switchSubTab(sub);
         }
         this.switchNavTab('idlix');
       });
     });
 
-    // Idlix sidebar genre filter
+    // Film & Series sidebar genre filter (routed to active film source)
     const selectGenre = document.getElementById('selectIdlixGenre');
     if (selectGenre) {
       selectGenre.addEventListener('change', (e) => {
         this.switchNavTab('idlix');
-        if (window.idlixManager && typeof window.idlixManager.handleGenreSelect === 'function') {
-          window.idlixManager.handleGenreSelect(e.target.value);
+        const activeMgr = this.activeFilmSource === 'idlix' ? window.idlixManager : window.lk21Manager;
+        if (activeMgr && typeof activeMgr.handleGenreSelect === 'function') {
+          activeMgr.handleGenreSelect(e.target.value);
         }
       });
     }
+
+    // Film & Series source switcher buttons (LK21 Utama vs Idlix Backup)
+    document.getElementById('btnFilmSourceLk21')?.addEventListener('click', () => {
+      this.switchFilmSource('lk21', true);
+    });
+    document.getElementById('btnFilmSourceIdlix')?.addEventListener('click', () => {
+      this.switchFilmSource('idlix', true);
+    });
 
     // Beranda Promo Explore links
     const btnHomeExploreAnime = document.getElementById('btnExploreAnime') || document.getElementById('btnHomeExploreAnime');
@@ -1731,12 +1793,102 @@ class LibraryManager {
     if (btnHomeExploreIdlix) {
       btnHomeExploreIdlix.addEventListener('click', (e) => {
         e.preventDefault();
-        if (window.idlixManager) {
-          window.idlixManager.closeDetail();
-          window.idlixManager.switchSubTab('all');
+        this.switchFilmSource('lk21', false);
+        if (window.lk21Manager) {
+          window.lk21Manager.closeDetail();
+          window.lk21Manager.switchSubTab('all');
         }
         this.switchNavTab('idlix');
       });
+    }
+  }
+
+  switchFilmSource(source, activateIfVisible = true) {
+    const normalized = source === 'idlix' ? 'idlix' : 'lk21';
+    this.activeFilmSource = normalized;
+
+    const btnLk21 = document.getElementById('btnFilmSourceLk21');
+    const btnIdlix = document.getElementById('btnFilmSourceIdlix');
+    const subtitle = document.getElementById('filmSourceSubtitle');
+
+    if (btnLk21) {
+      btnLk21.classList.toggle('active', normalized === 'lk21');
+      btnLk21.setAttribute('aria-selected', String(normalized === 'lk21'));
+    }
+    if (btnIdlix) {
+      btnIdlix.classList.toggle('active', normalized === 'idlix');
+      btnIdlix.setAttribute('aria-selected', String(normalized === 'idlix'));
+    }
+    if (subtitle) {
+      subtitle.textContent = normalized === 'lk21'
+        ? 'Sumber aktif: LK21 (Utama)'
+        : 'Sumber aktif: Idlix (Backup)';
+    }
+
+    const dropdownIdlix = document.getElementById('dropdownIdlix');
+    if (dropdownIdlix) {
+      const activeMgr = normalized === 'idlix' ? window.idlixManager : window.lk21Manager;
+      const activeSub = (activeMgr && (activeMgr.currentSubTab || activeMgr.activeSub)) || 'all';
+      dropdownIdlix.querySelectorAll('.sidebar-sub-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-sub') === activeSub);
+      });
+    }
+
+    if (activateIfVisible && this.activeNav === 'idlix') {
+      this.applyFilmSourceVisibility();
+    }
+  }
+
+  applyFilmSourceVisibility() {
+    const isIdlix = this.activeFilmSource === 'idlix';
+
+    const lk21Billboard = document.getElementById('lk21Billboard');
+    const lk21Dynamic = document.getElementById('lk21DynamicContainer');
+    const lk21Detail = document.getElementById('lk21DetailContainer');
+
+    const idlixAccountBar = document.getElementById('idlixAccountBar');
+    const idlixBillboard = document.getElementById('idlixBillboard');
+    const idlixDynamic = document.getElementById('idlixDynamicContainer');
+    const idlixDetail = document.getElementById('idlixDetailContainer');
+
+    if (isIdlix) {
+      if (window.lk21Manager) window.lk21Manager.onTabDeactivated();
+      lk21Billboard?.classList.add('hidden');
+      lk21Dynamic?.classList.add('hidden');
+      lk21Detail?.classList.add('hidden');
+
+      idlixAccountBar?.classList.remove('hidden');
+      if (window.idlixManager?.isDetailOpen) {
+        idlixDetail?.classList.remove('hidden');
+        idlixDynamic?.classList.add('hidden');
+        idlixBillboard?.classList.add('hidden');
+      } else {
+        idlixDetail?.classList.add('hidden');
+        idlixDynamic?.classList.remove('hidden');
+        if (window.idlixManager?.billboardContent && !window.idlixManager?.searchQuery && !window.idlixManager?.isMediaGridActive) {
+          idlixBillboard?.classList.remove('hidden');
+        }
+      }
+      if (window.idlixManager) window.idlixManager.onTabActivated();
+    } else {
+      if (window.idlixManager) window.idlixManager.onTabDeactivated();
+      idlixAccountBar?.classList.add('hidden');
+      idlixBillboard?.classList.add('hidden');
+      idlixDynamic?.classList.add('hidden');
+      idlixDetail?.classList.add('hidden');
+
+      if (window.lk21Manager?.isDetailOpen) {
+        lk21Detail?.classList.remove('hidden');
+        lk21Dynamic?.classList.add('hidden');
+        lk21Billboard?.classList.add('hidden');
+      } else {
+        lk21Detail?.classList.add('hidden');
+        lk21Dynamic?.classList.remove('hidden');
+        if (window.lk21Manager?.billboardItems?.length > 0 && !window.lk21Manager?.searchQuery && !window.lk21Manager?.isMediaGridActive && !window.lk21Manager?.currentGenre) {
+          lk21Billboard?.classList.remove('hidden');
+        }
+      }
+      if (window.lk21Manager) window.lk21Manager.onTabActivated();
     }
   }
 
@@ -1847,37 +1999,30 @@ class LibraryManager {
       }
     }
 
-    // 3. Film & Series Promo Slider (Idlix)
+    // 3. Film & Series Promo Slider (Primary Source: LK21 — Idlix tetap terisolasi hingga tabnya dibuka)
     if (sliderIdlix) {
       try {
-        let idlixItems = [];
-        if (window.idlixManager && window.idlixManager.cacheTrending && window.idlixManager.cacheTrending.length > 0) {
-          idlixItems = window.idlixManager.cacheTrending.slice(0, 10);
-        }
-        if (idlixItems.length === 0 && window.electronAPI && typeof window.electronAPI.idlixGetTrending === 'function') {
-          const res = await window.electronAPI.idlixGetTrending();
-          if (Array.isArray(res)) idlixItems = res.slice(0, 10);
-          else if (Array.isArray(res?.data)) idlixItems = res.data.slice(0, 10);
-          else if (Array.isArray(res?.results)) idlixItems = res.results.slice(0, 10);
+        let filmItems = [];
+        if (window.electronAPI && typeof window.electronAPI.lk21GetHome === 'function') {
+          const homeRes = await window.electronAPI.lk21GetHome();
+          filmItems = (homeRes?.featured || homeRes?.trending || homeRes?.movies || []).slice(0, 10);
         }
 
-        if (idlixItems.length > 0) {
+        if (filmItems.length > 0) {
           if (navSeq !== null && this._navSequence !== navSeq) return;
           if (this.activeNav !== 'home') return;
           sliderIdlix.innerHTML = '';
-          if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
-            idlixItems.forEach(item => {
-              const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.isSeries;
-              const card = window.idlixManager.createMediaCard(item, isSeries);
+          if (window.lk21Manager && typeof window.lk21Manager.createMediaCard === 'function') {
+            filmItems.forEach(item => {
+              const isSeries = Boolean(item.isSeries || item.contentType === 'tv_series' || item.numberOfSeasons !== undefined);
+              const card = window.lk21Manager.createMediaCard(item, isSeries);
               sliderIdlix.appendChild(card);
             });
           } else {
-            sliderIdlix.innerHTML = idlixItems.map(item => {
-              const isSeries = item.contentType === 'tv_series' || item.numberOfSeasons !== undefined || item.type === 'tv' || item.isSeries;
-              const posterUrl = item.posterPath
-                ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`)
-                : (item.poster || 'styles/placeholder-poster.png');
-              const ratingNum = item.voteAverage ? parseFloat(item.voteAverage).toFixed(1) : (item.rating || '-');
+            sliderIdlix.innerHTML = filmItems.map(item => {
+              const isSeries = Boolean(item.isSeries || item.contentType === 'tv_series' || item.numberOfSeasons !== undefined);
+              const posterUrl = item.poster || item.posterPath || 'styles/placeholder-poster.png';
+              const ratingNum = item.voteAverage ? parseFloat(item.voteAverage).toFixed(1) : '-';
               const rating = ratingNum !== '-' ? `★ ${ratingNum}` : '★ -';
               const quality = item.quality || 'HD';
               const metaText = isSeries ? 'Serial TV' : 'Film';
@@ -1886,7 +2031,8 @@ class LibraryManager {
                   <div class="idlix-poster-wrap">
                     <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
                     <div class="idlix-badge-rating">${rating}</div>
-                    <div class="idlix-badge-quality">${quality}</div>
+                    <div class="idlix-badge-quality">${this.escapeHtml(quality)}</div>
+                    <span class="film-source-badge is-lk21">LK21</span>
                   </div>
                   <div class="idlix-card-info">
                     <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
@@ -1899,16 +2045,16 @@ class LibraryManager {
             }).join('');
             sliderIdlix.querySelectorAll('.home-promo-card').forEach(card => {
               card.addEventListener('click', () => {
-                const id = card.getAttribute('data-id');
-                const slug = card.getAttribute('data-slug');
+                const slug = card.getAttribute('data-slug') || card.getAttribute('data-id');
+                this.switchFilmSource('lk21', false);
                 this.switchNavTab('idlix');
-                if (window.idlixManager) window.idlixManager.openDetail({ id, slug });
+                if (window.lk21Manager) window.lk21Manager.openDetail({ id: slug, slug });
               });
             });
           }
         }
       } catch (err) {
-        console.warn('Error loading home idlix promo:', err);
+        console.warn('Error loading home LK21 promo:', err);
       }
     }
 
@@ -1935,6 +2081,8 @@ class LibraryManager {
 
   initGlobalSearch() {
     this.searchSection = document.getElementById('searchSection');
+    this.searchHistoryDropdown = document.getElementById('searchHistoryDropdown');
+    this.searchHistoryKey = 'keiol_search_history';
     this.searchQueryDisplay = document.getElementById('searchHeaderQuery') || document.getElementById('searchQueryDisplay');
     this.searchStatusText = document.getElementById('searchHeaderSubtitle') || document.getElementById('searchStatusText');
     this.searchResultsContainer = document.getElementById('searchContentBody') || document.getElementById('searchResultsContainer');
@@ -1983,11 +2131,20 @@ class LibraryManager {
     // Input Search Handling
     let searchDebounce = null;
     if (this.inputSearchAnime) {
+      this.inputSearchAnime.addEventListener('focus', () => {
+        this.showSearchHistoryDropdown();
+      });
+
+      this.inputSearchAnime.addEventListener('click', () => {
+        this.showSearchHistoryDropdown();
+      });
+
       this.inputSearchAnime.addEventListener('input', (e) => {
         const query = (e.target.value || '').trim();
         if (this.btnClearGlobalSearch) {
           this.btnClearGlobalSearch.classList.toggle('hidden', !query);
         }
+        this.showSearchHistoryDropdown(query);
         clearTimeout(searchDebounce);
         if (!query) {
           if (this.activeNav === 'search') {
@@ -1997,7 +2154,7 @@ class LibraryManager {
         }
         searchDebounce = setTimeout(() => {
           if (query.length >= 2) {
-            this.executeGlobalSearch(query);
+            this.executeGlobalSearch(query, { saveHistory: true });
           }
         }, 350);
       });
@@ -2007,11 +2164,28 @@ class LibraryManager {
           clearTimeout(searchDebounce);
           const query = (this.inputSearchAnime.value || '').trim();
           if (query.length >= 1) {
-            this.executeGlobalSearch(query);
+            this.hideSearchHistoryDropdown();
+            this.executeGlobalSearch(query, { saveHistory: true });
           }
+        } else if (e.key === 'Escape') {
+          this.hideSearchHistoryDropdown();
         }
       });
     }
+
+    if (this.searchHistoryDropdown) {
+      this.searchHistoryDropdown.addEventListener('mousedown', (e) => {
+        // Prevent input blur before click handlers inside dropdown execute
+        e.preventDefault();
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      const titlebarCenter = document.getElementById('titlebarCenter');
+      if (titlebarCenter && !titlebarCenter.contains(e.target)) {
+        this.hideSearchHistoryDropdown();
+      }
+    });
 
     if (this.btnClearGlobalSearch) {
       this.btnClearGlobalSearch.addEventListener('click', () => {
@@ -2019,9 +2193,137 @@ class LibraryManager {
           this.inputSearchAnime.value = '';
         }
         this.btnClearGlobalSearch.classList.add('hidden');
+        this.showSearchHistoryDropdown('');
         this.switchNavTab('home');
       });
     }
+  }
+
+  getSearchHistory() {
+    try {
+      const raw = localStorage.getItem(this.searchHistoryKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map(item => (typeof item === 'string' ? { query: item, timestamp: Date.now() } : item))
+        .filter(item => item && typeof item.query === 'string' && item.query.trim().length > 0);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  saveSearchHistory(query) {
+    const clean = (query || '').trim();
+    if (clean.length < 2) return;
+    try {
+      const existing = this.getSearchHistory().filter(
+        item => item.query.toLowerCase() !== clean.toLowerCase()
+      );
+      existing.unshift({ query: clean, timestamp: Date.now() });
+      const trimmed = existing.slice(0, 15);
+      localStorage.setItem(this.searchHistoryKey, JSON.stringify(trimmed));
+      if (this.searchHistoryDropdown && !this.searchHistoryDropdown.classList.contains('hidden')) {
+        this.renderSearchHistoryDropdown((this.inputSearchAnime?.value || '').trim());
+      }
+    } catch (e) {}
+  }
+
+  removeSearchHistoryItem(query) {
+    const target = (query || '').trim().toLowerCase();
+    try {
+      const next = this.getSearchHistory().filter(
+        item => item.query.toLowerCase() !== target
+      );
+      localStorage.setItem(this.searchHistoryKey, JSON.stringify(next));
+      this.renderSearchHistoryDropdown((this.inputSearchAnime?.value || '').trim());
+    } catch (e) {}
+  }
+
+  clearSearchHistory() {
+    try {
+      localStorage.removeItem(this.searchHistoryKey);
+      this.hideSearchHistoryDropdown();
+    } catch (e) {}
+  }
+
+  showSearchHistoryDropdown(filterText = null) {
+    if (!this.searchHistoryDropdown) return;
+    const text = filterText !== null ? filterText : (this.inputSearchAnime?.value || '').trim();
+    this.renderSearchHistoryDropdown(text);
+  }
+
+  hideSearchHistoryDropdown() {
+    if (this.searchHistoryDropdown) {
+      this.searchHistoryDropdown.classList.add('hidden');
+    }
+  }
+
+  renderSearchHistoryDropdown(filterText = '') {
+    if (!this.searchHistoryDropdown) return;
+    const allItems = this.getSearchHistory();
+    const filter = (filterText || '').trim().toLowerCase();
+    const items = filter
+      ? allItems.filter(item => item.query.toLowerCase().includes(filter))
+      : allItems;
+
+    if (items.length === 0) {
+      this.searchHistoryDropdown.innerHTML = '';
+      this.searchHistoryDropdown.classList.add('hidden');
+      return;
+    }
+
+    this.searchHistoryDropdown.innerHTML = `
+      <div class="search-history-header">
+        <span>Riwayat Pencarian</span>
+        <button type="button" class="search-history-clear-all" id="btnClearAllSearchHistory" title="Hapus semua riwayat pencarian">Hapus Semua</button>
+      </div>
+      <div class="search-history-list">
+        ${items.map(item => `
+          <div class="search-history-item" role="option">
+            <button type="button" class="search-history-select-btn" data-query="${this.escapeHtml(item.query)}">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>
+              </svg>
+              <span class="search-history-query-text">${this.escapeHtml(item.query)}</span>
+            </button>
+            <button type="button" class="search-history-delete-btn" data-query="${this.escapeHtml(item.query)}" title="Hapus riwayat ini" aria-label="Hapus ${this.escapeHtml(item.query)}">&times;</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    this.searchHistoryDropdown.classList.remove('hidden');
+
+    const clearBtn = this.searchHistoryDropdown.querySelector('#btnClearAllSearchHistory');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.clearSearchHistory();
+      });
+    }
+
+    this.searchHistoryDropdown.querySelectorAll('.search-history-select-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const q = btn.getAttribute('data-query') || '';
+        if (!q) return;
+        if (this.inputSearchAnime) {
+          this.inputSearchAnime.value = q;
+        }
+        if (this.btnClearGlobalSearch) {
+          this.btnClearGlobalSearch.classList.remove('hidden');
+        }
+        this.hideSearchHistoryDropdown();
+        this.executeGlobalSearch(q, { saveHistory: true });
+      });
+    });
+
+    this.searchHistoryDropdown.querySelectorAll('.search-history-delete-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const q = btn.getAttribute('data-query') || '';
+        this.removeSearchHistoryItem(q);
+      });
+    });
   }
 
   applySearchFilter(filter) {
@@ -2033,7 +2335,13 @@ class LibraryManager {
     if (this.searchBlockComic) this.searchBlockComic.style.display = (filter === 'all' || filter === 'comic') ? '' : 'none';
   }
 
-  async executeGlobalSearch(query) {
+  async executeGlobalSearch(query, options = {}) {
+    if (options && options.saveHistory) {
+      const currentVal = (this.inputSearchAnime?.value || '').trim();
+      if (!currentVal || currentVal === query.trim()) {
+        this.saveSearchHistory(query);
+      }
+    }
     this.switchNavTab('search');
     if (this.searchQueryDisplay) this.searchQueryDisplay.textContent = `"${query}"`;
     if (this.searchStatusText) this.searchStatusText.textContent = 'Mencari di seluruh video lokal, anime, donghua, film, dan series...';
@@ -2091,31 +2399,60 @@ class LibraryManager {
       return [];
     })();
 
-    const pIdlix = (async () => {
-      try {
-        if (window.electronAPI && typeof window.electronAPI.idlixSearch === 'function') {
-          const res = await window.electronAPI.idlixSearch(query);
-          return Array.isArray(res) ? res : (res?.results || []);
-        }
-      } catch (e) {
-        console.warn('Idlix search error:', e);
+    const pFilmCombined = (async () => {
+      const tasks = [];
+      if (window.electronAPI && typeof window.electronAPI.lk21Search === 'function') {
+        tasks.push(
+          window.electronAPI.lk21Search(query)
+            .then(res => (Array.isArray(res?.results) ? res.results : []).map(i => ({ ...i, source: 'lk21' })))
+            .catch(e => { console.warn('LK21 search error:', e); return []; })
+        );
       }
-      return [];
+      if (window.electronAPI && typeof window.electronAPI.idlixSearch === 'function') {
+        tasks.push(
+          window.electronAPI.idlixSearch(query)
+            .then(res => (Array.isArray(res) ? res : (res?.results || [])).map(i => ({ ...i, source: 'idlix' })))
+            .catch(e => { console.warn('Idlix search error:', e); return []; })
+        );
+      }
+      if (tasks.length === 0) return [];
+      const [lk21Items = [], idlixItems = []] = await Promise.all(tasks);
+      return [...lk21Items, ...idlixItems];
     })();
 
     const pComic = (async () => {
       try {
+        const tasks = [];
         if (window.electronAPI && typeof window.electronAPI.bacakomikSearch === 'function') {
-          const res = await window.electronAPI.bacakomikSearch(query);
-          return Array.isArray(res) ? res : (res?.items || []);
+          tasks.push(
+            window.electronAPI.bacakomikSearch(query)
+              .then(res => (Array.isArray(res) ? res : (res?.items || [])))
+              .catch(e => { console.warn('BacaKomik search error:', e); return []; })
+          );
         }
+        if (window.electronAPI && typeof window.electronAPI.comixSearch === 'function') {
+          tasks.push(
+            window.electronAPI.comixSearch(query)
+              .then(res => (Array.isArray(res) ? res : (res?.items || [])))
+              .catch(e => { console.warn('Comix search error:', e); return []; })
+          );
+        }
+        if (tasks.length === 0) return [];
+        const [bacaItems = [], comixItems = []] = await Promise.all(tasks);
+        const merged = [];
+        const maxLen = Math.max(bacaItems.length, comixItems.length);
+        for (let i = 0; i < maxLen; i++) {
+          if (bacaItems[i]) merged.push(bacaItems[i]);
+          if (comixItems[i]) merged.push(comixItems[i]);
+        }
+        return merged;
       } catch (e) {
-        console.warn('BacaKomik search error:', e);
+        console.warn('Comic search error:', e);
       }
       return [];
     })();
 
-    const [localRes, animeRes, donghuaRes, idlixRes, comicRes] = await Promise.all([pLocal, pAnime, pDonghua, pIdlix, pComic]);
+    const [localRes, animeRes, donghuaRes, idlixRes, comicRes] = await Promise.all([pLocal, pAnime, pDonghua, pFilmCombined, pComic]);
 
     const moviesRes = idlixRes.filter(i => i.type === 'movie' || (!i.type && !i.isSeries));
     const seriesRes = idlixRes.filter(i => i.type === 'tv' || i.type === 'series' || i.isSeries);
@@ -2239,72 +2576,44 @@ class LibraryManager {
 
     if (this.gridMoviesSearch && moviesRes.length > 0) {
       this.gridMoviesSearch.innerHTML = '';
-      if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
-        moviesRes.forEach(item => {
-          const card = window.idlixManager.createMediaCard(item, false);
-          this.gridMoviesSearch.appendChild(card);
-        });
-      } else {
-        this.gridMoviesSearch.innerHTML = moviesRes.map(item => {
-          const posterUrl = item.posterPath ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`) : (item.poster || 'styles/placeholder-poster.png');
-          return `
-            <div class="idlix-card netflix-card search-card-idlix" data-id="${this.escapeHtml(String(item.id || item.slug || ''))}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
-              <div class="idlix-poster-wrap">
-                <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
-                <span class="card-ep-badge">Film</span>
-              </div>
-              <div class="idlix-card-info">
-                <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
-              </div>
-            </div>
-          `;
-        }).join('');
-        this.gridMoviesSearch.querySelectorAll('.search-card-idlix').forEach(c => {
-          c.addEventListener('click', () => {
-            const id = c.getAttribute('data-id');
+      moviesRes.forEach(item => {
+        if (item.source === 'lk21' && window.lk21Manager && typeof window.lk21Manager.createMediaCard === 'function') {
+          const card = window.lk21Manager.createMediaCard(item, false);
+          card.addEventListener('click', () => {
+            this.switchFilmSource('lk21', false);
             this.switchNavTab('idlix');
-            if (window.idlixManager) {
-              const found = moviesRes.find(m => String(m.id) === id || m.slug === id);
-              if (found) window.idlixManager.openDetail(found);
-            }
-          });
-        });
-      }
+          }, true);
+          this.gridMoviesSearch.appendChild(card);
+        } else if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
+          const card = window.idlixManager.createMediaCard(item, false);
+          card.addEventListener('click', () => {
+            this.switchFilmSource('idlix', false);
+            this.switchNavTab('idlix');
+          }, true);
+          this.gridMoviesSearch.appendChild(card);
+        }
+      });
     }
 
     if (this.gridSeriesSearch && seriesRes.length > 0) {
       this.gridSeriesSearch.innerHTML = '';
-      if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
-        seriesRes.forEach(item => {
-          const card = window.idlixManager.createMediaCard(item, true);
-          this.gridSeriesSearch.appendChild(card);
-        });
-      } else {
-        this.gridSeriesSearch.innerHTML = seriesRes.map(item => {
-          const posterUrl = item.posterPath ? (item.posterPath.startsWith('http') ? item.posterPath : `https://image.tmdb.org/t/p/w500${item.posterPath}`) : (item.poster || 'styles/placeholder-poster.png');
-          return `
-            <div class="idlix-card netflix-card search-card-idlix" data-id="${this.escapeHtml(String(item.id || item.slug || ''))}" tabindex="0" role="article" aria-label="${this.escapeHtml(item.title || '')}">
-              <div class="idlix-poster-wrap">
-                <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(item.title || '')}" class="idlix-poster-img" loading="lazy" onerror="this.src='styles/placeholder-poster.png'">
-                <span class="card-ep-badge">Serial TV</span>
-              </div>
-              <div class="idlix-card-info">
-                <h4 class="idlix-card-title card-title-text" title="${this.escapeHtml(item.title || '')}">${this.escapeHtml(item.title || '')}</h4>
-              </div>
-            </div>
-          `;
-        }).join('');
-        this.gridSeriesSearch.querySelectorAll('.search-card-idlix').forEach(c => {
-          c.addEventListener('click', () => {
-            const id = c.getAttribute('data-id');
+      seriesRes.forEach(item => {
+        if (item.source === 'lk21' && window.lk21Manager && typeof window.lk21Manager.createMediaCard === 'function') {
+          const card = window.lk21Manager.createMediaCard(item, true);
+          card.addEventListener('click', () => {
+            this.switchFilmSource('lk21', false);
             this.switchNavTab('idlix');
-            if (window.idlixManager) {
-              const found = seriesRes.find(s => String(s.id) === id || s.slug === id);
-              if (found) window.idlixManager.openDetail(found);
-            }
-          });
-        });
-      }
+          }, true);
+          this.gridSeriesSearch.appendChild(card);
+        } else if (window.idlixManager && typeof window.idlixManager.createMediaCard === 'function') {
+          const card = window.idlixManager.createMediaCard(item, true);
+          card.addEventListener('click', () => {
+            this.switchFilmSource('idlix', false);
+            this.switchNavTab('idlix');
+          }, true);
+          this.gridSeriesSearch.appendChild(card);
+        }
+      });
     }
 
     if (this.gridComicSearch && comicRes.length > 0) {

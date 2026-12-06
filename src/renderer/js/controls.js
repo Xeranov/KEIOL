@@ -132,6 +132,14 @@ class ControlsManager {
     this.btnQualityDirect = document.getElementById('btnQualityDirect');
     this.qualityDirectBadgeText = document.getElementById('qualityDirectBadgeText');
 
+    this.btnSettingsServer = document.getElementById('btnSettingsServer');
+    this.settingsCurrentServerText = document.getElementById('settingsCurrentServerText');
+    this.btnBackFromServer = document.getElementById('btnBackFromServer');
+    this.settingsServerView = document.getElementById('settingsServerView');
+    this.serverOptionsList = document.getElementById('serverOptionsList');
+    this.btnServerDirect = document.getElementById('btnServerDirect');
+    this.serverDirectBadgeText = document.getElementById('serverDirectBadgeText');
+
     this.btnSettingsAutoSkip = document.getElementById('btnSettingsAutoSkip');
     this.settingsAutoSkipStatus = document.getElementById('settingsAutoSkipStatus');
     this.btnSkipIntroOverlay = document.getElementById('btnSkipIntroOverlay');
@@ -158,6 +166,7 @@ class ControlsManager {
     this.initAutoSkipIntro();
     this.updateSkipIntroDuration(this.skipIntroDuration);
     this.initQualityControls();
+    this.initServerControls();
     this.initAutohide();
     this.initPlayerEvents();
     this.initStats();
@@ -609,6 +618,19 @@ class ControlsManager {
       });
     }
 
+    if (this.btnSettingsServer) {
+      this.btnSettingsServer.addEventListener('click', () => {
+        this.renderServerOptions();
+        this.showSubView(this.settingsServerView);
+      });
+    }
+
+    if (this.btnBackFromServer) {
+      this.btnBackFromServer.addEventListener('click', () => {
+        this.showSubView(this.settingsMainView);
+      });
+    }
+
     if (this.btnSettingsAutoSkip) {
       this.btnSettingsAutoSkip.addEventListener('click', () => {
         this.toggleAutoSkipIntro();
@@ -617,7 +639,13 @@ class ControlsManager {
 
     // Close settings when clicking outside
     window.addEventListener('click', (e) => {
-      if (!this.settingsMenu.contains(e.target) && e.target !== this.btnSettings && e.target !== this.btnSpeedQuick) {
+      if (
+        !this.settingsMenu.contains(e.target) &&
+        !this.btnSettings.contains(e.target) &&
+        !this.btnSpeedQuick.contains(e.target) &&
+        !(this.btnQualityDirect && this.btnQualityDirect.contains(e.target)) &&
+        !(this.btnServerDirect && this.btnServerDirect.contains(e.target))
+      ) {
         this.closeSettings();
       }
     });
@@ -786,6 +814,12 @@ class ControlsManager {
     }, 1200);
   }
 
+  openSettings() {
+    if (this.settingsMenu) {
+      this.settingsMenu.classList.remove('hidden');
+    }
+  }
+
   toggleSettings() {
     if (this.settingsMenu.classList.contains('hidden')) {
       this.showSubView(this.settingsMainView);
@@ -812,7 +846,8 @@ class ControlsManager {
       this.settingsSubView,
       this.settingsSeekView,
       this.settingsBrightnessView,
-      this.settingsQualityView
+      this.settingsQualityView,
+      this.settingsServerView
     ].forEach(v => {
       if (v) v.classList.add('hidden');
     });
@@ -823,6 +858,12 @@ class ControlsManager {
     if (this.btnQualityDirect) {
       this.btnQualityDirect.addEventListener('click', (e) => {
         e.stopPropagation();
+        const isOpen = this.settingsMenu && !this.settingsMenu.classList.contains('hidden') &&
+          this.settingsQualityView && !this.settingsQualityView.classList.contains('hidden');
+        if (isOpen) {
+          this.closeSettings();
+          return;
+        }
         this.renderQualityOptions();
         this.showSubView(this.settingsQualityView);
         this.openSettings();
@@ -831,6 +872,8 @@ class ControlsManager {
 
     window.addEventListener('player:qualitiesupdated', (e) => {
       const { availableQualities, currentQuality } = e.detail;
+      this.cachedQualities = Array.isArray(availableQualities) ? availableQualities : [];
+      this.cachedQuality = currentQuality || 'Auto';
       const displayQuality = currentQuality || 'Auto';
       if (this.settingsCurrentQualityText) {
         this.settingsCurrentQualityText.textContent = displayQuality;
@@ -876,7 +919,9 @@ class ControlsManager {
   renderQualityOptions() {
     if (!this.qualityOptionsList) return;
     this.qualityOptionsList.innerHTML = '';
-    const qualities = this.player.availableQualities || [];
+    const qualities = (this.player.availableQualities && this.player.availableQualities.length > 0)
+      ? this.player.availableQualities
+      : (this.cachedQualities || []);
 
     if (qualities.length === 0) {
       this.qualityOptionsList.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 12px;">Hanya resolusi default / lokal</div>';
@@ -895,10 +940,100 @@ class ControlsManager {
       btn.addEventListener('click', async () => {
         this.closeSettings();
         this.showToast(`Mengubah kualitas ke ${q.quality}...`);
-        await this.player.switchQuality(q.streamUrl, q.quality);
+        await this.player.switchQuality(q.streamUrl, q.quality, q);
       });
 
       this.qualityOptionsList.appendChild(btn);
+    });
+  }
+
+  initServerControls() {
+    if (this.btnServerDirect) {
+      this.btnServerDirect.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = this.settingsMenu && !this.settingsMenu.classList.contains('hidden') &&
+          this.settingsServerView && !this.settingsServerView.classList.contains('hidden');
+        if (isOpen) {
+          this.closeSettings();
+          return;
+        }
+        this.renderServerOptions();
+        this.showSubView(this.settingsServerView);
+        this.openSettings();
+      });
+    }
+
+    window.addEventListener('player:serversupdated', (e) => {
+      const { availableServers, currentServer } = e.detail || {};
+      this.cachedServers = Array.isArray(availableServers) ? availableServers : [];
+      this.cachedServer = currentServer || '';
+      const hasServers = Array.isArray(availableServers) && availableServers.length > 0;
+      const displayServer = currentServer || (hasServers ? availableServers[0].name : 'Auto');
+      const shortServer = displayServer.replace(/\s*\([^)]*\)/, '').trim() || 'Server';
+
+      if (this.settingsCurrentServerText) {
+        this.settingsCurrentServerText.textContent = displayServer;
+      }
+      if (this.serverDirectBadgeText) {
+        this.serverDirectBadgeText.textContent = shortServer;
+      }
+      if (this.btnSettingsServer) {
+        this.btnSettingsServer.classList.toggle('hidden', !hasServers);
+      }
+      if (this.btnServerDirect) {
+        this.btnServerDirect.classList.toggle('hidden', !hasServers);
+      }
+    });
+
+    window.addEventListener('player:serverchanged', (e) => {
+      const { server } = e.detail || {};
+      const displayServer = server || 'Auto';
+      const shortServer = displayServer.replace(/\s*\([^)]*\)/, '').trim() || 'Server';
+      if (this.settingsCurrentServerText) {
+        this.settingsCurrentServerText.textContent = displayServer;
+      }
+      if (this.serverDirectBadgeText) {
+        this.serverDirectBadgeText.textContent = shortServer;
+      }
+      this.showToast(`Server aktif: ${displayServer}`);
+    });
+  }
+
+  renderServerOptions() {
+    if (!this.serverOptionsList) return;
+    this.serverOptionsList.innerHTML = '';
+    const servers = (this.player.availableServers && this.player.availableServers.length > 0)
+      ? this.player.availableServers
+      : (this.cachedServers || []);
+
+    if (servers.length === 0) {
+      this.serverOptionsList.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 12px;">Tidak ada server alternatif tersedia</div>';
+      return;
+    }
+
+    const srcKey = this.player.remoteStreamOptions?.source || 'anime';
+    const rankedList = window.ServerAffinityHelper
+      ? window.ServerAffinityHelper.rankServers(srcKey, servers)
+      : servers;
+
+    rankedList.forEach(srv => {
+      const isCurrent = (this.player.currentServer && this.player.currentServer === srv.name) ||
+        (!this.player.currentServer && srv.isDefault);
+      const btn = document.createElement('button');
+      btn.className = `quality-option-btn ${isCurrent ? 'active' : ''}`;
+      const recBadge = srv.isRecommended ? '<span class="server-affinity-badge">Lancar</span>' : '';
+      btn.innerHTML = `
+        <span>${srv.label || srv.name}${recBadge}</span>
+        ${isCurrent ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>' : ''}
+      `;
+
+      btn.addEventListener('click', async () => {
+        this.closeSettings();
+        this.showToast(`Menghubungkan ke server ${srv.name}...`);
+        await this.player.switchServer(srv);
+      });
+
+      this.serverOptionsList.appendChild(btn);
     });
   }
 
