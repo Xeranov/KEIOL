@@ -1,7 +1,7 @@
 {
   "name": "keiol",
   "productName": "KEIOL",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "KEIOL - Modern Desktop Video Player & Anime Streaming Hub",
   "main": "src/main/index.js",
   "scripts": {
@@ -76,7 +76,8 @@
       {
         "provider": "github",
         "owner": "Xeranov",
-        "repo": "KEIOL"
+        "repo": "KEIOL",
+        "releaseType": "release"
       }
     ]
   }

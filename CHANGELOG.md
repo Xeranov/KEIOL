@@ -4,6 +4,20 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.4.0] - 2026-12-09
+
+### Ditambahkan (Added)
+- **Rilis Perdana KEIOL Mobile v1.0.0 (Android APK)**:
+  - Aplikasi Android lengkap dengan paritas fitur Desktop untuk **Film & Series Streaming**, **Online Anime & Video Streaming Hub**, dan **Perpustakaan Komik / Manga Reader**.
+  - **Navigasi & Preferensi Streaming**: Tab **Film & Serial** menjadi beranda utama pertama diikuti **Anime**, **Komik**, dan **Profile**; server bawaan Film menggunakan mode cepat dengan opsi ubah server default manual di Pengaturan, Detail, dan Pemutar.
+  - **Pembaca Komik Interaktif dengan Zoom**: Dukungan *pinch-to-zoom*, *double-tap zoom*, *panning*, serta tombol kontrol zoom untuk mode Webtoon maupun Manga.
+  - **Isolasi Ketat Mode & Histori 18+**: Riwayat baca pada mode khusus (18+) tersimpan terpisah dan hanya tampil di dalam tab tersebut tanpa mencemari riwayat standar atau halaman Profil.
+  - **Built-in DNS-over-HTTPS (1.1.1.1) & Server Media Lokal**: Bypass pemblokiran DNS langsung di aplikasi Android bersama dukungan proxy HLS/gambar dan dialog verifikasi interaktif.
+- **Rilis Terpadu Multi-Platform**:
+  - Rilis resmi kini membangun dan menyertakan installer Windows Desktop (`.exe`) dan paket Android (`.apk`) secara bersamaan.
+
+---
+
 ## [2.2.2] - 2026-12-02
 
 ### Ditambahkan (Added)

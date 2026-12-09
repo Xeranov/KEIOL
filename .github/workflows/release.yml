@@ -29,8 +29,48 @@ jobs:
       - name: Run Core Tests
         run: node src/test/verify.js
 
-      - name: Build & Publish Release
+      - name: Setup Java 17 (Android)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build Mobile Android APK (.apk)
+        working-directory: mobile
+        shell: pwsh
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx cap sync android
+          Push-Location android
+          .\gradlew.bat assembleDebug --no-daemon
+          Pop-Location
+          $mobilePkg = Get-Content package.json | ConvertFrom-Json
+          $mobileVer = $mobilePkg.version
+          $apkOut = "KEIOL-Mobile-$mobileVer.apk"
+          Copy-Item -Path "android\app\build\outputs\apk\debug\app-debug.apk" -Destination $apkOut -Force
+          Write-Output "APK_PATH=mobile/$apkOut" >> $env:GITHUB_ENV
+
+      - name: Build & Publish Desktop Release (.exe)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --publish always
+
+      - name: Attach APK & Finalize GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag -or -not $tag.StartsWith("v")) {
+            $pkg = Get-Content package.json | ConvertFrom-Json
+            $tag = "v$($pkg.version)"
+          }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "KEIOL $tag" --notes-file CHANGELOG.md
+          }
+          gh release upload $tag "$env:APK_PATH" --clobber
+          gh release edit $tag --draft=false --title "KEIOL $tag"
 

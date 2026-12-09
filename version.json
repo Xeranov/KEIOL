@@ -1,11 +1,13 @@
 {
   "name": "KEIOL",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "minSupportedVersion": "1.0.1",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.3.0 menghadirkan sumber utama baru untuk Film & Series Streaming (1080p & multi-server), ekspansi Perpustakaan Komik, DNS-over-HTTPS resolver, serta penyempurnaan UI subtab sidebar.",
-  "releaseDate": "2026-12-06",
-  "changelog": "- Film & Series Streaming (Multi-Sumber): Penambahan sumber utama baru dengan switcher Sumber Utama vs Backup, pemilih server di halaman detail & kontrol player, dukungan kualitas hingga 1080p, dan jendela verifikasi keamanan interaktif tanpa mengganggu sumber cadangan.\n- Anime & Donghua Streaming: Peningkatan fallback server, perbaikan parsing katalog & episode, serta penambahan DNS-over-HTTPS (DoH) resolver untuk koneksi lebih stabil.\n- Perpustakaan Komik / Manga Reader: Ekspansi sumber katalog & kategori bacaan baru dengan proteksi akses, peningkatan UI reader, navigasi chapter, dan filter pencarian.\n- Pemutar & Kontrol Player: Pemilih server langsung di bar kontrol player, dukungan proxy embed terisolasi dengan pemblokiran popup, dan perbaikan responsivitas kontrol.\n- Penyempurnaan UI & Navigasi: Subtab Anime & Film otomatis terbuka saat tab dibuka dan otomatis tertutup saat berpindah tab lain, sinkronisasi filter genre antar sumber Film & Series, serta dukungan fokus keyboard.",
+  "forceUpdateMessage": "Pembaruan v2.4.0 merilis KEIOL Mobile v1.0.0 untuk Android (.apk) bersamaan dengan aplikasi Desktop (.exe), dilengkapi zoom pembaca komik, histori 18+ terisolasi, navigasi Film utama, serta pilihan server streaming default.",
+  "releaseDate": "2026-12-09",
+  "changelog": "- Rilis Perdana KEIOL Mobile v1.0.0 (Android APK): Membawa seluruh fitur Desktop ke Android dengan pemutar video gestur layar penuh, dukungan universal HLS, pengunduhan offline, dan Built-in DoH Proxy (1.1.1.1).\n- Film & Series Streaming: Urutan tab mengutamakan Film & Serial sebagai beranda utama, server streaming bawaan diatur ke mode cepat dengan opsi ubah server default manual di Pengaturan, Detail, dan Pemutar.\n- Perpustakaan Komik / Manga Reader: Dukungan pinch-to-zoom, double-tap zoom, panning halus pada mode Webtoon & Manga, serta histori baca mode khusus (18+) yang terisolasi ketat hanya di dalam tab terkait.\n- Rilis Terpadu (EXE + APK): Paket rilis GitHub kini menyertakan installer Windows Desktop (.exe) dan Android APK (.apk).",
   "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.3.0/KEIOL-Setup-2.3.0.exe"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.4.0/KEIOL-Setup-2.4.0.exe",
+  "mobileVersion": "1.0.0",
+  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.4.0/KEIOL-Mobile-1.0.0.apk"
 }
