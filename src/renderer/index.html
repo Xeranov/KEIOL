@@ -1220,18 +1220,49 @@
                 </div>
                 <div>
                   <h3 class="settings-card-title">Pembaruan &amp; Versi KEIOL</h3>
-                  <p class="settings-card-desc">Cek ketersediaan versi terbaru secara langsung dari GitHub.</p>
+                  <p class="settings-card-desc">Cek ketersediaan versi terbaru melalui server privat KEIOL Cloudflare.</p>
                 </div>
               </div>
               <div class="settings-card-body">
                 <div class="setting-row app-version-row">
                   <div>
                     <span class="app-version-label">Versi Terpasang:</span>
-                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v2.1.0</strong>
+                    <strong id="lblSettingsAppVersion" class="app-version-tag">KEIOL v2.4.0</strong>
                   </div>
                   <button id="btnCheckUpdateManual" class="btn-primary">Cek Pembaruan</button>
                 </div>
                 <div id="settingsUpdateFeedback" class="update-feedback-msg hidden"></div>
+              </div>
+            </div>
+
+            <!-- Card 6B: KEIOL License Status -->
+            <div class="settings-card">
+              <div class="settings-card-header">
+                <div class="settings-card-icon">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#e50914">
+                    <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="settings-card-title">Lisensi &amp; Perangkat KEIOL</h3>
+                  <p class="settings-card-desc">Terikat maksimal 1 perangkat per License Key.</p>
+                </div>
+              </div>
+              <div class="settings-card-body">
+                <div class="setting-row" style="margin-bottom: 10px;">
+                  <span>Status Lisensi:</span>
+                  <span id="lblLicenseBadge" class="license-status-badge is-locked">MEMERIKSA</span>
+                </div>
+                <div style="font-size: 13px; color: #d4d4d4; line-height: 1.6; margin-bottom: 12px;">
+                  <div>Username: <strong id="lblLicenseUsername" style="color: #ffffff;">-</strong></div>
+                  <div>Key: <code id="lblLicenseKeyHint">-</code></div>
+                  <div>Perangkat: <span id="lblLicenseDevice">-</span></div>
+                </div>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  <button type="button" id="btnLicenseVerifyNow" class="btn-primary">Verifikasi Lisensi</button>
+                  <button type="button" id="btnLicenseLogout" class="btn-secondary" style="color: #fca5a5;">Keluar Lisensi</button>
+                </div>
+                <div id="settingsLicenseFeedback" class="update-feedback-msg hidden"></div>
               </div>
             </div>
 
@@ -2697,6 +2728,41 @@
     </div>
   </div>
 
+  <!-- KEIOL Desktop License Gate Overlay -->
+  <div id="licenseGateOverlay" class="license-gate-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="desktopLicenseTitle">
+    <div class="license-gate-card">
+      <div class="license-gate-brand">
+        <div class="license-gate-mark">K</div>
+        <div>
+          <h1 id="desktopLicenseTitle" class="license-gate-title">Aktivasi Lisensi KEIOL</h1>
+          <p class="license-gate-subtitle">Maksimal 1 perangkat per License Key</p>
+        </div>
+      </div>
+      <p class="license-gate-desc">
+        Masukkan Username dan License Key yang diberikan admin untuk membuka akses KEIOL Desktop.
+      </p>
+      <div id="desktopLicenseError" class="license-gate-error hidden" role="alert"></div>
+      <form id="desktopLicenseForm" class="license-gate-form">
+        <div>
+          <label for="desktopLicenseUsername" class="license-field-label">Username</label>
+          <input id="desktopLicenseUsername" type="text" class="license-field-input" required minlength="3" maxlength="32" autocomplete="username" placeholder="Contoh: budi_01" />
+        </div>
+        <div>
+          <label for="desktopLicenseKey" class="license-field-label">License Key</label>
+          <input id="desktopLicenseKey" type="text" class="license-field-input license-key-input" required autocomplete="off" spellcheck="false" placeholder="KEIOL-XXXXX-XXXXX-XXXXX-XXXXX" />
+        </div>
+        <button type="submit" id="btnDesktopLicenseSubmit" class="license-submit-btn">Aktifkan Lisensi</button>
+      </form>
+      <div class="license-device-box">
+        <div class="license-device-meta">
+          <div class="license-device-label">ID Perangkat</div>
+          <div id="desktopLicenseDeviceId" class="license-device-value">Memuat...</div>
+        </div>
+        <button type="button" id="btnDesktopCopyDeviceId" class="btn-secondary" style="min-height: 44px; padding: 0 12px;">Salin</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/hls.min.js"></script>
   <script src="js/player.js"></script>
   <script src="js/subtitleManager.js"></script>
@@ -2708,6 +2774,7 @@
   <script src="js/idlix.js"></script>
   <script src="js/lk21.js"></script>
   <script src="js/comicManager.js"></script>
+  <script src="js/licenseGate.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

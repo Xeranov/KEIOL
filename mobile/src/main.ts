@@ -22,13 +22,41 @@ import {
   saveDefaultFilmServer,
 } from './storage/themeManager';
 import { showToast } from './components/toast';
+import { ensureMobileLicensed, showLicenseGateBlocking, showMobileUpdateModal } from './components/licenseGate';
+import { mobileLicenseService } from './services/licenseService';
 import { ServerOption } from './types';
 import { App } from '@capacitor/app';
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   // Apply saved theme accent & resolve local HTTP proxy server port
   applyAccentColor(getSavedAccentHex());
   initLocalServerPort().catch(() => {});
+
+  // Enforce KEIOL single-device License Gate before unlocking app views
+  await ensureMobileLicensed();
+
+  const lockAppWithGate = (reason?: string) => {
+    if (mobilePlayer.isOpen()) mobilePlayer.close();
+    if (comicReader.isOpen()) comicReader.close();
+    filmSeriesService.closeActiveSessions();
+    showLicenseGateBlocking(reason || 'Lisensi tidak aktif. Silakan masuk kembali.').catch(() => {});
+  };
+
+  mobileLicenseService.startHeartbeat((info) => {
+    lockAppWithGate(info.message);
+  });
+
+  window.addEventListener('keiol-license-revoked', (ev: Event) => {
+    const detail = (ev as CustomEvent)?.detail;
+    lockAppWithGate(detail?.message);
+  });
+
+  // Check Mobile APK updates via Cloudflare Worker silently
+  mobileLicenseService.checkMobileUpdate().then((upd) => {
+    if (upd.hasUpdate) {
+      showMobileUpdateModal(upd);
+    }
+  }).catch(() => {});
 
   // Initialize Global UI Components
   initTopBar();
@@ -88,6 +116,12 @@ document.addEventListener('DOMContentLoaded', () => {
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) {
       filmSeriesService.closeActiveSessions();
+    } else {
+      mobileLicenseService.verifySession().then((res) => {
+        if (!res.licensed) {
+          lockAppWithGate(res.message);
+        }
+      }).catch(() => {});
     }
   });
 

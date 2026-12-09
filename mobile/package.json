@@ -1,6 +1,6 @@
 {
   "name": "keiol-mobile",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "KEIOL Mobile - Netflix-Style Streaming & Comic Reader with YouTube Premium Controls",
   "private": true,
   "type": "module",

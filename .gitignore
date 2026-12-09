@@ -24,6 +24,7 @@ watch_history.json
 library_config.json
 image.png
 *.mp4
+!cloudflare-worker/public/media/*.mp4
 *.mkv
 *.avi
 *.mov
@@ -75,3 +76,7 @@ Thumbs.db
 
 # Test artifacts
 src/test/clickthrough_report.json
+
+# Cloudflare Wrangler local state & build cache
+.wrangler/
+**/.wrangler/

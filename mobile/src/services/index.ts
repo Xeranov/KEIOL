@@ -14,3 +14,4 @@ export { default as aniSkipService, aniSkipService as aniSkip } from './aniSkipS
 export { default as historyStorage, historyStorage as history } from './historyStorage';
 export { default as downloadManager, downloadManager as downloads } from './downloadManager';
 export { keiolBridge } from './keiolBridge';
+export { mobileLicenseService } from './licenseService';

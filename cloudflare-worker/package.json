@@ -1,0 +1,20 @@
+{
+  "name": "keiol-license-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KEIOL License, Single-Device Binding, Update Manifest, and Private Release Delivery on Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute keiol-licenses-db --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute keiol-licenses-db --remote --file=./schema.sql",
+    "gen:keys": "node ./scripts/generate-keys.mjs",
+    "setup:secrets": "node ./scripts/provision-machine-secrets.mjs",
+    "admin:password": "node ./scripts/set-admin-password.mjs",
+    "test": "node --test ./test/worker.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

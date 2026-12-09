@@ -1,0 +1,17 @@
+{
+  "name": "keiol-remotion-showcase",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remotion video generator for KEIOL Desktop & Mobile Video Player hero showcase",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render:video": "remotion render src/index.jsx KeiolShowcase ../cloudflare-worker/public/media/keiol-showcase.mp4 --codec=h264 --crf=22 --pixel-format=yuv420p --browser-executable=\"C:/Program Files/Google/Chrome/Application/chrome.exe\"",
+    "render:poster": "remotion still src/index.jsx KeiolShowcase ../cloudflare-worker/public/media/keiol-poster.jpg --frame=175 --image-format=jpeg --jpeg-quality=88 --browser-executable=\"C:/Program Files/Google/Chrome/Application/chrome.exe\""
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "^4.0.286",
+    "@remotion/cli": "^4.0.286"
+  }
+}

@@ -24,6 +24,8 @@ import { comixService } from '../services/comixService';
 import { doujindesuService } from '../services/doujindesuService';
 import { nhentaiService } from '../services/nhentaiService';
 import { keiolBridge } from '../services/keiolBridge';
+import { mobileLicenseService } from '../services/licenseService';
+import { showMobileUpdateModal } from '../components/licenseGate';
 import { openIdlixLoginModal } from './filmSeriesView';
 import { openDetailSheet } from '../components/detailSheet';
 import { comicReader } from '../reader/comicReader';
@@ -757,8 +759,36 @@ async function renderSettingsTab(container: HTMLElement, rootContainer: HTMLElem
   const savedComicMode = localStorage.getItem('keiol_setting_comic_mode') || 'longstrip';
   const savedAccent = getSavedAccentHex();
   const subSettings = subtitleSettingsManager.getSettings();
+  const licenseSession = mobileLicenseService.getStoredSession();
+  const devIdentity = await mobileLicenseService.getDeviceIdentity().catch(() => ({
+    deviceId: '-',
+    deviceName: 'Android',
+    appVersion: '1.0.0'
+  }));
 
   container.innerHTML = `
+    <!-- Section 0: KEIOL License & Updates (Cloudflare) -->
+    <div style="background: #1b1b1b; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div style="font-size: 14px; font-weight: 800; color: #FFFFFF;">Lisensi &amp; Pembaruan KEIOL</div>
+        <span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: rgba(34,197,94,0.16); color: #86EFAC; border: 1px solid rgba(34,197,94,0.4);">
+          ${licenseSession ? 'AKTIF (1 PERANGKAT)' : 'BELUM AKTIF'}
+        </span>
+      </div>
+      <div style="font-size: 12.5px; color: #D4D4D4; line-height: 1.5;">
+        <div>Username: <strong style="color: #FFFFFF;">${escapeHtml(licenseSession?.username || '-')}</strong></div>
+        <div>Kunci: <code style="color: #D4D4D4;">${escapeHtml(licenseSession?.keyHint || '-')}</code></div>
+        <div>Perangkat: ${escapeHtml(devIdentity.deviceName)} | Versi: v${escapeHtml(devIdentity.appVersion)}</div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+        <button id="btn-mob-check-update" class="action-btn primary" style="flex: 1; min-width: 140px; min-height: 44px; font-size: 12.5px;">Cek Pembaruan</button>
+        <button id="btn-mob-verify-license" class="action-btn secondary" style="flex: 1; min-width: 130px; min-height: 44px; font-size: 12.5px;">Verifikasi Lisensi</button>
+      </div>
+      <button id="btn-mob-logout-license" class="action-btn secondary" style="width: 100%; min-height: 44px; font-size: 12.5px; color: #FCA5A5; border: 1px solid rgba(239,68,68,0.4);">
+        Keluar dari Lisensi Ini
+      </button>
+    </div>
+
     <!-- Section 1: Player & Reader Settings -->
     <div style="background: #1b1b1b; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 14px;">
       <div style="font-size: 14px; font-weight: 800; color: #FFFFFF;">Pemutar Video &amp; Pembaca</div>
@@ -963,10 +993,53 @@ async function renderSettingsTab(container: HTMLElement, rootContainer: HTMLElem
     </div>
 
     <!-- App Version Footer -->
-    <div style="text-align: center; font-size: 12px; color: #808080; padding-top: 4px;">
-      KEIOL Mobile v2.3.0 • Universal Media &amp; Comic Client
+    <div style="text-align: center; font-size: 12px; color: #B3B3B3; padding-top: 4px;">
+      KEIOL Mobile v${escapeHtml(devIdentity.appVersion)} | Universal Media &amp; Comic Client
     </div>
   `;
+
+  // Bind KEIOL License & Cloudflare Update buttons
+  container.querySelector('#btn-mob-check-update')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa...';
+    try {
+      const upd = await mobileLicenseService.checkMobileUpdate();
+      if (upd.hasUpdate) {
+        showMobileUpdateModal(upd);
+      } else {
+        showToast(`KEIOL Mobile sudah versi terbaru (v${upd.currentVersion})`, 'success');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memeriksa pembaruan', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Cek Pembaruan';
+    }
+  });
+
+  container.querySelector('#btn-mob-verify-license')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = 'Memverifikasi...';
+    try {
+      const res = await mobileLicenseService.verifySession();
+      if (res.licensed) {
+        showToast(res.offlineGrace ? 'Lisensi aktif (mode offline sementara)' : 'Lisensi terverifikasi aktif di Cloudflare', 'success');
+      } else {
+        showToast(res.message || 'Lisensi tidak valid', 'error');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Verifikasi Lisensi';
+    }
+  });
+
+  container.querySelector('#btn-mob-logout-license')?.addEventListener('click', async () => {
+    const ok = window.confirm('Keluar dari lisensi KEIOL di aplikasi ini? Catatan: key tetap terikat ke perangkat ini sampai direset admin.');
+    if (!ok) return;
+    await mobileLicenseService.logout();
+  });
 
   // Apply live subtitle preview
   const previewEl = container.querySelector('#settings-subtitle-preview') as HTMLElement | null;
@@ -1116,6 +1189,7 @@ async function renderSettingsTab(container: HTMLElement, rootContainer: HTMLElem
     bookmarksStorage.clear();
     await downloadManager.clearAllDownloads();
     await filmSeriesService.logout().catch(() => {});
+    await mobileLicenseService.logout().catch(() => {});
     resetAllAppPreferences();
     subtitleSettingsManager.resetToDefaults();
     await keiolBridge.clearAppCache().catch(() => {});

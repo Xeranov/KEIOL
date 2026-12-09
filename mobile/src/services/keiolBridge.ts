@@ -55,8 +55,23 @@ export interface DownloadComicResult {
   totalBytes: number;
 }
 
+export interface DeviceIdentityResult {
+  deviceId: string;
+  deviceName: string;
+  platform: 'mobile';
+  osVersion: string;
+}
+
+export interface AppVersionInfoResult {
+  versionName: string;
+  versionCode: number;
+}
+
 export interface KeiolBridgePlugin {
   getLocalServerPort(): Promise<{ port: number }>;
+  getDeviceIdentity(): Promise<DeviceIdentityResult>;
+  getAppVersionInfo(): Promise<AppVersionInfoResult>;
+  openExternalUrl(options: { url: string }): Promise<void>;
   dohRequest(options: DohRequestOptions): Promise<DohResponse>;
   openVerificationDialog(options: VerificationDialogOptions): Promise<VerificationDialogResult>;
   comixInvoke(options: { expr: string; argJson: string; forceReload?: boolean }): Promise<{ json: string }>;
@@ -106,6 +121,29 @@ export function getLocalServerPortSync(): number {
 export const keiolBridge = {
   isNative(): boolean {
     return Capacitor.isNativePlatform();
+  },
+
+  async getDeviceIdentity(): Promise<DeviceIdentityResult | null> {
+    if (!Capacitor.isNativePlatform()) return null;
+    return NativeKeiolBridge.getDeviceIdentity();
+  },
+
+  async getAppVersionInfo(): Promise<AppVersionInfoResult> {
+    if (!Capacitor.isNativePlatform()) {
+      return { versionName: '1.0.0', versionCode: 1 };
+    }
+    return NativeKeiolBridge.getAppVersionInfo();
+  },
+
+  async openExternalUrl(url: string): Promise<void> {
+    if (!url.startsWith('https://') && !url.startsWith('http://')) {
+      throw new Error('URL tidak valid');
+    }
+    if (!Capacitor.isNativePlatform()) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    await NativeKeiolBridge.openExternalUrl({ url });
   },
 
   async dohRequest(options: DohRequestOptions): Promise<DohResponse> {

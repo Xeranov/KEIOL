@@ -160,6 +160,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('window:state-changed', (_event, data) => callback(data));
   },
 
+  // KEIOL License & Single-Device Activation
+  getLicenseStatus: () => ipcRenderer.invoke('license:getStatus'),
+  activateLicense: (username, licenseKey) => ipcRenderer.invoke('license:activate', { username, licenseKey }),
+  verifyLicense: () => ipcRenderer.invoke('license:verify'),
+  logoutLicense: () => ipcRenderer.invoke('license:logout'),
+  onLicenseStatusChanged: (callback) => {
+    ipcRenderer.on('license:status-changed', (_event, data) => callback(data));
+  },
+
   // KEIOL Auto-Update & Force-Update System
   checkForUpdates: (manual) => ipcRenderer.invoke('updater:check', manual),
   startUpdateDownload: () => ipcRenderer.invoke('updater:start-download'),

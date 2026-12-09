@@ -1,0 +1,46 @@
+name = "keiol-license-worker"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Custom domain resmi di Cloudflare DNS
+routes = [
+  { pattern = "keiol.xeranov.com", custom_domain = true }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/", "/admin", "/api/*"]
+
+# 1. Buat database D1 gratis dengan: npx wrangler d1 create keiol-licenses-db
+# 2. Tempel database_id hasil command di atas ke bawah ini:
+[[d1_databases]]
+binding = "DB"
+database_name = "keiol-licenses-db"
+database_id = "6f696630-afd5-47e7-9b1e-f6412b9c4a85"
+
+# (Opsional) Jika menyimpan APK/EXE di Cloudflare R2 (private bucket):
+# [[r2_buckets]]
+# binding = "RELEASES_BUCKET"
+# bucket_name = "keiol-private-releases"
+
+[vars]
+# Daftar origin website kamu yang diizinkan mengunduh APK/EXE (pisahkan dengan koma)
+ALLOWED_WEB_ORIGINS = "https://keiol.xeranov.com"
+# URL halaman web download resmi kamu (ditampilkan di notifikasi update aplikasi)
+WEB_DOWNLOAD_URL = "https://keiol.xeranov.com/"
+# (Opsional) Repo GitHub PRIVATE tempat release APK/EXE disimpan jika tidak memakai R2 (format: owner/repo)
+GITHUB_REPO = "Xeranov/KEIOL"
+# Masa berlaku tiket download privat (detik)
+DOWNLOAD_TICKET_TTL_SEC = "120"
+
+# WAJIB SET SECRETS DI CLOUDFLARE (jangan pernah taruh di wrangler.toml):
+# npx wrangler secret put LICENSE_PEPPER
+# npx wrangler secret put JWT_SECRET
+# npx wrangler secret put SERVER_SIGNING_PRIVATE_JWK
+# npx wrangler secret put ADMIN_PASSWORD_HASH
+# (Opsional jika pakai Private GitHub Release proxy):
+# npx wrangler secret put GITHUB_TOKEN
+# (Opsional jika pakai Cloudflare Turnstile di web download):
+# npx wrangler secret put TURNSTILE_SECRET

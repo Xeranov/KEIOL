@@ -1,13 +1,13 @@
 {
   "name": "KEIOL",
-  "version": "2.4.0",
-  "minSupportedVersion": "1.0.1",
-  "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.4.0 merilis KEIOL Mobile v1.0.0 untuk Android (.apk) bersamaan dengan aplikasi Desktop (.exe), dilengkapi zoom pembaca komik, histori 18+ terisolasi, navigasi Film utama, serta pilihan server streaming default.",
+  "version": "2.5.0",
+  "minSupportedVersion": "2.5.0",
+  "forceUpdate": true,
+  "forceUpdateMessage": "Pembaruan wajib v2.5.0 menghadirkan halaman login aktivasi License Key (maksimal 1 perangkat per key), sistem update privat Cloudflare, serta ikon aplikasi KEIOL terbaru untuk Desktop dan Android.",
   "releaseDate": "2026-12-09",
-  "changelog": "- Rilis Perdana KEIOL Mobile v1.0.0 (Android APK): Membawa seluruh fitur Desktop ke Android dengan pemutar video gestur layar penuh, dukungan universal HLS, pengunduhan offline, dan Built-in DoH Proxy (1.1.1.1).\n- Film & Series Streaming: Urutan tab mengutamakan Film & Serial sebagai beranda utama, server streaming bawaan diatur ke mode cepat dengan opsi ubah server default manual di Pengaturan, Detail, dan Pemutar.\n- Perpustakaan Komik / Manga Reader: Dukungan pinch-to-zoom, double-tap zoom, panning halus pada mode Webtoon & Manga, serta histori baca mode khusus (18+) yang terisolasi ketat hanya di dalam tab terkait.\n- Rilis Terpadu (EXE + APK): Paket rilis GitHub kini menyertakan installer Windows Desktop (.exe) dan Android APK (.apk).",
-  "downloadUrl": "https://github.com/Xeranov/KEIOL/releases/latest",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.4.0/KEIOL-Setup-2.4.0.exe",
-  "mobileVersion": "1.0.0",
-  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.4.0/KEIOL-Mobile-1.0.0.apk"
+  "changelog": "- Sistem Login & Lisensi Perangkat Tunggal: Aktivasi wajib Username + License Key dengan kunci kriptografis ECDSA P-256 dan pengikatan 1 perangkat per key.\n- Pembaruan & Distribusi Privat Cloudflare: Unduhan aplikasi Desktop (.exe) dan Android (.apk) serta verifikasi update kini dikelola melalui portal resmi KEIOL.\n- Pembaruan Ikon Aplikasi: Ikon dan splash screen KEIOL terpasang penuh pada aplikasi Android dan Windows installer.",
+  "downloadUrl": "https://keiol.xeranov.com/",
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.0/KEIOL-Setup-2.5.0.exe",
+  "mobileVersion": "1.1.0",
+  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.0/KEIOL-Mobile-1.1.0.apk"
 }

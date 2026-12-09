@@ -1,0 +1,10 @@
+{
+  "apiBaseUrl": "https://keiol.xeranov.com",
+  "serverPublicJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "YJrutZu-mv4VTQ1tB_b3I4cmlZo9Ru_MzYi4KZDP1UI",
+    "y": "SPuZTb1nyb01fWjdAHOXGOr6kpN9UzT2xIb7tYljxVw",
+    "ext": true
+  }
+}

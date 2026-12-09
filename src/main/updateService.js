@@ -5,6 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const licenseConfig = require('./licenseConfig');
+const licenseService = require('./licenseService');
 
 // Try importing electron-updater if available
 let autoUpdater = null;
@@ -20,7 +22,7 @@ class UpdateService {
     this.mainWindow = null;
     this.repoOwner = 'Xeranov';
     this.repoName = 'KEIOL';
-    this.manifestUrl = `https://raw.githubusercontent.com/${this.repoOwner}/${this.repoName}/main/version.json`;
+    this.manifestUrl = licenseConfig.getUpdateManifestUrl('desktop');
     this.currentVersion = this.getCurrentVersion();
     this.targetVersion = null;
     this.isDownloading = false;
@@ -106,49 +108,32 @@ class UpdateService {
   }
 
   fetchRemoteManifest() {
-    return this.fetchJson(this.manifestUrl);
+    const dynamicUrl = licenseConfig.getUpdateManifestUrl('desktop') || this.manifestUrl;
+    if (!dynamicUrl) return Promise.resolve(null);
+    return this.fetchJson(dynamicUrl);
   }
 
   /**
    * Dynamically resolve direct Windows installer (.exe) download URL
+   * Uses authenticated private Cloudflare Worker ticket when configured.
    */
   async resolveInstallerUrl(version) {
-    // 1. Direct explicit URL from version manifest
+    // 1. Direct explicit URL from manifest (or test fixture)
     if (this.cachedManifest && this.cachedManifest.installerUrl) {
       return this.cachedManifest.installerUrl;
     }
 
-    // 2. Query GitHub Releases API to locate published .exe asset for this specific tag
-    const endpoint = `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases/tags/v${version}`;
-    try {
-      const releaseData = await this.fetchJson(endpoint);
-      if (releaseData && releaseData.assets && Array.isArray(releaseData.assets)) {
-        const exeAsset = releaseData.assets.find(a =>
-          typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
-        );
-        if (exeAsset && exeAsset.browser_download_url) {
-          return exeAsset.browser_download_url;
-        }
+    // 2. Private authenticated download ticket via Cloudflare Worker
+    if (licenseConfig.getLicenseApiBase() && licenseService.isLicensed()) {
+      try {
+        return await licenseService.requestPrivateDownloadTicket('desktop');
+      } catch (e) {
+        console.warn('[UpdateService] Private download ticket failed:', e.message);
+        throw e;
       }
-    } catch (e) {
-      // Continue to fallback
     }
 
-    // 3. Fallback: Query GitHub Releases latest endpoint
-    try {
-      const latestEndpoint = `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases/latest`;
-      const latestData = await this.fetchJson(latestEndpoint);
-      if (latestData && latestData.assets && Array.isArray(latestData.assets)) {
-        const exeAsset = latestData.assets.find(a =>
-          typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
-        );
-        if (exeAsset && exeAsset.browser_download_url) {
-          return exeAsset.browser_download_url;
-        }
-      }
-    } catch (e) {}
-
-    // 4. Fallback standard electron-builder naming convention
+    // 3. Fallback when private Cloudflare URL is not configured (local dev/tests)
     return `https://github.com/${this.repoOwner}/${this.repoName}/releases/download/v${version}/KEIOL-Setup-${version}.exe`;
   }
 
@@ -279,7 +264,7 @@ class UpdateService {
         if (manual && this.mainWindow && !this.mainWindow.isDestroyed()) {
           this.mainWindow.webContents.send('update:check-result', {
             status: 'error',
-            message: 'Tidak dapat menghubungi server pembaruan GitHub. Periksa koneksi internet Anda.'
+            message: 'Tidak dapat menghubungi server pembaruan KEIOL Cloudflare. Periksa konfigurasi atau koneksi internet Anda.'
           });
         }
         return;

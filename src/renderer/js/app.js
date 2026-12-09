@@ -30,6 +30,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     await window.comicManager.init();
   }
 
+  if (typeof window.initDesktopLicenseGate === 'function') {
+    await window.initDesktopLicenseGate();
+  }
+
   // Preload web catalog di latar belakang tanpa memblokir masuk aplikasi (seperti sistem loading Film)
   if (startupLoadingEl) {
     startupLoadingEl.classList.add('fade-out', 'hidden');
@@ -444,7 +448,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCheckUpdateManual && window.electronAPI.checkForUpdates) {
       btnCheckUpdateManual.addEventListener('click', async () => {
         if (settingsUpdateFeedback) {
-          settingsUpdateFeedback.textContent = 'Memeriksa pembaruan ke server GitHub...';
+          settingsUpdateFeedback.textContent = 'Memeriksa pembaruan ke server KEIOL Cloudflare...';
           settingsUpdateFeedback.className = 'update-feedback-msg';
           settingsUpdateFeedback.classList.remove('hidden');
         }

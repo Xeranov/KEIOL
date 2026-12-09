@@ -19,6 +19,18 @@ const extractorService = require('./extractorService');
 const aniSkipService = require('./aniSkipService');
 const trayManager = require('./trayManager');
 const updateService = require('./updateService');
+const licenseService = require('./licenseService');
+
+function handleLicensed(channel, handler) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!licenseService.isLicensed()) {
+      const err = new Error('Lisensi KEIOL aktif diperlukan.');
+      err.code = 'LICENSE_REQUIRED';
+      throw err;
+    }
+    return await handler(event, ...args);
+  });
+}
 
 let mainWindow = null;
 
@@ -185,10 +197,36 @@ async function createWindow() {
     });
   }
 
-  // Initialize Windows System Tray & Update Service
+  // Initialize Windows System Tray, License Gate, & Update Service
   trayManager.init(mainWindow);
-  updateService.init(mainWindow);
+  licenseService.init(mainWindow).then((status) => {
+    if (status && status.licensed) {
+      updateService.init(mainWindow);
+    }
+  }).catch(() => {});
 }
+
+// IPC Handlers: KEIOL License & Single-Device Activation
+ipcMain.handle('license:getStatus', async () => {
+  return await licenseService.getStatus();
+});
+
+ipcMain.handle('license:activate', async (_event, payload) => {
+  const { username, licenseKey } = payload || {};
+  const status = await licenseService.activate(username, licenseKey);
+  if (status && status.licensed) {
+    updateService.init(mainWindow);
+  }
+  return status;
+});
+
+ipcMain.handle('license:verify', async () => {
+  return await licenseService.verifySession();
+});
+
+ipcMain.handle('license:logout', async () => {
+  return await licenseService.logout();
+});
 
 // IPC Handlers: Dialogs
 ipcMain.handle('dialog:openFile', async () => {
@@ -346,6 +384,7 @@ ipcMain.handle('app:clearCacheSettings', async () => {
 
 // IPC Handler: Factory Reset total
 ipcMain.handle('app:factoryReset', async () => {
+  await licenseService.logout().catch(() => {});
   return libraryService.factoryReset();
 });
 
@@ -398,143 +437,143 @@ ipcMain.handle('library:clearContinueWatching', () => {
   return libraryService.clearContinueWatching();
 });
 
-// IPC Handlers: Otakudesu Integration
-ipcMain.handle('otakudesu:getOngoing', async (_event, page) => {
+// IPC Handlers: Otakudesu Integration (License-Protected)
+handleLicensed('otakudesu:getOngoing', async (_event, page) => {
   return await otakudesuService.getOngoing(page);
 });
 
-ipcMain.handle('otakudesu:getSchedule', async () => {
+handleLicensed('otakudesu:getSchedule', async () => {
   return await otakudesuService.getSchedule();
 });
 
-ipcMain.handle('otakudesu:getGenres', async () => {
+handleLicensed('otakudesu:getGenres', async () => {
   return await otakudesuService.getGenres();
 });
 
-ipcMain.handle('otakudesu:getAnimeByGenre', async (_event, genreSlug, page) => {
+handleLicensed('otakudesu:getAnimeByGenre', async (_event, genreSlug, page) => {
   return await otakudesuService.getAnimeByGenre(genreSlug, page);
 });
 
-ipcMain.handle('otakudesu:getAnimeList', async () => {
+handleLicensed('otakudesu:getAnimeList', async () => {
   return await otakudesuService.getAnimeList();
 });
 
-ipcMain.handle('otakudesu:search', async (_event, query) => {
+handleLicensed('otakudesu:search', async (_event, query) => {
   return await otakudesuService.search(query);
 });
 
-ipcMain.handle('otakudesu:getDetail', async (_event, urlOrSlug) => {
+handleLicensed('otakudesu:getDetail', async (_event, urlOrSlug) => {
   return await otakudesuService.getAnimeDetail(urlOrSlug);
 });
 
-ipcMain.handle('otakudesu:getEpisodeStream', async (_event, urlOrSlug) => {
+handleLicensed('otakudesu:getEpisodeStream', async (_event, urlOrSlug) => {
   return await otakudesuService.getEpisodeStream(urlOrSlug);
 });
 
-ipcMain.handle('otakudesu:resolveStreamUrl', async (_event, embedUrl) => {
+handleLicensed('otakudesu:resolveStreamUrl', async (_event, embedUrl) => {
   return await otakudesuService.resolveStreamUrl(embedUrl);
 });
 
-ipcMain.handle('otakudesu:resolveMirrorServer', async (_event, payload) => {
+handleLicensed('otakudesu:resolveMirrorServer', async (_event, payload) => {
   return await otakudesuService.resolveMirrorServer(payload);
 });
 
-ipcMain.handle('otakudesu:getBatchDetails', async (_event, urlOrSlug) => {
+handleLicensed('otakudesu:getBatchDetails', async (_event, urlOrSlug) => {
   return await otakudesuService.getBatchDetails(urlOrSlug);
 });
 
 // IPC Handlers: Kusonime Integration (Batch Download Source)
-ipcMain.handle('kusonime:search', async (_event, query) => {
+handleLicensed('kusonime:search', async (_event, query) => {
   return await kusonimeService.search(query);
 });
 
-ipcMain.handle('kusonime:getDetail', async (_event, urlOrSlug) => {
+handleLicensed('kusonime:getDetail', async (_event, urlOrSlug) => {
   return await kusonimeService.getAnimeDetail(urlOrSlug);
 });
 
-ipcMain.handle('kusonime:getAnimeList', async () => {
+handleLicensed('kusonime:getAnimeList', async () => {
   return await kusonimeService.getAnimeList();
 });
 
 // IPC Handlers: Ani-Chin Integration (Donghua Streaming & Downloads)
-ipcMain.handle('anichin:getOngoing', async (_event, page) => {
+handleLicensed('anichin:getOngoing', async (_event, page) => {
   return await anichinService.getOngoing(page);
 });
 
-ipcMain.handle('anichin:getSchedule', async () => {
+handleLicensed('anichin:getSchedule', async () => {
   return await anichinService.getSchedule();
 });
 
-ipcMain.handle('anichin:getAnimeList', async () => {
+handleLicensed('anichin:getAnimeList', async () => {
   return await anichinService.getAnimeList();
 });
 
-ipcMain.handle('anichin:getDetail', async (_event, urlOrSlug) => {
+handleLicensed('anichin:getDetail', async (_event, urlOrSlug) => {
   return await anichinService.getDetail(urlOrSlug);
 });
 
-ipcMain.handle('anichin:getAnimeDetail', async (_event, urlOrSlug) => {
+handleLicensed('anichin:getAnimeDetail', async (_event, urlOrSlug) => {
   return await anichinService.getDetail(urlOrSlug);
 });
 
-ipcMain.handle('anichin:getEpisodeStream', async (_event, urlOrSlug) => {
+handleLicensed('anichin:getEpisodeStream', async (_event, urlOrSlug) => {
   return await anichinService.getEpisodeStream(urlOrSlug);
 });
 
-ipcMain.handle('anichin:resolveServer', async (_event, embedUrl, serverName) => {
+handleLicensed('anichin:resolveServer', async (_event, embedUrl, serverName) => {
   return await anichinService.resolveServerEmbed(embedUrl, serverName);
 });
 
-ipcMain.handle('anichin:search', async (_event, query) => {
+handleLicensed('anichin:search', async (_event, query) => {
   return await anichinService.search(query);
 });
 
 // IPC Handlers: Idlix Movies & TV Series Integration
-ipcMain.handle('idlix:getMovies', async (_event, options) => {
+handleLicensed('idlix:getMovies', async (_event, options) => {
   return await idlixService.getMovies(options);
 });
 
-ipcMain.handle('idlix:getSeries', async (_event, options) => {
+handleLicensed('idlix:getSeries', async (_event, options) => {
   return await idlixService.getSeries(options);
 });
 
-ipcMain.handle('idlix:getMovieDetail', async (_event, slug) => {
+handleLicensed('idlix:getMovieDetail', async (_event, slug) => {
   return await idlixService.getMovieDetail(slug);
 });
 
-ipcMain.handle('idlix:getSeriesDetail', async (_event, slug) => {
+handleLicensed('idlix:getSeriesDetail', async (_event, slug) => {
   return await idlixService.getSeriesDetail(slug);
 });
 
-ipcMain.handle('idlix:getSeasonEpisodes', async (_event, slug, seasonNumber) => {
+handleLicensed('idlix:getSeasonEpisodes', async (_event, slug, seasonNumber) => {
   return await idlixService.getSeasonEpisodes(slug, seasonNumber);
 });
 
-ipcMain.handle('idlix:search', async (_event, query, type) => {
+handleLicensed('idlix:search', async (_event, query, type) => {
   return await idlixService.search(query, type);
 });
 
-ipcMain.handle('idlix:getFilterOptions', async (_event, type) => {
+handleLicensed('idlix:getFilterOptions', async (_event, type) => {
   return await idlixService.getFilterOptions(type);
 });
 
-ipcMain.handle('idlix:getTrending', async () => {
+handleLicensed('idlix:getTrending', async () => {
   return await idlixService.getTrending();
 });
 
-ipcMain.handle('idlix:initiateStreamSession', async (_event, contentType, contentId) => {
+handleLicensed('idlix:initiateStreamSession', async (_event, contentType, contentId) => {
   return await idlixService.initiateStreamSession(contentType, contentId);
 });
 
-ipcMain.handle('idlix:claimAndRedeemStream', async (_event, gateToken, unlockAt) => {
+handleLicensed('idlix:claimAndRedeemStream', async (_event, gateToken, unlockAt) => {
   return await idlixService.claimAndRedeemStream(gateToken, unlockAt);
 });
 
-ipcMain.handle('idlix:getStreamDirect', async (_event, contentType, contentId) => {
+handleLicensed('idlix:getStreamDirect', async (_event, contentType, contentId) => {
   return await idlixService.getStreamDirect(contentType, contentId);
 });
 
-ipcMain.handle('idlix:renewStreamSession', async (_event, contentType, contentId) => {
+handleLicensed('idlix:renewStreamSession', async (_event, contentType, contentId) => {
   return await idlixService.renewStreamSession(contentType, contentId);
 });
 
@@ -545,7 +584,7 @@ ipcMain.handle('idlix:closeStreamSession', (_event, contentType, contentId) => {
   return { success: true };
 });
 
-ipcMain.handle('idlix:login', async (_event, identifier, password) => {
+handleLicensed('idlix:login', async (_event, identifier, password) => {
   return await idlixService.login(identifier, password);
 });
 
@@ -553,40 +592,40 @@ ipcMain.handle('idlix:logout', async () => {
   return await idlixService.logout();
 });
 
-ipcMain.handle('idlix:getCurrentUser', async () => {
+handleLicensed('idlix:getCurrentUser', async () => {
   return await idlixService.getCurrentUser();
 });
 
 // IPC Handlers: LK21 & Nontondrama Movie/Series Service
-ipcMain.handle('lk21:getHome', async () => {
+handleLicensed('lk21:getHome', async () => {
   return await lk21Service.getHome();
 });
 
-ipcMain.handle('lk21:getMovies', async (_event, options) => {
+handleLicensed('lk21:getMovies', async (_event, options) => {
   return await lk21Service.getMovies(options);
 });
 
-ipcMain.handle('lk21:getSeries', async (_event, options) => {
+handleLicensed('lk21:getSeries', async (_event, options) => {
   return await lk21Service.getSeries(options);
 });
 
-ipcMain.handle('lk21:getTrending', async (_event, options) => {
+handleLicensed('lk21:getTrending', async (_event, options) => {
   return await lk21Service.getTrending(options);
 });
 
-ipcMain.handle('lk21:getDetail', async (_event, slug, contentType) => {
+handleLicensed('lk21:getDetail', async (_event, slug, contentType) => {
   return await lk21Service.getDetail(slug, contentType);
 });
 
-ipcMain.handle('lk21:search', async (_event, query) => {
+handleLicensed('lk21:search', async (_event, query) => {
   return await lk21Service.search(query);
 });
 
-ipcMain.handle('lk21:getFilterOptions', () => {
+handleLicensed('lk21:getFilterOptions', () => {
   return lk21Service.getFilterOptions();
 });
 
-ipcMain.handle('lk21:resolveStream', async (_event, slug, options) => {
+handleLicensed('lk21:resolveStream', async (_event, slug, options) => {
   try {
     return await lk21Service.resolveStream(slug, options);
   } catch (err) {
@@ -627,8 +666,8 @@ ipcMain.handle('aniskip:extractEpisodeNumber', (_event, rawString, animeTitle) =
   return aniSkipService.extractEpisodeNumber(rawString, animeTitle);
 });
 
-// IPC Handlers: Background Download Manager
-ipcMain.handle('download:start', async (_event, options) => {
+// IPC Handlers: Background Download Manager (License-Protected)
+handleLicensed('download:start', async (_event, options) => {
   return await downloadManager.startDownload(options);
 });
 
@@ -641,87 +680,87 @@ ipcMain.handle('download:getActive', () => {
 });
 
 // IPC Handlers: BacaKomik Integration
-ipcMain.handle('bacakomik:getHome', async () => {
+handleLicensed('bacakomik:getHome', async () => {
   return await bacakomikService.getHome();
 });
-ipcMain.handle('bacakomik:getList', async (_event, options) => {
+handleLicensed('bacakomik:getList', async (_event, options) => {
   return await bacakomikService.getList(options);
 });
-ipcMain.handle('bacakomik:search', async (_event, query, page) => {
+handleLicensed('bacakomik:search', async (_event, query, page) => {
   return await bacakomikService.search(query, page);
 });
-ipcMain.handle('bacakomik:getDetail', async (_event, slugOrUrl) => {
+handleLicensed('bacakomik:getDetail', async (_event, slugOrUrl) => {
   return await bacakomikService.getDetail(slugOrUrl);
 });
-ipcMain.handle('bacakomik:getChapter', async (_event, slugOrUrl) => {
+handleLicensed('bacakomik:getChapter', async (_event, slugOrUrl) => {
   return await bacakomikService.getChapter(slugOrUrl);
 });
 
 // IPC Handlers: Komiktap Integration (18+ Manhwa / Comic Source)
-ipcMain.handle('komiktap:getHome', async () => {
+handleLicensed('komiktap:getHome', async () => {
   return await komiktapService.getHome();
 });
-ipcMain.handle('komiktap:search', async (_event, query, page) => {
+handleLicensed('komiktap:search', async (_event, query, page) => {
   return await komiktapService.search(query, page);
 });
-ipcMain.handle('komiktap:getDetail', async (_event, slugOrUrl) => {
+handleLicensed('komiktap:getDetail', async (_event, slugOrUrl) => {
   return await komiktapService.getDetail(slugOrUrl);
 });
-ipcMain.handle('komiktap:getChapter', async (_event, slugOrUrl) => {
+handleLicensed('komiktap:getChapter', async (_event, slugOrUrl) => {
   return await komiktapService.getChapter(slugOrUrl);
 });
 
 // IPC Handlers: Comix.ws Integration (English Comic Source)
-ipcMain.handle('comix:getHome', async () => {
+handleLicensed('comix:getHome', async () => {
   return await comixService.getHome();
 });
-ipcMain.handle('comix:getList', async (_event, options) => {
+handleLicensed('comix:getList', async (_event, options) => {
   return await comixService.getList(options);
 });
-ipcMain.handle('comix:search', async (_event, query, page) => {
+handleLicensed('comix:search', async (_event, query, page) => {
   return await comixService.search(query, page);
 });
-ipcMain.handle('comix:getDetail', async (_event, slugOrUrl) => {
+handleLicensed('comix:getDetail', async (_event, slugOrUrl) => {
   return await comixService.getDetail(slugOrUrl);
 });
-ipcMain.handle('comix:getChapter', async (_event, slugOrUrl) => {
+handleLicensed('comix:getChapter', async (_event, slugOrUrl) => {
   return await comixService.getChapter(slugOrUrl);
 });
-ipcMain.handle('comix:openChallenge', async (_event, targetUrl) => {
+handleLicensed('comix:openChallenge', async (_event, targetUrl) => {
   return await comixService.openVerificationWindow(targetUrl);
 });
 
 // IPC Handlers: Doujindesu (18+ Comic Source)
-ipcMain.handle('doujindesu:getHome', async (_event, page) => {
+handleLicensed('doujindesu:getHome', async (_event, page) => {
   return await doujindesuService.getHome(page);
 });
-ipcMain.handle('doujindesu:search', async (_event, query, page) => {
+handleLicensed('doujindesu:search', async (_event, query, page) => {
   return await doujindesuService.search(query, page);
 });
-ipcMain.handle('doujindesu:getDetail', async (_event, slugOrUrl) => {
+handleLicensed('doujindesu:getDetail', async (_event, slugOrUrl) => {
   return await doujindesuService.getDetail(slugOrUrl);
 });
-ipcMain.handle('doujindesu:getChapter', async (_event, chapterUrlOrId) => {
+handleLicensed('doujindesu:getChapter', async (_event, chapterUrlOrId) => {
   return await doujindesuService.getChapter(chapterUrlOrId);
 });
-ipcMain.handle('doujindesu:openChallenge', async (_event, targetUrl) => {
+handleLicensed('doujindesu:openChallenge', async (_event, targetUrl) => {
   return await doujindesuService.openVerificationWindow(targetUrl);
 });
 
 // IPC Handlers: NHentai (18+ Comic Source)
-ipcMain.handle('nhentai:getHome', async (_event, page) => {
+handleLicensed('nhentai:getHome', async (_event, page) => {
   return await nhentaiService.getHome(page);
 });
-ipcMain.handle('nhentai:search', async (_event, query, page) => {
+handleLicensed('nhentai:search', async (_event, query, page) => {
   return await nhentaiService.search(query, page);
 });
-ipcMain.handle('nhentai:getDetail', async (_event, slugOrUrl) => {
+handleLicensed('nhentai:getDetail', async (_event, slugOrUrl) => {
   return await nhentaiService.getDetail(slugOrUrl);
 });
-ipcMain.handle('nhentai:getChapter', async (_event, chapterUrlOrId) => {
+handleLicensed('nhentai:getChapter', async (_event, chapterUrlOrId) => {
   return await nhentaiService.getChapter(chapterUrlOrId);
 });
-ipcMain.handle('nhentai:openChallenge', async (_event, targetUrl) => {
+handleLicensed('nhentai:openChallenge', async (_event, targetUrl) => {
   return await nhentaiService.openVerificationWindow(targetUrl);
 });
 
@@ -760,16 +799,16 @@ ipcMain.handle('window:isFullScreen', () => {
   return mainWindow ? mainWindow.isFullScreen() : false;
 });
 
-// IPC Handlers: Updater & Settings
-ipcMain.handle('updater:check', (_event, manual) => {
+// IPC Handlers: Updater & Settings (License-Protected downloads)
+handleLicensed('updater:check', (_event, manual) => {
   return updateService.checkForUpdates(Boolean(manual));
 });
 
-ipcMain.handle('updater:start-download', () => {
+handleLicensed('updater:start-download', () => {
   return updateService.startDownload();
 });
 
-ipcMain.handle('updater:install-and-restart', () => {
+handleLicensed('updater:install-and-restart', () => {
   return updateService.installAndRestart();
 });
 

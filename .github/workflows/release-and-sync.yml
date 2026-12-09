@@ -1,0 +1,226 @@
+name: KEIOL Private Release & Cloudflare Sync
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "version.json"
+      - "cloudflare-worker/**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-worker:
+    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'cloudflare-worker/') || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install and test worker
+        working-directory: cloudflare-worker
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+      - name: Deploy Cloudflare Worker to keiol.xeranov.com
+        working-directory: cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+  build-desktop:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'version.json') || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      exe_name: ${{ steps.meta.outputs.exe_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version.json
+        id: meta
+        shell: pwsh
+        run: |
+          $v = Get-Content version.json -Raw | ConvertFrom-Json
+          echo "version=$($v.version)" >> $env:GITHUB_OUTPUT
+          echo "exe_name=KEIOL-Setup-$($v.version).exe" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows Installer (.exe)
+        env:
+          KEIOL_LICENSE_API_URL: https://keiol.xeranov.com
+          KEIOL_SERVER_PUBLIC_JWK: ${{ secrets.KEIOL_SERVER_PUBLIC_JWK }}
+        run: |
+          node scripts/sync-license-public-config.js
+          npx electron-builder --win --publish never
+
+      - name: Upload Desktop Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keiol-desktop-exe
+          path: dist/KEIOL-Setup-*.exe
+
+  build-mobile:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'version.json') || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    outputs:
+      mobile_version: ${{ steps.meta.outputs.mobile_version }}
+      apk_name: ${{ steps.meta.outputs.apk_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version.json
+        id: meta
+        run: |
+          MOBILE_VER=$(node -e "console.log(require('./version.json').mobileVersion || '1.0.0')")
+          echo "mobile_version=$MOBILE_VER" >> "$GITHUB_OUTPUT"
+          echo "apk_name=KEIOL-Mobile-${MOBILE_VER}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build Mobile web bundle & sync Capacitor
+        working-directory: mobile
+        env:
+          VITE_KEIOL_API_URL: https://keiol.xeranov.com
+          VITE_KEIOL_SERVER_PUBLIC_JWK: ${{ secrets.KEIOL_SERVER_PUBLIC_JWK }}
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: mobile/android
+        run: |
+          node -e "
+            const fs = require('fs');
+            const v = require('../../version.json');
+            const mVer = String(v.mobileVersion || '1.0.0').replace(/^v/, '');
+            const parts = mVer.split('.').map(n => parseInt(n, 10) || 0);
+            const vCode = (parts[0] || 1) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0);
+            let gradle = fs.readFileSync('app/build.gradle', 'utf8');
+            gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + vCode);
+            gradle = gradle.replace(/versionName\s+\"[^\"]+\"/, 'versionName \"' + mVer + '\"');
+            fs.writeFileSync('app/build.gradle', gradle, 'utf8');
+          "
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../../${{ steps.meta.outputs.apk_name }}"
+
+      - name: Upload Mobile APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keiol-mobile-apk
+          path: KEIOL-Mobile-*.apk
+
+  publish-and-sync-cloudflare:
+    needs: [build-desktop, build-mobile]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Desktop & Mobile artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish Private GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build-desktop.outputs.version }}
+          name: KEIOL v${{ needs.build-desktop.outputs.version }}
+          files: |
+            artifacts/keiol-desktop-exe/${{ needs.build-desktop.outputs.exe_name }}
+            artifacts/keiol-mobile-apk/${{ needs.build-mobile.outputs.apk_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync release metadata to Cloudflare D1 (keiol.xeranov.com)
+        env:
+          KEIOL_ADMIN_PASSWORD: ${{ secrets.KEIOL_ADMIN_PASSWORD }}
+        run: |
+          node - <<'EOF'
+          const v = require('./version.json');
+          const adminToken = process.env.KEIOL_ADMIN_PASSWORD;
+          if (!adminToken) {
+            throw new Error('KEIOL_ADMIN_PASSWORD secret is missing in GitHub Repository Secrets');
+          }
+          const base = 'https://keiol.xeranov.com';
+          const tag = 'v' + v.version;
+
+          async function pushRelease(platform, body) {
+            const res = await fetch(`${base}/api/admin/releases/${platform}`, {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Admin-Token': adminToken
+              },
+              body: JSON.stringify(body)
+            });
+            if (!res.ok) {
+              throw new Error(`Sync ${platform} failed (${res.status}): ${await res.text()}`);
+            }
+            console.log(`Synced ${platform} release v${body.version} to ${base}`);
+          }
+
+          (async () => {
+            await pushRelease('desktop', {
+              version: v.version,
+              minSupportedVersion: v.minSupportedVersion || v.version,
+              forceUpdate: Boolean(v.forceUpdate),
+              forceUpdateMessage: v.forceUpdateMessage || '',
+              changelog: v.changelog || '',
+              releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
+              assetFilename: `KEIOL-Setup-${v.version}.exe`,
+              r2Key: `desktop/KEIOL-Setup-${v.version}.exe`,
+              githubTag: tag
+            });
+            await pushRelease('mobile', {
+              version: v.mobileVersion || '1.0.0',
+              minSupportedVersion: v.mobileMinSupportedVersion || v.mobileVersion || '1.0.0',
+              forceUpdate: Boolean(v.forceUpdate),
+              forceUpdateMessage: v.forceUpdateMessage || '',
+              changelog: v.changelog || '',
+              releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
+              assetFilename: `KEIOL-Mobile-${v.mobileVersion || '1.0.0'}.apk`,
+              r2Key: `mobile/KEIOL-Mobile-${v.mobileVersion || '1.0.0'}.apk`,
+              githubTag: tag
+            });
+          })();
+          EOF

@@ -3,13 +3,18 @@ package com.keiol.mobile;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.StatFs;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -39,6 +44,7 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -85,6 +91,82 @@ public class KeiolBridgePlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("port", LocalMediaServer.getInstance().getPort());
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getDeviceIdentity(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String androidId = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (androidId == null || androidId.trim().isEmpty() || "9774d56d682e549c".equalsIgnoreCase(androidId)) {
+                SharedPreferences prefs = ctx.getSharedPreferences("keiol_device_identity", Context.MODE_PRIVATE);
+                androidId = prefs.getString("fallback_install_id", null);
+                if (androidId == null || androidId.isEmpty()) {
+                    androidId = UUID.randomUUID().toString();
+                    prefs.edit().putString("fallback_install_id", androidId).apply();
+                }
+            }
+            String rawFingerprint = androidId + ":" + Build.BRAND + ":" + Build.MODEL + ":" + Build.BOARD + ":" + ctx.getPackageName();
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(rawFingerprint.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(String.format(Locale.US, "%02x", b));
+            }
+
+            String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+            String model = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+            String deviceName = model.toLowerCase(Locale.ROOT).startsWith(manufacturer.toLowerCase(Locale.ROOT))
+                ? model
+                : (manufacturer + " " + model).trim();
+
+            JSObject ret = new JSObject();
+            ret.put("deviceId", "and_" + hex.substring(0, 40));
+            ret.put("deviceName", deviceName.isEmpty() ? "Android Device" : deviceName);
+            ret.put("platform", "mobile");
+            ret.put("osVersion", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "Android");
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("Gagal membaca identitas perangkat: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void getAppVersionInfo(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            JSObject ret = new JSObject();
+            ret.put("versionName", info.versionName != null ? info.versionName : "1.0.0");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ret.put("versionCode", info.getLongVersionCode());
+            } else {
+                ret.put("versionCode", info.versionCode);
+            }
+            call.resolve(ret);
+        } catch (Throwable t) {
+            JSObject ret = new JSObject();
+            ret.put("versionName", "1.0.0");
+            ret.put("versionCode", 1);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+            call.reject("Hanya URL http/https yang diizinkan");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("Gagal membuka browser: " + t.getMessage());
+        }
     }
 
     @PluginMethod

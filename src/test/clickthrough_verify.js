@@ -65,6 +65,7 @@ async function runInteractiveVerification() {
   ipcMain.handle("anichin:getEpisodeStream", () => null);
   ipcMain.handle("anichin:search", () => []);
   ipcMain.handle("aniskip:getSkipTimes", () => ({ found: false }));
+  ipcMain.handle("license:getStatus", () => ({ licensed: true, username: "test_harness", keyHint: "KEIOL-TEST", deviceId: "win_test", deviceName: "TestPC" }));
 
   const win = new BrowserWindow({
     show: false,

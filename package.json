@@ -1,15 +1,18 @@
 {
   "name": "keiol",
   "productName": "KEIOL",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "KEIOL - Modern Desktop Video Player & Anime Streaming Hub",
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
     "start:debug": "electron . --keiol-debug",
     "test": "node src/test/verify_all.js",
+    "prebuild": "node scripts/sync-license-public-config.js",
     "build": "electron-builder --win",
+    "predist": "node scripts/sync-license-public-config.js",
     "dist": "electron-builder --win",
+    "prepublish": "node scripts/sync-license-public-config.js",
     "publish": "electron-builder --win -p always"
   },
   "repository": {
@@ -70,7 +73,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "KEIOL"
+      "shortcutName": "KEIOL",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "publish": [
       {

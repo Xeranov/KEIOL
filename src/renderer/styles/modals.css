@@ -816,4 +816,191 @@ kbd {
   border-color: rgba(255, 255, 255, 0.4);
 }
 
+/* ==========================================================================
+   KEIOL Desktop License Gate & Settings Status
+   ========================================================================== */
+.license-gate-overlay {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9800;
+  background: #141414;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.license-gate-card {
+  width: 100%;
+  max-width: 440px;
+  background: #181818;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.license-gate-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.license-gate-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #e50914;
+  color: #ffffff;
+  font-size: 21px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.license-gate-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.license-gate-subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #b3b3b3;
+}
+
+.license-gate-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #d4d4d4;
+  line-height: 1.5;
+}
+
+.license-gate-error {
+  background: rgba(229, 9, 20, 0.16);
+  border: 1px solid rgba(229, 9, 20, 0.55);
+  color: #fecaca;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  line-height: 1.45;
+}
+
+.license-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.license-field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e5e5e5;
+  margin-bottom: 6px;
+}
+
+.license-field-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  background: #121212;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.license-field-input:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.license-key-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.license-submit-btn {
+  width: 100%;
+  min-height: 44px;
+  background: #e50914;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.license-submit-btn:hover:not(:disabled) {
+  background: #c80812;
+}
+
+.license-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.license-device-box {
+  background: #141414;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.license-device-meta {
+  min-width: 0;
+}
+
+.license-device-label {
+  font-size: 11px;
+  color: #b3b3b3;
+}
+
+.license-device-value {
+  font-size: 12px;
+  color: #ffffff;
+  font-family: monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.license-status-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.license-status-badge.is-active {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.license-status-badge.is-locked {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+
 
