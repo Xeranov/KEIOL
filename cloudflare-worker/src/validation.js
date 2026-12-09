@@ -8,6 +8,17 @@ const USERNAME_RE = /^[a-zA-Z0-9._-]{3,32}$/;
 const DEVICE_ID_RE = /^[a-zA-Z0-9:._-]{16,128}$/;
 const NONCE_RE = /^[a-zA-Z0-9._-]{12,96}$/;
 const SEMVER_RE = /^v?\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/;
+const APP_VERSION_RE = /^v?\d+\.\d+(?:\.\d+)?(?:-[a-zA-Z0-9.]+)?$/;
+
+function normalizeAppVersion(raw) {
+  const trimmed = String(raw || '1.0.0').trim().slice(0, 32);
+  if (!APP_VERSION_RE.test(trimmed)) return null;
+  const cleaned = trimmed.replace(/^v/, '');
+  const parts = cleaned.split('-');
+  const nums = parts[0].split('.');
+  if (nums.length === 2) nums.push('0');
+  return parts.length > 1 ? `${nums.join('.')}-${parts.slice(1).join('-')}` : nums.join('.');
+}
 
 export async function readStrictJsonBody(request, maxBytes = 16384) {
   const contentLength = Number(request.headers.get('content-length') || '0');
@@ -80,8 +91,8 @@ export function validateActivatePayload(body) {
   }
 
   const deviceName = String(body.deviceName || platform).trim().slice(0, 80) || platform;
-  const appVersion = String(body.appVersion || '1.0.0').trim().slice(0, 32);
-  if (!SEMVER_RE.test(appVersion)) {
+  const appVersion = normalizeAppVersion(body.appVersion);
+  if (!appVersion) {
     return { error: 'Versi aplikasi tidak valid' };
   }
 

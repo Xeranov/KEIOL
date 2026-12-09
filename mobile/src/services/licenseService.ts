@@ -267,6 +267,16 @@ async function requestApiJson(path: string, method: 'GET' | 'POST', bodyObj?: un
   }
 }
 
+function normalizeSemverString(raw: string): string {
+  const cleaned = String(raw || '').trim().replace(/^v/, '');
+  if (!cleaned) return MOBILE_FALLBACK_VERSION;
+  const parts = cleaned.split('.');
+  if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+    return `${parts[0]}.${parts[1]}.0`;
+  }
+  return cleaned;
+}
+
 class MobileLicenseService {
   private cachedDeviceId: string | null = null;
   private cachedDeviceName = 'Android Device';
@@ -285,7 +295,7 @@ class MobileLicenseService {
     try {
       const verInfo = await keiolBridge.getAppVersionInfo();
       if (verInfo?.versionName) {
-        this.cachedAppVersion = verInfo.versionName;
+        this.cachedAppVersion = normalizeSemverString(verInfo.versionName);
       }
     } catch (_) {}
 

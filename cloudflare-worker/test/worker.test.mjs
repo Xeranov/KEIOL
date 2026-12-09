@@ -164,7 +164,7 @@ test('Full KEIOL License lifecycle: admin generate, 1-device lock, anti-cloning,
         devicePublicKey: dev1.pubJwk,
         deviceName: 'Poco F5',
         platform: 'mobile',
-        appVersion: '1.0.0',
+        appVersion: '1.0',
         nonce: nonce1,
         timestamp: ts1,
         popSignature: pop1
