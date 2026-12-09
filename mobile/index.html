@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141414" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>KEIOL Mobile</title>
+  <link rel="stylesheet" href="./src/styles/main.css" />
+  <link rel="stylesheet" href="./src/styles/netflix.css" />
+  <link rel="stylesheet" href="./src/styles/player.css" />
+  <link rel="stylesheet" href="./src/styles/reader.css" />
+  <link rel="stylesheet" href="./src/styles/bottomnav.css" />
+</head>
+<body class="mobile-app">
+  <!-- Top Bar -->
+  <header id="top-bar" class="top-bar">
+    <div class="top-bar-left">
+      <div class="brand-logo">KEIOL</div>
+      <div id="tab-title" class="tab-title">Film &amp; Serial</div>
+    </div>
+    <div class="top-bar-right">
+      <button id="btn-search-toggle" class="icon-btn" aria-label="Cari">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Search Overlay -->
+  <div id="search-overlay" class="search-overlay hidden">
+    <div class="search-box">
+      <input type="text" id="global-search-input" placeholder="Cari anime, serial, film, atau komik..." autocomplete="off" />
+      <button id="btn-close-search" class="text-btn">Batal</button>
+    </div>
+    <div id="search-results" class="search-results-list"></div>
+  </div>
+
+  <!-- Main Scrollable Views Container -->
+  <main id="app-view-container" class="app-view-container">
+    <!-- View 1: Film & Series -->
+    <section id="view-film" class="app-view active"></section>
+
+    <!-- View 2: Anime & Donghua -->
+    <section id="view-anime" class="app-view hidden"></section>
+
+    <!-- View 3: Komik -->
+    <section id="view-komik" class="app-view hidden"></section>
+
+    <!-- View 4: Profile -->
+    <section id="view-profile" class="app-view hidden"></section>
+  </main>
+
+  <!-- Bottom Navigation Bar -->
+  <nav id="bottom-nav" class="bottom-nav">
+    <button class="nav-item active" data-tab="film">
+      <div class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+          <line x1="7" y1="2" x2="7" y2="22"></line>
+          <line x1="17" y1="2" x2="17" y2="22"></line>
+          <line x1="2" y1="12" x2="22" y2="12"></line>
+          <line x1="2" y1="7" x2="7" y2="7"></line>
+          <line x1="2" y1="17" x2="7" y2="17"></line>
+          <line x1="17" y1="17" x2="22" y2="17"></line>
+          <line x1="17" y1="7" x2="22" y2="7"></line>
+        </svg>
+      </div>
+      <span class="nav-label">Film &amp; Serial</span>
+    </button>
+    <button class="nav-item" data-tab="anime">
+      <div class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+      </div>
+      <span class="nav-label">Anime</span>
+    </button>
+    <button class="nav-item" data-tab="komik">
+      <div class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        </svg>
+      </div>
+      <span class="nav-label">Komik</span>
+    </button>
+    <button class="nav-item" data-tab="profile">
+      <div class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+      </div>
+      <span class="nav-label">Profile</span>
+    </button>
+  </nav>
+
+  <!-- Netflix-Style Detail Bottom Sheet Modal -->
+  <div id="detail-sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="detail-sheet" class="detail-sheet hidden">
+    <div class="sheet-drag-handle"></div>
+    <div id="detail-sheet-content" class="sheet-content"></div>
+  </div>
+
+  <!-- YouTube Premium Video Player Screen -->
+  <div id="mobile-player-container" class="mobile-player-container hidden">
+    <!-- Video Surface -->
+    <div id="player-surface" class="player-surface">
+      <video id="main-video" playsinline webkit-playsinline></video>
+      <iframe id="main-iframe" class="main-iframe hidden" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
+      <div id="subtitle-display" class="subtitle-display"></div>
+      
+      <!-- Gesture Feedback Indicators -->
+      <div id="ripple-left" class="gesture-ripple left hidden">
+        <span class="ripple-icon">&#171;</span>
+        <span class="ripple-text">-10s</span>
+      </div>
+      <div id="ripple-right" class="gesture-ripple right hidden">
+        <span class="ripple-icon">&#187;</span>
+        <span class="ripple-text">+10s</span>
+      </div>
+      <div id="boost-indicator" class="boost-indicator hidden">
+        <span class="boost-icon">&#9658;&#9658;</span> 2X Speed
+      </div>
+      <div id="swipe-indicator" class="swipe-indicator hidden">
+        <div id="swipe-icon" class="swipe-icon"></div>
+        <div class="swipe-bar-container"><div id="swipe-bar-fill" class="swipe-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Screen Locked Minimal Icon Button (Auto-hides) -->
+    <button id="btn-unlock-screen" class="btn-unlock-screen hidden" aria-label="Buka Kunci Layar">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    </button>
+
+    <!-- Dedicated Player Loading Screen with Progress Bar & Percentage -->
+    <div id="player-loading-overlay" class="player-loading-overlay hidden">
+      <div class="player-loading-box">
+        <div id="player-loading-spinner" class="player-loading-spinner"></div>
+        <div id="player-loading-title" class="player-loading-title">Memuat Tayangan...</div>
+        <div class="player-loading-bar-wrap">
+          <div id="player-loading-bar-fill" class="player-loading-bar-fill" style="width: 15%;"></div>
+        </div>
+        <div class="player-loading-meta-row">
+          <span id="player-loading-status" class="player-loading-status">Menghubungkan ke siaran...</span>
+          <span id="player-loading-percent" class="player-loading-percent">15%</span>
+        </div>
+        <div id="player-loading-actions" class="hidden" style="display: flex; gap: 10px; justify-content: center; margin-top: 14px;">
+          <button id="btn-loading-switch-server" class="action-btn secondary hidden" style="min-height: 44px; padding: 0 16px;">Ganti Server</button>
+          <button id="btn-loading-close" class="action-btn primary" style="min-height: 44px; padding: 0 18px;">Tutup</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Player Controls Overlay (Auto-Hides) -->
+    <div id="player-controls" class="player-controls">
+      <!-- Player Top Bar -->
+      <div class="player-top-bar">
+        <button id="btn-player-back" class="icon-btn" aria-label="Tutup Player">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <div class="player-header-info">
+          <div id="player-title" class="player-title">Judul Video</div>
+          <div id="player-subtitle" class="player-subtitle">Episode 1</div>
+        </div>
+        <div class="player-top-actions">
+          <button id="btn-screen-lock" class="icon-btn" aria-label="Kunci Layar">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Center Controls (YouTube Style) -->
+      <div class="player-center-controls">
+        <button id="btn-prev-ep" class="icon-btn center-step-btn" aria-label="Episode Sebelumnya">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="19 20 9 12 19 4 19 20"></polygon>
+            <line x1="5" y1="19" x2="5" y2="5"></line>
+          </svg>
+        </button>
+        <button id="btn-seek-backward" class="icon-btn center-seek-btn" aria-label="Mundur 10 detik">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 4v6h6"></path>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+          </svg>
+          <span class="seek-label">10</span>
+        </button>
+        <button id="btn-play-pause" class="icon-btn main-play-btn" aria-label="Putar / Jeda">
+          <svg id="icon-play" viewBox="0 0 24 24" width="46" height="46" fill="currentColor">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="46" height="46" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16"></rect>
+            <rect x="14" y="4" width="4" height="16"></rect>
+          </svg>
+        </button>
+        <button id="btn-seek-forward" class="icon-btn center-seek-btn" aria-label="Maju 10 detik">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 4v6h-6"></path>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span class="seek-label">10</span>
+        </button>
+        <button id="btn-next-ep" class="icon-btn center-step-btn" aria-label="Episode Selanjutnya">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 4 15 12 5 20 5 4"></polygon>
+            <line x1="19" y1="5" x2="19" y2="19"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- AniSkip Action Pill -->
+      <button id="btn-aniskip" class="btn-aniskip hidden">
+        Lewati Intro (AniSkip) &rarr;
+      </button>
+
+      <!-- Player Bottom Bar (YouTube Style Controls Suite) -->
+      <div class="player-bottom-bar">
+        <!-- Scrubber Seek Bar -->
+        <div class="scrubber-container">
+          <input type="range" id="player-scrubber" min="0" max="100" value="0" step="0.1" aria-label="Durasi video" />
+          <div id="scrubber-progress" class="scrubber-progress"></div>
+        </div>
+
+        <!-- Controls Row -->
+        <div class="bottom-controls-row">
+          <!-- Left Controls (Play, Next, Volume, Time) -->
+          <div class="bottom-left-controls">
+            <button id="btn-bottom-play" class="icon-btn bottom-icon-btn" aria-label="Putar / Jeda">
+              <svg id="icon-bottom-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <svg id="icon-bottom-pause" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+            </button>
+            <button id="btn-bottom-next" class="icon-btn bottom-icon-btn" aria-label="Episode Selanjutnya">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                <line x1="19" y1="5" x2="19" y2="19"></line>
+              </svg>
+            </button>
+            <button id="btn-bottom-volume" class="icon-btn bottom-icon-btn" aria-label="Audio / Suara">
+              <svg id="icon-bottom-vol-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <svg id="icon-bottom-vol-muted" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+            <div class="time-row">
+              <span id="time-current" class="time-label">00:00</span>
+              <span class="time-sep">/</span>
+              <span id="time-duration" class="time-label">00:00</span>
+            </div>
+          </div>
+
+          <!-- Right Controls (Server, Skip Intro, CC, Settings, Fit, Fullscreen) -->
+          <div class="bottom-right-controls">
+            <button id="btn-player-server" class="text-pill-btn hidden" aria-label="Pilih Server" title="Pilih Server">Server</button>
+            <button id="btn-skip-85s" class="text-pill-btn skip-85-pill" aria-label="Lewati Intro">+85s</button>
+            <button id="btn-bottom-subtitles" class="icon-btn bottom-icon-btn" aria-label="Subtitle (CC)">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="5" width="18" height="14" rx="2" ry="2"></rect>
+                <line x1="7" y1="15" x2="7.01" y2="15"></line>
+                <line x1="11" y1="15" x2="13" y2="15"></line>
+                <line x1="7" y1="11" x2="17" y2="11"></line>
+              </svg>
+            </button>
+            <button id="btn-bottom-settings" class="icon-btn bottom-icon-btn" aria-label="Pengaturan">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+            <button id="btn-aspect-ratio" class="text-pill-btn fit-pill" aria-label="Mode Layar">Fit</button>
+            <button id="btn-fullscreen-toggle" class="icon-btn bottom-icon-btn" aria-label="Layar Penuh">
+              <svg id="icon-fs-enter" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+              </svg>
+              <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Settings Bottom Sheet (Player) -->
+  <div id="player-settings-sheet-backdrop" class="sheet-backdrop player-sheet-backdrop hidden"></div>
+  <div id="player-settings-sheet" class="quick-settings-sheet hidden">
+    <div class="sheet-drag-handle"></div>
+    <div class="settings-title">Pengaturan Pemutaran</div>
+    <div id="settings-menu-list" class="settings-menu-list">
+      <!-- Injected dynamically: Kecepatan, Resolusi, Subtitle, Audio, AniSkip Toggle -->
+    </div>
+  </div>
+
+  <!-- Comic Reader Screen -->
+  <div id="comic-reader-container" class="comic-reader-container hidden">
+    <div class="reader-top-bar">
+      <button id="btn-reader-back" class="icon-btn" aria-label="Tutup Pembaca">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+      <div class="reader-info">
+        <div id="reader-title" class="reader-title">Judul Komik</div>
+        <div id="reader-chapter" class="reader-chapter">Chapter 1</div>
+      </div>
+      <div class="reader-actions">
+        <button id="btn-reader-zoom" class="text-pill-btn reader-zoom-pill" aria-label="Atur Zoom Komik">100%</button>
+        <button id="btn-reader-mode" class="text-pill-btn">Webtoon</button>
+      </div>
+    </div>
+    <div id="reader-content" class="reader-content webtoon-mode"></div>
+    <div id="reader-zoom-controls" class="reader-zoom-controls" aria-label="Kontrol Zoom Komik">
+      <button id="btn-zoom-out" class="zoom-ctrl-btn" aria-label="Perkecil">-</button>
+      <button id="btn-zoom-reset" class="zoom-ctrl-reset" aria-label="Reset Zoom">100%</button>
+      <button id="btn-zoom-in" class="zoom-ctrl-btn" aria-label="Perbesar">+</button>
+    </div>
+    <div class="reader-bottom-bar">
+      <button id="btn-reader-prev" class="action-btn secondary">Prev Ch</button>
+      <span id="reader-page-indicator" class="reader-page-indicator">1 / 1</span>
+      <button id="btn-reader-next" class="action-btn primary">Next Ch</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification System -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

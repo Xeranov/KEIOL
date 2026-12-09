@@ -1,0 +1,31 @@
+{
+  "name": "keiol-mobile",
+  "version": "1.0.0",
+  "description": "KEIOL Mobile - Netflix-Style Streaming & Comic Reader with YouTube Premium Controls",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios",
+    "test": "node test_verify_mobile.cjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/filesystem": "^6.0.0",
+    "@capacitor/ios": "^6.0.0",
+    "@capacitor/screen-orientation": "^6.0.0",
+    "@capacitor/status-bar": "^6.0.0",
+    "hls.js": "^1.5.17"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.0.0",
+    "typescript": "^5.4.5",
+    "vite": "^5.2.11"
+  }
+}
