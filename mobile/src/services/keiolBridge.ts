@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import appVersionMeta from '../../../version.json';
 
 export interface DohRequestOptions {
   url: string;
@@ -130,7 +131,10 @@ export const keiolBridge = {
 
   async getAppVersionInfo(): Promise<AppVersionInfoResult> {
     if (!Capacitor.isNativePlatform()) {
-      return { versionName: '1.0.0', versionCode: 1 };
+      return {
+        versionName: String((appVersionMeta as any)?.mobileVersion || '1.1.1'),
+        versionCode: 10101
+      };
     }
     return NativeKeiolBridge.getAppVersionInfo();
   },

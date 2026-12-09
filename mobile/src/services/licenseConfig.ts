@@ -5,6 +5,7 @@
  */
 
 import syncedPublicConfig from '../../../src/main/licensePublicConfig.json';
+import appVersionMeta from '../../../version.json';
 
 const metaEnv: Record<string, string | undefined> = ((import.meta as any)?.env) || {};
 
@@ -37,4 +38,4 @@ export function getPinnedServerPublicJwk(): JsonWebKey | null {
   return null;
 }
 
-export const MOBILE_FALLBACK_VERSION = '1.1.0';
+export const MOBILE_FALLBACK_VERSION = String((appVersionMeta as any)?.mobileVersion || '1.1.1');

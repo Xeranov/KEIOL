@@ -114,6 +114,11 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Sync version manifests and verify Android build.gradle
+        run: |
+          node scripts/sync-version.js
+          grep -E "versionCode|versionName" mobile/android/app/build.gradle
+
       - name: Build Mobile web bundle & sync Capacitor
         working-directory: mobile
         env:
@@ -127,17 +132,6 @@ jobs:
       - name: Build Android APK
         working-directory: mobile/android
         run: |
-          node - <<'EOF'
-          const fs = require('fs');
-          const v = require('../../version.json');
-          const mVer = String(v.mobileVersion || '1.1.0').replace(/^v/, '');
-          const parts = mVer.split('.').map((n) => parseInt(n, 10) || 0);
-          const vCode = (parts[0] || 1) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0);
-          let gradle = fs.readFileSync('app/build.gradle', 'utf8');
-          gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + vCode);
-          gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "' + mVer + '"');
-          fs.writeFileSync('app/build.gradle', gradle, 'utf8');
-          EOF
           chmod +x gradlew
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "../../${{ steps.meta.outputs.apk_name }}"
@@ -148,30 +142,38 @@ jobs:
           name: keiol-mobile-apk
           path: KEIOL-Mobile-*.apk
 
-  publish-and-sync-cloudflare:
-    needs: [build-desktop, build-mobile]
+  publish-mobile:
+    needs: [build-mobile]
     runs-on: ubuntu-latest
+    concurrency:
+      group: keiol-gh-release-publish
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Desktop & Mobile artifacts
+      - name: Read version.json
+        id: meta
+        run: |
+          echo "tag_name=v$(node -e "console.log(require('./version.json').version)")" >> "$GITHUB_OUTPUT"
+
+      - name: Download Mobile APK artifact
         uses: actions/download-artifact@v4
         with:
+          name: keiol-mobile-apk
           path: artifacts
 
-      - name: Publish Private GitHub Release
+      - name: Publish Mobile APK to Private GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.build-desktop.outputs.version }}
-          name: KEIOL v${{ needs.build-desktop.outputs.version }}
-          files: |
-            artifacts/keiol-desktop-exe/${{ needs.build-desktop.outputs.exe_name }}
-            artifacts/keiol-mobile-apk/${{ needs.build-mobile.outputs.apk_name }}
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: KEIOL ${{ steps.meta.outputs.tag_name }}
+          overwrite_files: true
+          files: artifacts/${{ needs.build-mobile.outputs.apk_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Sync release metadata to Cloudflare D1 (keiol.xeranov.com)
+      - name: Sync mobile release metadata to Cloudflare D1 (keiol.xeranov.com)
         env:
           KEIOL_ADMIN_PASSWORD: ${{ secrets.KEIOL_ADMIN_PASSWORD }}
         run: |
@@ -179,48 +181,104 @@ jobs:
           const v = require('./version.json');
           const adminToken = process.env.KEIOL_ADMIN_PASSWORD;
           if (!adminToken) {
-            throw new Error('KEIOL_ADMIN_PASSWORD secret is missing in GitHub Repository Secrets');
+            console.warn('SKIP: KEIOL_ADMIN_PASSWORD secret is missing in GitHub Repository Secrets.');
+            process.exit(0);
           }
           const base = 'https://keiol.xeranov.com';
           const tag = 'v' + v.version;
-
-          async function pushRelease(platform, body) {
-            const res = await fetch(`${base}/api/admin/releases/${platform}`, {
+          const mVer = v.mobileVersion || '1.1.1';
+          (async () => {
+            const res = await fetch(`${base}/api/admin/releases/mobile`, {
               method: 'PUT',
               headers: {
                 'Content-Type': 'application/json',
                 'X-Admin-Token': adminToken
               },
-              body: JSON.stringify(body)
+              body: JSON.stringify({
+                version: mVer,
+                minSupportedVersion: v.mobileMinSupportedVersion || '1.0.0',
+                forceUpdate: Boolean(v.forceUpdate),
+                forceUpdateMessage: v.forceUpdateMessage || '',
+                changelog: v.changelog || '',
+                releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
+                assetFilename: `KEIOL-Mobile-${mVer}.apk`,
+                r2Key: `mobile/KEIOL-Mobile-${mVer}.apk`,
+                githubTag: tag
+              })
             });
             if (!res.ok) {
-              throw new Error(`Sync ${platform} failed (${res.status}): ${await res.text()}`);
+              throw new Error(`Sync mobile failed (${res.status}): ${await res.text()}`);
             }
-            console.log(`Synced ${platform} release v${body.version} to ${base}`);
-          }
+            console.log(`Synced mobile release v${mVer} (${tag}) to ${base}`);
+          })();
+          EOF
 
+  publish-desktop:
+    needs: [build-desktop]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: keiol-gh-release-publish
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version.json
+        id: meta
+        run: |
+          echo "tag_name=v$(node -e "console.log(require('./version.json').version)")" >> "$GITHUB_OUTPUT"
+
+      - name: Download Desktop installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: keiol-desktop-exe
+          path: artifacts
+
+      - name: Publish Desktop EXE to Private GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: KEIOL ${{ steps.meta.outputs.tag_name }}
+          overwrite_files: true
+          files: artifacts/${{ needs.build-desktop.outputs.exe_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync desktop release metadata to Cloudflare D1 (keiol.xeranov.com)
+        env:
+          KEIOL_ADMIN_PASSWORD: ${{ secrets.KEIOL_ADMIN_PASSWORD }}
+        run: |
+          node - <<'EOF'
+          const v = require('./version.json');
+          const adminToken = process.env.KEIOL_ADMIN_PASSWORD;
+          if (!adminToken) {
+            console.warn('SKIP: KEIOL_ADMIN_PASSWORD secret is missing in GitHub Repository Secrets.');
+            process.exit(0);
+          }
+          const base = 'https://keiol.xeranov.com';
+          const tag = 'v' + v.version;
           (async () => {
-            await pushRelease('desktop', {
-              version: v.version,
-              minSupportedVersion: v.minSupportedVersion || v.version,
-              forceUpdate: Boolean(v.forceUpdate),
-              forceUpdateMessage: v.forceUpdateMessage || '',
-              changelog: v.changelog || '',
-              releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
-              assetFilename: `KEIOL-Setup-${v.version}.exe`,
-              r2Key: `desktop/KEIOL-Setup-${v.version}.exe`,
-              githubTag: tag
+            const res = await fetch(`${base}/api/admin/releases/desktop`, {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Admin-Token': adminToken
+              },
+              body: JSON.stringify({
+                version: v.version,
+                minSupportedVersion: v.minSupportedVersion || '2.4.0',
+                forceUpdate: Boolean(v.forceUpdate),
+                forceUpdateMessage: v.forceUpdateMessage || '',
+                changelog: v.changelog || '',
+                releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
+                assetFilename: `KEIOL-Setup-${v.version}.exe`,
+                r2Key: `desktop/KEIOL-Setup-${v.version}.exe`,
+                githubTag: tag
+              })
             });
-            await pushRelease('mobile', {
-              version: v.mobileVersion || '1.0.0',
-              minSupportedVersion: v.mobileMinSupportedVersion || v.mobileVersion || '1.0.0',
-              forceUpdate: Boolean(v.forceUpdate),
-              forceUpdateMessage: v.forceUpdateMessage || '',
-              changelog: v.changelog || '',
-              releaseDate: v.releaseDate || new Date().toISOString().slice(0, 10),
-              assetFilename: `KEIOL-Mobile-${v.mobileVersion || '1.0.0'}.apk`,
-              r2Key: `mobile/KEIOL-Mobile-${v.mobileVersion || '1.0.0'}.apk`,
-              githubTag: tag
-            });
+            if (!res.ok) {
+              throw new Error(`Sync desktop failed (${res.status}): ${await res.text()}`);
+            }
+            console.log(`Synced desktop release v${v.version} (${tag}) to ${base}`);
           })();
           EOF

@@ -24,6 +24,7 @@ import { comixService } from '../services/comixService';
 import { doujindesuService } from '../services/doujindesuService';
 import { nhentaiService } from '../services/nhentaiService';
 import { keiolBridge } from '../services/keiolBridge';
+import { MOBILE_FALLBACK_VERSION } from '../services/licenseConfig';
 import { mobileLicenseService } from '../services/licenseService';
 import { showMobileUpdateModal } from '../components/licenseGate';
 import { openIdlixLoginModal } from './filmSeriesView';
@@ -763,7 +764,7 @@ async function renderSettingsTab(container: HTMLElement, rootContainer: HTMLElem
   const devIdentity = await mobileLicenseService.getDeviceIdentity().catch(() => ({
     deviceId: '-',
     deviceName: 'Android',
-    appVersion: '1.0.0'
+    appVersion: MOBILE_FALLBACK_VERSION
   }));
 
   container.innerHTML = `

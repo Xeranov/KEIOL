@@ -1,13 +1,14 @@
 {
   "name": "KEIOL",
-  "version": "2.5.0",
-  "minSupportedVersion": "2.5.0",
-  "forceUpdate": true,
-  "forceUpdateMessage": "Pembaruan wajib v2.5.0 menghadirkan halaman login aktivasi License Key (maksimal 1 perangkat per key), sistem update privat Cloudflare, serta ikon aplikasi KEIOL terbaru untuk Desktop dan Android.",
+  "version": "2.5.1",
+  "minSupportedVersion": "2.4.0",
+  "mobileMinSupportedVersion": "1.0.0",
+  "forceUpdate": false,
+  "forceUpdateMessage": "Pembaruan v2.5.1 tersedia dengan perbaikan sinkronisasi versi Android & Desktop serta login License Key.",
   "releaseDate": "2026-12-09",
-  "changelog": "- Sistem Login & Lisensi Perangkat Tunggal: Aktivasi wajib Username + License Key dengan kunci kriptografis ECDSA P-256 dan pengikatan 1 perangkat per key.\n- Pembaruan & Distribusi Privat Cloudflare: Unduhan aplikasi Desktop (.exe) dan Android (.apk) serta verifikasi update kini dikelola melalui portal resmi KEIOL.\n- Pembaruan Ikon Aplikasi: Ikon dan splash screen KEIOL terpasang penuh pada aplikasi Android dan Windows installer.",
+  "changelog": "- Perbaikan Sistem Versi Terpadu: Versi Android (.apk) dan Desktop (.exe) kini tersinkronisasi penuh dari satu sumber rilis agar pembacaan versi terpasang dan update berjalan akurat.\n- Sistem Login & Lisensi Perangkat Tunggal: Aktivasi wajib Username + License Key dengan kunci kriptografis ECDSA P-256 dan pengikatan 1 perangkat per key.\n- Pembaruan Ikon & Portal Privat Cloudflare: Ikon aplikasi KEIOL terpasang penuh pada Android dan Windows installer.",
   "downloadUrl": "https://keiol.xeranov.com/",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.0/KEIOL-Setup-2.5.0.exe",
-  "mobileVersion": "1.1.0",
-  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.0/KEIOL-Mobile-1.1.0.apk"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.1/KEIOL-Setup-2.5.1.exe",
+  "mobileVersion": "1.1.1",
+  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.1/KEIOL-Mobile-1.1.1.apk"
 }
