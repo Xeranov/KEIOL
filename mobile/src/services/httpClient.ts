@@ -11,6 +11,7 @@ import {
   HttpOptions,
   HttpResponse,
 } from "@capacitor/core";
+import { keiolBridge, getLocalServerPortSync } from "./keiolBridge";
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PATCH";
@@ -30,16 +31,37 @@ export interface ClientResponse<T = any> {
   url?: string;
 }
 
+const DOH_FIRST_HOST_FRAGMENTS = [
+  "idlixku.com",
+  "lk21official",
+  "nontondrama",
+  "gudangvape",
+  "videonode.de",
+  "playcdn.de",
+  "comix.ws",
+  "komiktap.info",
+  "doujindesu",
+  "desu.xxx",
+  "desu.pics",
+  "nhentai.net",
+  "bacakomik",
+  "otakudesu",
+  "anichin",
+  "ani-chin",
+  "ok.ru",
+];
+
 class HttpClient {
   private defaultHeaders: Record<string, string> = {
     "User-Agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     Accept:
       "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,application/json,*/*;q=0.8",
     "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
   };
 
   private cookieJar: Map<string, string> = new Map();
+  private dohPreferredHosts: Set<string> = new Set();
   private readonly COOKIE_STORAGE_KEY = "keiol_client_cookies";
 
   constructor() {
@@ -206,27 +228,145 @@ class HttpClient {
     return rawUrl;
   }
 
+  public isDohEnabled(): boolean {
+    try {
+      return localStorage.getItem("keiol_setting_doh") !== "false";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  private getHostname(rawUrl: string): string {
+    try {
+      return new URL(rawUrl).hostname.toLowerCase();
+    } catch (_) {
+      return "";
+    }
+  }
+
+  private shouldUseDohFirst(rawUrl: string): boolean {
+    if (!this.isDohEnabled()) return false;
+    const host = this.getHostname(rawUrl);
+    if (!host || host === "127.0.0.1" || host === "localhost") return false;
+    if (this.dohPreferredHosts.has(host)) return true;
+    return DOH_FIRST_HOST_FRAGMENTS.some((frag) => host.includes(frag));
+  }
+
+  private isIspBlockedResponse(data: any, responseType: string): boolean {
+    if (typeof data !== "string") return false;
+    const low = data.toLowerCase();
+    return (
+      low.includes("internetbaik") ||
+      low.includes("internetpositif") ||
+      low.includes("trustpositif") ||
+      low.includes("kominfo") ||
+      low.includes("komdigi") ||
+      low.includes("aduankonten") ||
+      low.includes("lamanlabuh") ||
+      low.includes("mercusuar") ||
+      low.includes("uzone.id") ||
+      low.includes("situs diblokir") ||
+      low.includes("36.86.63.185") ||
+      low.includes("114.127.208.84") ||
+      (responseType === "json" && low.includes("<html"))
+    );
+  }
+
   /**
    * Resolves video and embed URLs through LocalMediaServer (native) or dev media proxy (browser)
    */
-  public resolveMediaUrl(rawUrl: string, isEmbed = false): string {
-    if (!rawUrl || !rawUrl.startsWith("http")) {
+  public resolveMediaUrl(
+    rawUrl: string,
+    isEmbed = false,
+    referer?: string,
+    origin?: string,
+    cookie?: string,
+  ): string {
+    if (!rawUrl) return rawUrl;
+    const port = getLocalServerPortSync();
+
+    if (
+      rawUrl.startsWith("offline://") ||
+      rawUrl.startsWith("keiol_downloads/")
+    ) {
+      const cleanPath = rawUrl.replace(/^offline:\/\//, "");
+      if (this.isNative()) {
+        return `http://127.0.0.1:${port}/offline-file?path=${encodeURIComponent(cleanPath)}`;
+      }
       return rawUrl;
     }
+
+    if (!rawUrl.startsWith("http")) {
+      return rawUrl;
+    }
+
     if (this.isNative()) {
-      // Pada perangkat native Android, rutekan HLS master/playlist melalui LocalMediaServer
+      if (isEmbed) {
+        if (rawUrl.startsWith("https://")) {
+          return rawUrl;
+        }
+        return `http://127.0.0.1:${port}/proxy-embed?url=${encodeURIComponent(rawUrl)}`;
+      }
       if (
-        !isEmbed &&
-        (rawUrl.includes(".m3u8") ||
-          rawUrl.includes("majorplay") ||
-          rawUrl.includes("idlixku"))
+        rawUrl.includes(".m3u8") ||
+        rawUrl.includes("/hls/") ||
+        rawUrl.includes("majorplay") ||
+        rawUrl.includes("idlixku") ||
+        rawUrl.includes("playcdn.de") ||
+        rawUrl.includes("vidhide") ||
+        rawUrl.includes("morencius") ||
+        rawUrl.includes("vkuser.net") ||
+        rawUrl.includes("okcdn.ru") ||
+        rawUrl.includes("mycdn.me")
       ) {
-        return `http://127.0.0.1:9876/hls/master.m3u8?url=${encodeURIComponent(rawUrl)}`;
+        let proxyUrl = `http://127.0.0.1:${port}/hls/master.m3u8?url=${encodeURIComponent(rawUrl)}`;
+        if (referer) proxyUrl += `&ref=${encodeURIComponent(referer)}`;
+        if (origin) proxyUrl += `&org=${encodeURIComponent(origin)}`;
+        if (cookie) proxyUrl += `&cookie=${encodeURIComponent(cookie)}`;
+        return proxyUrl;
       }
       return rawUrl;
     }
     const endpoint = isEmbed ? "/proxy-embed" : "/proxy-media";
     return `${endpoint}?url=${encodeURIComponent(rawUrl)}`;
+  }
+
+  /**
+   * Resolves protected comic/poster images via LocalMediaServer /image-proxy (native)
+   */
+  public resolveImageProxyUrl(
+    rawUrl: string,
+    referer?: string,
+    noReferer = false,
+  ): string {
+    if (!rawUrl || !rawUrl.startsWith("http")) return rawUrl;
+    if (!this.isNative()) return rawUrl;
+    const port = getLocalServerPortSync();
+    const low = rawUrl.toLowerCase();
+    const needsProxy =
+      low.includes("desu.pics") ||
+      low.includes("desu.xxx") ||
+      low.includes("doujindesu") ||
+      low.includes("komiktap") ||
+      low.includes("nhentai.net") ||
+      low.includes("bacakomik") ||
+      low.includes("assetsy.de") ||
+      low.includes("comix.ws") ||
+      low.includes("wowpic") ||
+      low.includes("lk21") ||
+      low.includes("nontondrama") ||
+      low.includes("idlix") ||
+      low.includes("otakudesu") ||
+      low.includes("anichin") ||
+      low.includes("ani-chin");
+    if (!needsProxy && !referer && !noReferer) return rawUrl;
+    let out = `http://127.0.0.1:${port}/image-proxy?url=${encodeURIComponent(rawUrl)}`;
+    if (noReferer) {
+      out += "&noref=1";
+    } else if (referer) {
+      out += `&referer=${encodeURIComponent(referer)}`;
+    }
+    return out;
   }
 
   /**
@@ -269,7 +409,65 @@ class HttpClient {
       delete headers["cookie"];
     }
 
-    // Try native CapacitorHttp first on native devices
+    // Native Android: execute via built-in Cloudflare/Google DoH + Direct TLS SNI
+    const executeNativeDoh = async (): Promise<ClientResponse<T>> => {
+      let finalDohUrl = targetUrl;
+      if (options.params) {
+        const u = new URL(targetUrl);
+        Object.entries(options.params).forEach(([k, v]) =>
+          u.searchParams.set(k, v),
+        );
+        finalDohUrl = u.toString();
+      }
+
+      let bodyStr: string | undefined;
+      if (method !== "GET" && method !== "HEAD" && options.data !== undefined) {
+        bodyStr =
+          typeof options.data === "string"
+            ? options.data
+            : JSON.stringify(options.data);
+        if (!headers["Content-Type"] && !headers["content-type"]) {
+          headers["Content-Type"] = "application/json";
+        }
+      }
+
+      const dohRes = await keiolBridge.dohRequest({
+        url: finalDohUrl,
+        method,
+        headers,
+        body: bodyStr,
+        timeoutMs,
+      });
+      this.captureResponseCookies(dohRes.headers || {});
+      let dData: any = dohRes.data;
+      if (responseType === "json" && typeof dData === "string") {
+        try {
+          dData = JSON.parse(dData);
+        } catch (_) {}
+      }
+      if (
+        !this.isIspBlockedResponse(dData, responseType) &&
+        (dohRes.status < 400 ||
+          (responseType === "json" && dData && typeof dData === "object"))
+      ) {
+        return {
+          data: dData as T,
+          status: dohRes.status,
+          headers: dohRes.headers || {},
+          url: dohRes.url || finalDohUrl,
+        };
+      }
+      throw new Error(`DoH request HTTP ${dohRes.status}`);
+    };
+
+    // Try built-in DoH + TLS SNI FIRST for ISP-filtered streaming/comic hosts
+    if (isNative && !options._isRetry && targetUrl.startsWith("http") && this.shouldUseDohFirst(targetUrl)) {
+      try {
+        return await executeNativeDoh();
+      } catch (_) {}
+    }
+
+    // Try native CapacitorHttp on native devices
     if (isNative) {
       try {
         const capOptions: HttpOptions = {
@@ -298,26 +496,42 @@ class HttpClient {
           } catch (_) {}
         }
 
-        // Jika respons mengembalikan error HTTP (4xx / 5xx) atau halaman HTML error saat meminta JSON (misal Cloudflare block / ISP block)
-        if (
-          res.status >= 400 ||
-          (responseType === "json" &&
-            typeof data === "string" &&
-            data.includes("<html"))
-        ) {
-          throw new Error(
-            `CapacitorHttp native request failed: HTTP ${res.status}`,
-          );
+        const isHtmlBlock = this.isIspBlockedResponse(data, responseType);
+        if (isHtmlBlock) {
+          const h = this.getHostname(targetUrl);
+          if (h) this.dohPreferredHosts.add(h);
         }
 
-        return {
-          data: data as T,
-          status: res.status,
-          headers: (res.headers || {}) as Record<string, string>,
-          url: res.url || targetUrl,
-        };
+        // Return structured JSON responses (including 401/403/429 API JSON) directly to caller
+        if (
+          !isHtmlBlock &&
+          (res.status < 400 ||
+            (responseType === "json" && data && typeof data === "object"))
+        ) {
+          return {
+            data: data as T,
+            status: res.status,
+            headers: (res.headers || {}) as Record<string, string>,
+            url: res.url || targetUrl,
+          };
+        }
+
+        throw new Error(
+          `CapacitorHttp native request failed: HTTP ${res.status}`,
+        );
       } catch (capErr: any) {
-        // Fallback ke server lokal 127.0.0.1:9876 jika koneksi langsung gagal (misal DNS diblokir ISP tanpa VPN)
+        const port = getLocalServerPortSync();
+        // 1. General native DoH + TLS SNI fallback (bypasses ISP DNS poisoning for ANY host)
+        if (!options._isRetry && targetUrl.startsWith("http")) {
+          try {
+            const recovered = await executeNativeDoh();
+            const h = this.getHostname(targetUrl);
+            if (h) this.dohPreferredHosts.add(h);
+            return recovered;
+          } catch (_) {}
+        }
+
+        // 2. Fallback ke server lokal 127.0.0.1:<port> untuk proxy host khusus
         if (
           !options._isRetry &&
           (targetUrl.includes("idlixku.com") ||
@@ -326,12 +540,12 @@ class HttpClient {
           const fallbackProxyUrl = targetUrl
             .replace(
               /https:\/\/z[23]\.idlixku\.com\/api/,
-              "http://127.0.0.1:9876/api",
+              `http://127.0.0.1:${port}/api`,
             )
-            .replace(/https:\/\/z[23]\.idlixku\.com/, "http://127.0.0.1:9876")
+            .replace(/https:\/\/z[23]\.idlixku\.com/, `http://127.0.0.1:${port}`)
             .replace(
               "https://komiktap.info",
-              "http://127.0.0.1:9876/proxy-komiktap",
+              `http://127.0.0.1:${port}/proxy-komiktap`,
             );
 
           if (fallbackProxyUrl !== targetUrl) {
@@ -358,12 +572,8 @@ class HttpClient {
                 } catch (_) {}
               }
               if (
-                fallbackRes.status < 400 &&
-                !(
-                  responseType === "json" &&
-                  typeof fbData === "string" &&
-                  fbData.includes("<html")
-                )
+                fallbackRes.status < 400 ||
+                (responseType === "json" && fbData && typeof fbData === "object")
               ) {
                 return {
                   data: fbData as T,

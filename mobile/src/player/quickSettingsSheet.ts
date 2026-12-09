@@ -23,6 +23,13 @@ export interface SubtitleTrackItem {
   label: string;
 }
 
+export interface ServerChoiceItem {
+  id?: string;
+  name: string;
+  label?: string;
+  quality?: string;
+}
+
 export interface QuickSettingsCallbacks {
   getPlaybackRate: () => number;
   setPlaybackRate: (rate: number) => void;
@@ -40,9 +47,17 @@ export interface QuickSettingsCallbacks {
   setSubtitleOffset: (offset: number) => void;
   isAutoAniSkip: () => boolean;
   setAutoAniSkip: (enabled: boolean) => void;
+  getVolumeBoost: () => number; // 100 - 200
+  setVolumeBoost: (percent: number) => void;
+  getBrightness: () => number; // 0.5 - 2.0
+  setBrightness: (val: number) => void;
+  getServers?: () => ServerChoiceItem[];
+  getActiveServerName?: () => string;
+  onSelectServer?: (server: ServerChoiceItem) => void;
+  onSetDefaultServer?: (server: ServerChoiceItem) => void;
 }
 
-type SheetView = 'root' | 'speed' | 'quality' | 'subtitle' | 'audio' | 'sub-style';
+type SheetView = 'root' | 'speed' | 'quality' | 'subtitle' | 'audio' | 'sub-style' | 'boost' | 'brightness' | 'server';
 
 const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0];
 
@@ -146,8 +161,8 @@ export class QuickSettingsSheet {
     }
   }
 
-  public open(): void {
-    this.currentView = 'root';
+  public open(initialView: SheetView = 'root'): void {
+    this.currentView = initialView;
     this.render();
 
     if (this.backdropEl) {
@@ -198,6 +213,15 @@ export class QuickSettingsSheet {
         break;
       case 'sub-style':
         this.renderSubtitleStyleMenu();
+        break;
+      case 'boost':
+        this.renderVolumeBoostMenu();
+        break;
+      case 'brightness':
+        this.renderBrightnessMenu();
+        break;
+      case 'server':
+        this.renderServerMenu();
         break;
     }
   }
@@ -285,6 +309,45 @@ export class QuickSettingsSheet {
         },
       });
     }
+
+    // 4b. Pilih Server Streaming (Jika multi-server tersedia)
+    const servers = this.callbacks.getServers ? this.callbacks.getServers() : [];
+    if (servers.length > 0) {
+      const activeSrv = this.callbacks.getActiveServerName ? this.callbacks.getActiveServerName() : servers[0].name;
+      this.addMenuItem({
+        icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="20" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>`,
+        title: 'Server Pemutar',
+        value: activeSrv || 'Default',
+        onClick: () => {
+          this.currentView = 'server';
+          this.render();
+        },
+      });
+    }
+
+    // 4c. Volume Booster (hingga 200%)
+    const volBoost = this.callbacks.getVolumeBoost();
+    this.addMenuItem({
+      icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`,
+      title: 'Penguat Suara (Booster)',
+      value: `${volBoost}%`,
+      onClick: () => {
+        this.currentView = 'boost';
+        this.render();
+      },
+    });
+
+    // 4d. Brightness Booster (0.5x - 2.0x)
+    const bright = this.callbacks.getBrightness();
+    this.addMenuItem({
+      icon: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line></svg>`,
+      title: 'Kecerahan Video',
+      value: `${bright.toFixed(2).replace(/\.00$/, '.0')}x`,
+      onClick: () => {
+        this.currentView = 'brightness';
+        this.render();
+      },
+    });
 
     // 5. Toggle AniSkip Auto Skip
     const isAutoSkip = this.callbacks.isAutoAniSkip();
@@ -698,6 +761,95 @@ export class QuickSettingsSheet {
 
     groupEl.appendChild(pillsRow);
     this.menuListEl.appendChild(groupEl);
+  }
+
+  private renderVolumeBoostMenu(): void {
+    this.renderHeaderWithBack('Penguat Suara (Booster)');
+    const current = this.callbacks.getVolumeBoost();
+    const presets = [100, 125, 150, 175, 200];
+    for (const pct of presets) {
+      const isSelected = Math.abs(current - pct) < 5;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      btn.innerHTML = `
+        <span>${pct === 100 ? '100% (Normal)' : `${pct}% (Boosted)`}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setVolumeBoost(pct);
+        this.currentView = 'root';
+        this.render();
+      });
+      this.menuListEl?.appendChild(btn);
+    }
+  }
+
+  private renderBrightnessMenu(): void {
+    this.renderHeaderWithBack('Kecerahan Video');
+    const current = this.callbacks.getBrightness();
+    const presets = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    for (const val of presets) {
+      const isSelected = Math.abs(current - val) < 0.05;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      btn.innerHTML = `
+        <span>${val === 1.0 ? '1.0x (Normal)' : `${val}x`}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.setBrightness(val);
+        this.currentView = 'root';
+        this.render();
+      });
+      this.menuListEl?.appendChild(btn);
+    }
+  }
+
+  private renderServerMenu(): void {
+    this.renderHeaderWithBack('Pilih Server Pemutar');
+    const servers = this.callbacks.getServers ? this.callbacks.getServers() : [];
+    const activeName = this.callbacks.getActiveServerName ? this.callbacks.getActiveServerName() : '';
+    if (servers.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding: 20px; text-align: center; color: #999; font-size: 13px;';
+      empty.textContent = 'Tidak ada daftar server alternatif untuk tayangan ini.';
+      this.menuListEl?.appendChild(empty);
+      return;
+    }
+
+    for (const srv of servers) {
+      const isSelected = srv.name === activeName;
+      const btn = document.createElement('button');
+      btn.className = `settings-option-item ${isSelected ? 'selected' : ''}`;
+      btn.innerHTML = `
+        <span>${srv.label || srv.name}${srv.quality ? ` (${srv.quality})` : ''}</span>
+        ${isSelected ? this.getCheckmarkSvg() : ''}
+      `;
+      btn.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onSelectServer?.(srv);
+      });
+      this.menuListEl?.appendChild(btn);
+    }
+
+    const activeServer = servers.find((s) => s.name === activeName) || servers[0];
+    if (this.callbacks.onSetDefaultServer && activeServer) {
+      const setDefBtn = document.createElement('button');
+      setDefBtn.className = 'settings-option-item';
+      setDefBtn.style.marginTop = '8px';
+      setDefBtn.style.borderTop = '1px solid rgba(255,255,255,0.12)';
+      setDefBtn.style.color = '#2ECC71';
+      setDefBtn.style.fontWeight = '700';
+      setDefBtn.innerHTML = `
+        <span>Simpan ${(activeServer.label || activeServer.name).toUpperCase()} sebagai Default Film</span>
+        <span>★</span>
+      `;
+      setDefBtn.addEventListener('click', () => {
+        this.callbacks.onSetDefaultServer?.(activeServer);
+        this.close();
+      });
+      this.menuListEl?.appendChild(setDefBtn);
+    }
   }
 
   /**

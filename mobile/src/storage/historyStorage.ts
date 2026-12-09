@@ -34,9 +34,52 @@ export interface HistoryItem {
 export type ComicHistoryItem = HistoryItem;
 
 const STORAGE_KEY = "keiol_mobile_watch_history";
+const ADULT_COMIC_STORAGE_KEY = "keiol_adult_comic_history_v1";
+
+const ADULT_COMIC_SOURCES = new Set(["mature", "komiktap", "doujindesu", "nhentai"]);
+
+function isMatureEntry(source?: string, url?: string, slug?: string): boolean {
+  if (source && ADULT_COMIC_SOURCES.has(source)) return true;
+  const u = (url || "").toLowerCase();
+  const s = (slug || "").toLowerCase();
+  return (
+    u.includes("komiktap") ||
+    u.includes("doujindesu") ||
+    u.includes("doujin.desu") ||
+    u.includes("nhentai") ||
+    s.includes("komiktap")
+  );
+}
 
 class HistoryStorage {
   private cache: Record<string, HistoryItem> | null = null;
+  private adultComicCache: Record<string, HistoryItem> | null = null;
+
+  private loadAdultComic(): Record<string, HistoryItem> {
+    if (this.adultComicCache !== null) {
+      return this.adultComicCache;
+    }
+    try {
+      const raw = localStorage.getItem(ADULT_COMIC_STORAGE_KEY);
+      if (raw) {
+        this.adultComicCache = JSON.parse(raw);
+        return this.adultComicCache || {};
+      }
+    } catch (e) {
+      console.warn("Gagal memuat riwayat komik 18+ dari localStorage:", e);
+    }
+    this.adultComicCache = {};
+    return this.adultComicCache;
+  }
+
+  private persistAdultComic(): void {
+    if (!this.adultComicCache) return;
+    try {
+      localStorage.setItem(ADULT_COMIC_STORAGE_KEY, JSON.stringify(this.adultComicCache));
+    } catch (e) {
+      console.warn("Gagal menyimpan riwayat komik 18+ ke localStorage:", e);
+    }
+  }
 
   private load(): Record<string, HistoryItem> {
     if (this.cache !== null) {
@@ -143,11 +186,47 @@ class HistoryStorage {
     const resolvedSlug =
       (data.comicSlug && data.comicSlug.trim()) || fallbackSlug;
 
-    const isMature =
-      data.source === "mature" ||
-      (data.chapterUrl && data.chapterUrl.includes("komiktap")) ||
-      (resolvedSlug && resolvedSlug.includes("komiktap"));
-    const resolvedSource = isMature ? "mature" : data.source || "standard";
+    const isMature = isMatureEntry(data.source, data.chapterUrl, resolvedSlug);
+    const resolvedSource = isMature ? (data.source || "mature") : data.source || "standard";
+
+    // Isolated 18+ comic history: stored in a dedicated adult-only key and NEVER synced into standard history
+    if (isMature) {
+      const adultAll = this.loadAdultComic();
+      const adultId = `adult:${resolvedSource}:${resolvedSlug}:${data.chapterUrl}`;
+      const normalizedPage = Math.max(1, Number(data.pageIndex) || 1);
+      adultAll[adultId] = {
+        episodeUrl: data.chapterUrl,
+        animeSlug: resolvedSlug,
+        animeTitle: data.comicTitle,
+        episodeTitle: data.chapterTitle,
+        currentTime: normalizedPage,
+        duration: data.totalPages,
+        completed: data.totalPages > 0 && normalizedPage >= data.totalPages,
+        lastWatched: Date.now(),
+        poster: data.poster,
+        source: resolvedSource,
+        comicSlug: resolvedSlug,
+        comicTitle: data.comicTitle,
+        chapterUrl: data.chapterUrl,
+        chapterTitle: data.chapterTitle,
+        chapterNum:
+          data.chapterNum !== undefined ? String(data.chapterNum) : undefined,
+        pageIndex: normalizedPage,
+        totalPages: data.totalPages,
+      };
+      this.persistAdultComic();
+
+      try {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("keiol-comic-history-updated", {
+              detail: { comicSlug: resolvedSlug, source: resolvedSource, isAdult: true },
+            }),
+          );
+        }
+      } catch (_) {}
+      return;
+    }
 
     const all = this.load();
     const id = `comic:${resolvedSlug}:${data.chapterUrl}`;
@@ -238,8 +317,7 @@ class HistoryStorage {
       const item = all[key];
       if (item.comicSlug === comicSlug || item.animeSlug === comicSlug) {
         if (sourceFilter) {
-          const isMature =
-            item.source === "mature" || item.chapterUrl?.includes("komiktap");
+          const isMature = isMatureEntry(item.source, item.chapterUrl || item.episodeUrl, item.comicSlug);
           if (sourceFilter === "mature" && !isMature) continue;
           if (sourceFilter === "standard" && isMature) continue;
         }
@@ -268,11 +346,11 @@ class HistoryStorage {
       );
       if (!isComic) return false;
 
-      const isMature =
-        item.source === "mature" ||
-        item.chapterUrl?.includes("komiktap") ||
-        item.episodeUrl?.includes("komiktap") ||
-        item.comicSlug?.includes("komiktap");
+      const isMature = isMatureEntry(
+        item.source,
+        item.chapterUrl || item.episodeUrl,
+        item.comicSlug,
+      );
 
       if (sourceFilter === "mature") {
         return isMature;
@@ -294,6 +372,50 @@ class HistoryStorage {
       }
     }
     return uniqueComics;
+  }
+
+  public getAdultComicProgress(comicSlug: string): HistoryItem | null {
+    if (!comicSlug) return null;
+    const all = this.loadAdultComic();
+    let latest: HistoryItem | null = null;
+    for (const key of Object.keys(all)) {
+      const item = all[key];
+      if (item.comicSlug === comicSlug || item.animeSlug === comicSlug) {
+        if (!latest || item.lastWatched > latest.lastWatched) {
+          latest = item;
+        }
+      }
+    }
+    return latest;
+  }
+
+  public getRecentAdultComicList(limit = 12): HistoryItem[] {
+    const all = this.loadAdultComic();
+    const list = Object.values(all).filter(
+      (item) => !!(item.comicSlug || item.chapterUrl || item.episodeUrl),
+    );
+    list.sort((a, b) => b.lastWatched - a.lastWatched);
+
+    const seenKeys = new Set<string>();
+    const uniqueComics: HistoryItem[] = [];
+    for (const item of list) {
+      const key = `${item.source || "mature"}:${item.comicSlug || item.comicTitle || item.chapterUrl}`;
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        uniqueComics.push(item);
+        if (uniqueComics.length >= limit) break;
+      }
+    }
+    return uniqueComics;
+  }
+
+  public clearAdultComicHistory(): void {
+    this.adultComicCache = {};
+    try {
+      localStorage.removeItem(ADULT_COMIC_STORAGE_KEY);
+    } catch (e) {
+      console.warn("Gagal membersihkan riwayat komik 18+:", e);
+    }
   }
 
   /**
@@ -336,21 +458,75 @@ class HistoryStorage {
   public getRecentWatchList(limit = 10): HistoryItem[] {
     const all = this.load();
     const list = Object.values(all).filter(
-      (item) => !item.episodeUrl?.includes("chapter"),
+      (item) =>
+        !item.comicSlug &&
+        !item.chapterUrl &&
+        !item.episodeUrl?.includes("chapter") &&
+        !isMatureEntry(item.source, item.episodeUrl, item.animeSlug),
     );
     list.sort((a, b) => b.lastWatched - a.lastWatched);
     return list.slice(0, limit);
   }
 
   /**
-   * Hapus riwayat untuk episode tertentu
+   * Hapus riwayat untuk episode atau slug tertentu
    */
-  public remove(episodeUrl: string): void {
+  public remove(episodeUrlOrKey: string): void {
     const all = this.load();
-    if (all[episodeUrl]) {
-      delete all[episodeUrl];
-      this.persist();
+    let changed = false;
+    if (all[episodeUrlOrKey]) {
+      delete all[episodeUrlOrKey];
+      changed = true;
+    } else {
+      for (const k of Object.keys(all)) {
+        const it = all[k];
+        if (
+          k === episodeUrlOrKey ||
+          it.episodeUrl === episodeUrlOrKey ||
+          it.chapterUrl === episodeUrlOrKey ||
+          it.animeSlug === episodeUrlOrKey ||
+          it.comicSlug === episodeUrlOrKey
+        ) {
+          delete all[k];
+          changed = true;
+        }
+      }
     }
+    if (changed) this.persist();
+  }
+
+  public clearVideoHistory(): void {
+    const all = this.load();
+    for (const k of Object.keys(all)) {
+      const it = all[k];
+      if (!it.comicSlug && !it.chapterUrl) {
+        delete all[k];
+      }
+    }
+    this.persist();
+  }
+
+  public clearContinueWatching(): void {
+    const all = this.load();
+    for (const k of Object.keys(all)) {
+      const it = all[k];
+      if (!it.comicSlug && !it.chapterUrl) {
+        it.currentTime = 0;
+        it.completed = true;
+      }
+    }
+    this.persist();
+  }
+
+  public clearComicHistory(): void {
+    const all = this.load();
+    for (const k of Object.keys(all)) {
+      const it = all[k];
+      if (it.comicSlug || it.chapterUrl) {
+        delete all[k];
+      }
+    }
+    this.persist();
   }
 
   /**
@@ -367,6 +543,7 @@ class HistoryStorage {
 
   public clearAll(): void {
     this.clear();
+    this.clearAdultComicHistory();
   }
 }
 

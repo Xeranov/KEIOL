@@ -4,6 +4,7 @@
 
 import { MediaItem } from '../types/media';
 import { openDetailSheet } from './detailSheet';
+import { bookmarksStorage } from '../storage/bookmarksStorage';
 import { showToast } from './toast';
 
 export function renderHeroBillboard(
@@ -91,7 +92,18 @@ export function renderHeroBillboard(
     const listIcon = billboardEl.querySelector('#billboard-list-icon');
     const listLabel = billboardEl.querySelector('#billboard-list-label');
 
-    const nextState = toggleBookmark(item.id);
+    const nextState = bookmarksStorage.toggle({
+      id: item.id || item.slug || item.title,
+      slug: item.slug || item.id || '',
+      title: item.title,
+      poster: item.poster || item.posterUrl || '',
+      type: String(item.type || 'movie'),
+      url: item.url || '',
+      source: item.source || 'lk21',
+      rating: item.rating,
+      year: item.year,
+      quality: item.quality,
+    });
     if (nextState) {
       if (listIcon) {
         listIcon.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
@@ -111,31 +123,7 @@ export function renderHeroBillboard(
 }
 
 function checkIsBookmarked(id: string): boolean {
-  try {
-    const saved = localStorage.getItem('keiol_my_list');
-    if (!saved) return false;
-    const list: string[] = JSON.parse(saved);
-    return list.includes(id);
-  } catch {
-    return false;
-  }
-}
-
-function toggleBookmark(id: string): boolean {
-  try {
-    const saved = localStorage.getItem('keiol_my_list');
-    let list: string[] = saved ? JSON.parse(saved) : [];
-    const exists = list.includes(id);
-    if (exists) {
-      list = list.filter(item => item !== id);
-    } else {
-      list.push(id);
-    }
-    localStorage.setItem('keiol_my_list', JSON.stringify(list));
-    return !exists;
-  } catch {
-    return false;
-  }
+  return bookmarksStorage.isBookmarked(id);
 }
 
 function escapeHtml(str: any): string {

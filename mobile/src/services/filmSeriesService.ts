@@ -1,11 +1,11 @@
 /**
- * Film & Series Streaming Service
- * Connects to the Online Film & TV Series Streaming API.
+ * Film & Series Streaming Service (Backup Source: Idlix)
  * Provides catalog browsing, trending items, search, season & episode listings,
- * and handles the secure multi-step HLS stream claim and token auto-renewal workflow.
+ * per-user session authentication (with guest fallback), rate-limit safety,
+ * and multi-step HLS stream claim and token auto-renewal workflow.
  */
 
-import httpClient from "./httpClient";
+import httpClient from './httpClient';
 import {
   FilmSeriesCatalogItem,
   FilmSeriesDetail,
@@ -13,25 +13,18 @@ import {
   RedeemStreamResult,
   SubtitleTrack,
   FilterOptions,
-} from "../types";
+} from '../types';
 
-const API_BASE = "https://z3.idlixku.com/api";
-const REFERER = "https://z3.idlixku.com/";
+const API_BASE = 'https://z3.idlixku.com/api';
+const REFERER = 'https://z3.idlixku.com/';
 
-// Anonymous active device session header
-const DEFAULT_ANON_COOKIE_HEADER = [
-  "did=85c7c1f727c7404a893f9f7fa88bd815",
-  "access_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5ZGIxZGVlZC1kNWViLTRhYTgtYmMwNC01NjZhMzliYmI4MjIiLCJlbWFpbCI6ImtlaW9sdXNlcjc0ODgwQGdtYWlsLmNvbSIsInVzZXJuYW1lIjoia2Vpb2x1c2VyNzQ4ODAiLCJyb2xlIjoidXNlciIsInR2IjoxLCJpc3MiOiJub2JyYW5kLWFwaSIsImF1ZCI6Im5vYnJhbmQtd2ViIiwiZXhwIjoxNzk0ODk0NzQyLCJpYXQiOjE3OTQ4OTM4NDJ9.ke_S8MEFhzVBMuIcdIvB3D6JN7P13VnrnVG3uAwbk24",
-  "has_access=1",
-  "refresh_token=t8n2cQeZdp4YxwaxmPGucQo68PuLVTIsJ5o358DqpRQ",
-  "has_session=1",
-  "refresh_recovery=zMg-Bebap7QB1ik0itaZbkpM86HIShzndvU-Dz63Dfw",
-].join("; ");
-
-const ANON_CREDENTIALS = {
-  identifier: "keioluser74880",
-  password: "KeiolPass2026!",
-};
+const AUTH_COOKIE_NAMES = [
+  'access_token',
+  'has_access',
+  'refresh_token',
+  'has_session',
+  'refresh_recovery',
+];
 
 export interface CatalogFilterParams {
   page?: number;
@@ -51,133 +44,197 @@ class FilmSeriesService {
     string,
     { data: StreamSessionData; expireTime: number }
   >();
+  private inFlightInitiations = new Map<string, Promise<StreamSessionData>>();
+  private inFlightClaims = new Map<string, Promise<RedeemStreamResult>>();
+  private inFlightGets = new Map<string, Promise<any>>();
+  private refreshPromise: Promise<any> | null = null;
+  private rateLimitedUntil = 0;
 
-  constructor() {
-    this.ensureSessionCookie();
+  private activeRequests = 0;
+  private reqQueue: Array<{
+    taskFn: () => Promise<any>;
+    resolve: (v: any) => void;
+    reject: (e: any) => void;
+  }> = [];
+  private readonly maxConcurrency = 2;
+  private readonly minSpacingMs = 220;
+  private lastReqAt = 0;
+
+  private enqueueRequest<T>(taskFn: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.reqQueue.push({ taskFn, resolve, reject });
+      this.drainRequestQueue();
+    });
   }
 
-  private ensureSessionCookie(force = false): void {
-    const existing = httpClient.getCookieString();
-    if (
-      force ||
-      !existing ||
-      !existing.includes("did=") ||
-      existing.includes("4449a8022e6f44629f720188b567757b")
-    ) {
-      httpClient.setCookieString(DEFAULT_ANON_COOKIE_HEADER);
+  private drainRequestQueue(): void {
+    while (this.activeRequests < this.maxConcurrency && this.reqQueue.length > 0) {
+      const item = this.reqQueue.shift()!;
+      this.activeRequests++;
+      Promise.resolve()
+        .then(async () => {
+          const now = Date.now();
+          const waitUntil = Math.max(
+            this.rateLimitedUntil || 0,
+            this.lastReqAt + this.minSpacingMs,
+          );
+          if (waitUntil > now && waitUntil - now < 3000) {
+            await new Promise((r) => setTimeout(r, waitUntil - now));
+          }
+          this.lastReqAt = Date.now();
+          return await item.taskFn();
+        })
+        .then(item.resolve, item.reject)
+        .finally(() => {
+          this.activeRequests = Math.max(0, this.activeRequests - 1);
+          this.drainRequestQueue();
+        });
     }
+  }
+
+  public hasStoredAuthSession(): boolean {
+    return AUTH_COOKIE_NAMES.some((name) => {
+      const val = httpClient.getCookie(name);
+      return Boolean(val && val.trim().length > 0);
+    });
+  }
+
+  public clearAuthCookies(): void {
+    AUTH_COOKIE_NAMES.forEach((name) => httpClient.deleteCookie(name));
   }
 
   private async request<T = any>(
     endpoint: string,
     options: {
-      method?: "GET" | "POST";
+      method?: 'GET' | 'POST';
       body?: any;
       timeoutMs?: number;
       useCookies?: boolean;
+      headers?: Record<string, string>;
       _isRetry?: boolean;
     } = {},
   ): Promise<T> {
-    const url = endpoint.startsWith("http")
-      ? endpoint
-      : `${this.apiBase}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
-    const method = options.method || "GET";
-    const timeout = options.timeoutMs || 15000;
-
-    const isWatchOrAuth =
-      endpoint.includes("/watch/") || endpoint.includes("/auth/");
-    const useCookies =
-      options.useCookies !== undefined ? options.useCookies : isWatchOrAuth;
-
-    if (useCookies) {
-      this.ensureSessionCookie();
+    if (this.rateLimitedUntil > Date.now() && !endpoint.includes('/auth/')) {
+      const waitSec = Math.max(1, Math.ceil((this.rateLimitedUntil - Date.now()) / 1000));
+      throw new Error(
+        `Server sedang membatasi permintaan (429 Too Many Requests). Coba lagi dalam ${waitSec} detik.`,
+      );
     }
 
-    const headers: Record<string, string> = {
-      Referer: this.referer,
-      Accept: "application/json, text/plain, */*",
-    };
+    const method = options.method || 'GET';
+    const isAuthEndpoint = endpoint.startsWith('/auth/') || endpoint.includes('/api/auth/');
+    const isWatchOrAuth = endpoint.includes('/watch/') || isAuthEndpoint;
+    const useCookies =
+      options.useCookies !== undefined
+        ? options.useCookies
+        : isWatchOrAuth && (isAuthEndpoint || this.hasStoredAuthSession());
 
-    try {
-      let res: T;
-      if (method === "POST") {
-        res = await httpClient.post<T>(url, options.body, {
-          headers,
-          timeout,
-          useCookies,
-        });
-      } else {
-        res = await httpClient.get<T>(url, { headers, timeout, useCookies });
+    const isDedupableGet = method === 'GET' && !options._isRetry && !endpoint.includes('/auth/');
+    const dedupKey = isDedupableGet ? `${endpoint}|${useCookies ? 'c' : 'n'}` : null;
+    if (dedupKey && this.inFlightGets.has(dedupKey)) {
+      return this.inFlightGets.get(dedupKey)!;
+    }
+
+    const url = endpoint.startsWith('http')
+      ? endpoint
+      : `${this.apiBase}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+    const timeout = options.timeoutMs || 18000;
+
+    const runPromise = this.enqueueRequest(async () => {
+      if (this.rateLimitedUntil > Date.now() && !endpoint.includes('/auth/')) {
+        const waitSec = Math.max(1, Math.ceil((this.rateLimitedUntil - Date.now()) / 1000));
+        throw new Error(
+          `Server sedang membatasi permintaan (429 Too Many Requests). Coba lagi dalam ${waitSec} detik.`,
+        );
       }
 
-      // Jika server mengindikasikan token kedaluwarsa atau membutuhkan autentikasi
-      const errLower = ((res as any)?.error || "").toLowerCase();
-      const isTokenError =
-        errLower.includes("token") ||
-        errLower.includes("unauthorized") ||
-        (res as any)?.error === "Access token required";
+      const headers: Record<string, string> = {
+        Referer: this.referer,
+        Origin: this.referer.replace(/\/+$/, ''),
+        Accept: 'application/json, text/plain, */*',
+        ...(options.headers || {}),
+      };
+      if (isAuthEndpoint) {
+        headers['X-Client-Version'] = '1.9.1';
+      }
 
-      if (isTokenError && !options._isRetry && !endpoint.includes("/auth/")) {
+      const rawResp = await httpClient.request<T>(url, {
+        method,
+        data: options.body,
+        headers,
+        timeout,
+        useCookies,
+        responseType: 'json',
+      });
+
+      if (rawResp.status === 429) {
+        this.rateLimitedUntil = Date.now() + 30000;
+        throw new Error(
+          'Server sedang membatasi permintaan (429 Too Many Requests). Harap tunggu sebentar.',
+        );
+      }
+
+      const res = rawResp.data as any;
+      const errLower = (res?.error || '').toLowerCase();
+      const isTokenError =
+        res?.error === 'Access token required' ||
+        errLower.includes('access token required');
+
+      if (
+        isTokenError &&
+        !options._isRetry &&
+        useCookies &&
+        !endpoint.includes('/auth/') &&
+        this.hasStoredAuthSession()
+      ) {
         try {
-          const ok = await this.ensureAuthenticatedSession();
-          if (ok) {
-            const retried = await this.request<T>(endpoint, {
+          const refreshed = await this.refreshSession();
+          if (refreshed) {
+            return await this.request<T>(endpoint, {
               ...options,
               _isRetry: true,
             });
-            if (retried && !(retried as any)?.error) {
-              return retried;
-            }
           }
         } catch (_) {}
-
-        // Fallback untuk katalog non-watch (movies/series/browse): muat tanpa cookies agar data katalog tidak kosong
-        if (!endpoint.includes("/watch/")) {
-          try {
-            return method === "POST"
-              ? await httpClient.post<T>(url, options.body, {
-                  headers: { Referer: this.referer },
-                  timeout,
-                  useCookies: false,
-                })
-              : await httpClient.get<T>(url, {
-                  headers: { Referer: this.referer },
-                  timeout,
-                  useCookies: false,
-                });
-          } catch (_) {}
-        }
       }
 
-      return res;
-    } catch (err: any) {
-      // Fallback katalog tanpa cookies jika terjadi network/handshake failure dengan auth header
-      if (!options._isRetry && !endpoint.includes("/watch/")) {
-        try {
-          return method === "POST"
-            ? await httpClient.post<T>(url, options.body, {
-                headers: { Referer: this.referer },
-                timeout,
-                useCookies: false,
-              })
-            : await httpClient.get<T>(url, {
-                headers: { Referer: this.referer },
-                timeout,
-                useCookies: false,
-              });
-        } catch (_) {}
-      }
-      throw err;
+      return res as T;
+    });
+
+    if (dedupKey) {
+      this.inFlightGets.set(dedupKey, runPromise);
+      runPromise
+        .finally(() => {
+          if (this.inFlightGets.get(dedupKey) === runPromise) {
+            this.inFlightGets.delete(dedupKey);
+          }
+        })
+        .catch(() => {});
     }
+
+    return runPromise;
   }
 
   // -------------------------------------------------------------
-  // 1. Session & Authentication
+  // 1. Per-User Session & Authentication
   // -------------------------------------------------------------
 
   public async getCurrentUser(): Promise<any> {
+    if (!this.hasStoredAuthSession()) {
+      return null;
+    }
     try {
-      const res = await this.request("/auth/me");
+      const res = await this.request('/auth/me');
+      if (res && res.error === 'Access token required') {
+        const refreshed = await this.refreshSession();
+        if (!refreshed) return null;
+        const retryRes = await this.request('/auth/me', { _isRetry: true });
+        const retryUser = retryRes?.user || retryRes;
+        if (retryUser && !retryUser.error && (retryUser.id || retryUser.username || retryUser.email)) {
+          return retryUser;
+        }
+        return null;
+      }
       const user = res?.user || res;
       if (user && !user.error && (user.id || user.username || user.email)) {
         return user;
@@ -187,75 +244,93 @@ class FilmSeriesService {
   }
 
   public async refreshSession(): Promise<any> {
-    try {
-      this.ensureSessionCookie();
-      const res = await this.request("/auth/refresh?bootstrap=0", {
-        method: "POST",
-      });
-      const user = res?.user || res;
-      if (user && (user.id || user.username)) {
-        return res;
-      }
-    } catch (err) {
-      console.warn("Session refresh notice:", err);
+    if (!this.hasStoredAuthSession()) {
+      return null;
     }
-    return null;
+    if (this.refreshPromise) {
+      return await this.refreshPromise;
+    }
+
+    this.refreshPromise = (async () => {
+      try {
+        const res = await this.request('/auth/refresh?bootstrap=0', {
+          method: 'POST',
+          useCookies: true,
+        });
+        const user = res?.user || res;
+        if (user && !user.error && (user.id || user.username || user.email)) {
+          return res;
+        }
+        this.clearAuthCookies();
+        return null;
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        if (msg.includes('401') || msg.includes('403') || msg.includes('Forbidden')) {
+          this.clearAuthCookies();
+        }
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return await this.refreshPromise;
   }
 
   public async login(
-    identifier: string = ANON_CREDENTIALS.identifier,
-    password: string = ANON_CREDENTIALS.password,
-    replaceExistingSessions = true,
+    identifier: string,
+    password: string,
+    replaceExistingSessions = false,
   ): Promise<{ success: boolean; user?: any; error?: string }> {
-    if (!identifier || !password)
-      throw new Error("Username/email dan password harus diisi");
-    const res = await this.request("/auth/login", {
-      method: "POST",
-      body: {
-        identifier,
-        password,
-        replaceExistingSessions: !!replaceExistingSessions,
-      },
+    if (!identifier || !password) {
+      throw new Error('Username/email dan password harus diisi');
+    }
+    const normalizedIdentifier = String(identifier).trim().replace(/^@+/, '');
+    const loginBody: Record<string, any> = {
+      identifier: normalizedIdentifier,
+      password: String(password),
+    };
+    if (replaceExistingSessions) {
+      loginBody.replaceExistingSessions = true;
+    }
+
+    const res = await this.request('/auth/login', {
+      method: 'POST',
+      body: loginBody,
+      useCookies: true,
     });
     if (res && res.error) {
+      if (res.code === 'AUTH_DEVICE_LIMIT_REACHED') {
+        throw new Error(
+          `Batas perangkat aktif tercapai (${res.currentCount || ''}/${res.limit || ''}). Keluar dari sesi perangkat lain atau reset sesi di web.`,
+        );
+      }
       throw new Error(res.error);
     }
-    if (res && (res.user || res.sessionExpiresAt)) {
-      return { success: true, user: res.user };
-    }
-    return { success: false, error: "Login gagal" };
-  }
 
-  public async ensureAuthenticatedSession(): Promise<boolean> {
-    try {
-      const me = await this.getCurrentUser();
-      if (me && (me.id || me.username)) {
-        return true;
-      }
-      const refreshed = await this.refreshSession();
-      if (refreshed && (refreshed.user || refreshed.id)) {
-        return true;
-      }
-      if (ANON_CREDENTIALS.identifier && ANON_CREDENTIALS.password) {
-        const loginRes = await this.login(
-          ANON_CREDENTIALS.identifier,
-          ANON_CREDENTIALS.password,
-          true,
-        );
-        if (loginRes && loginRes.success) {
-          return true;
-        }
-      }
-    } catch (err) {
-      console.warn("Session ensure error:", err);
+    this.cache.clear();
+    this.activeUnlocks.clear();
+    const user = await this.getCurrentUser();
+    if (!user) {
+      throw new Error('Login tidak menghasilkan sesi akun yang valid.');
     }
-    return false;
+    return { success: true, user };
   }
 
   public async logout(): Promise<{ success: boolean }> {
-    this.ensureSessionCookie(true);
+    try {
+      if (this.hasStoredAuthSession()) {
+        await this.request('/auth/logout', { method: 'POST', useCookies: true }).catch(() => {});
+      }
+    } catch (_) {}
+    this.clearAuthCookies();
     this.cache.clear();
+    this.activeUnlocks.clear();
     return { success: true };
+  }
+
+  public closeActiveSessions(): void {
+    this.activeUnlocks.clear();
   }
 
   // -------------------------------------------------------------
@@ -266,33 +341,51 @@ class FilmSeriesService {
     params: CatalogFilterParams = {},
   ): Promise<{ data: FilmSeriesCatalogItem[]; pagination?: any }> {
     const query = new URLSearchParams();
-    if (params.page) query.set("page", String(params.page));
-    if (params.limit) query.set("limit", String(params.limit));
-    if (params.genre) query.set("genre", params.genre);
-    if (params.country) query.set("country", params.country);
-    if (params.year) query.set("year", String(params.year));
-    if (params.quality) query.set("quality", params.quality);
-    if (params.sort) query.set("sort", params.sort);
+    if (params.page) query.set('page', String(params.page));
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.genre) query.set('genre', params.genre);
+    if (params.country) query.set('country', params.country);
+    if (params.year) query.set('year', String(params.year));
+    if (params.quality) query.set('quality', params.quality);
+    if (params.sort) query.set('sort', params.sort);
 
     const qs = query.toString();
-    const endpoint = `/movies${qs ? "?" + qs : ""}`;
-    return await this.request(endpoint);
+    const endpoint = `/movies${qs ? '?' + qs : ''}`;
+    const cacheKey = `movies_${endpoint}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+      return cached.data;
+    }
+    const data = await this.request(endpoint);
+    if (data && Array.isArray(data.data)) {
+      this.cache.set(cacheKey, { timestamp: Date.now(), data });
+    }
+    return data;
   }
 
   public async getSeries(
     params: CatalogFilterParams = {},
   ): Promise<{ data: FilmSeriesCatalogItem[]; pagination?: any }> {
     const query = new URLSearchParams();
-    if (params.page) query.set("page", String(params.page));
-    if (params.limit) query.set("limit", String(params.limit));
-    if (params.genre) query.set("genre", params.genre);
-    if (params.country) query.set("country", params.country);
-    if (params.year) query.set("year", String(params.year));
-    if (params.sort) query.set("sort", params.sort);
+    if (params.page) query.set('page', String(params.page));
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.genre) query.set('genre', params.genre);
+    if (params.country) query.set('country', params.country);
+    if (params.year) query.set('year', String(params.year));
+    if (params.sort) query.set('sort', params.sort);
 
     const qs = query.toString();
-    const endpoint = `/series${qs ? "?" + qs : ""}`;
-    return await this.request(endpoint);
+    const endpoint = `/series${qs ? '?' + qs : ''}`;
+    const cacheKey = `series_${endpoint}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
+      return cached.data;
+    }
+    const data = await this.request(endpoint);
+    if (data && Array.isArray(data.data)) {
+      this.cache.set(cacheKey, { timestamp: Date.now(), data });
+    }
+    return data;
   }
 
   public async getTrending(
@@ -315,26 +408,28 @@ class FilmSeriesService {
         this.cache.set(cacheKey, { timestamp: Date.now(), data: res });
         return res;
       }
-      throw new Error("No browse popular data");
-    } catch (_) {
-      // Fallback: merge top movies and series
+      throw new Error('No browse popular data');
+    } catch (err: any) {
+      if (this.rateLimitedUntil > Date.now() || String(err?.message || '').includes('429')) {
+        throw err;
+      }
       const [moviesRes, seriesRes] = await Promise.allSettled([
-        this.getMovies({ page: 1, limit: Math.ceil(limit / 2), sort: "views" }),
+        this.getMovies({ page: 1, limit: Math.ceil(limit / 2), sort: 'views' }),
         this.getSeries({
           page: 1,
           limit: Math.floor(limit / 2),
-          sort: "views",
+          sort: 'views',
         }),
       ]);
 
       const mData =
-        moviesRes.status === "fulfilled" ? moviesRes.value.data || [] : [];
+        moviesRes.status === 'fulfilled' ? moviesRes.value.data || [] : [];
       const sData =
-        seriesRes.status === "fulfilled" ? seriesRes.value.data || [] : [];
+        seriesRes.status === 'fulfilled' ? seriesRes.value.data || [] : [];
 
       const combined: FilmSeriesCatalogItem[] = [
-        ...mData.map((m) => ({ ...m, contentType: "movie" as const })),
-        ...sData.map((s) => ({ ...s, contentType: "tv_series" as const })),
+        ...mData.map((m) => ({ ...m, contentType: 'movie' as const })),
+        ...sData.map((s) => ({ ...s, contentType: 'tv_series' as const })),
       ];
 
       const result = {
@@ -348,11 +443,11 @@ class FilmSeriesService {
 
   public async search(
     query: string,
-    type: string = "",
+    type: string = '',
   ): Promise<{ results: FilmSeriesCatalogItem[]; total: number }> {
     if (!query || !query.trim()) return { results: [], total: 0 };
     const params = new URLSearchParams({ q: query.trim() });
-    if (type) params.set("type", type);
+    if (type) params.set('type', type);
     return await this.request(`/search?${params.toString()}`);
   }
 
@@ -361,42 +456,52 @@ class FilmSeriesService {
   // -------------------------------------------------------------
 
   public async getMovieDetail(slug: string): Promise<FilmSeriesDetail> {
-    if (!slug) throw new Error("Movie slug harus diisi");
+    if (!slug) throw new Error('Movie slug harus diisi');
     const clean = encodeURIComponent(
       String(slug)
-        .replace(/^\/(?:movies?|series|watch)\//, "")
-        .replace(/\/+$/, ""),
+        .replace(/^\/(?:movies?|series|watch)\//, '')
+        .replace(/\/+$/, ''),
     );
-    return await this.request(`/movies/${clean}`);
+    const det = await this.request<FilmSeriesDetail>(`/movies/${clean}`);
+    return {
+      ...det,
+      webUrl: `${this.referer}movies/${clean}`,
+      source: 'idlix',
+    };
   }
 
   public async getSeriesDetail(slug: string): Promise<FilmSeriesDetail> {
-    if (!slug) throw new Error("Series slug harus diisi");
+    if (!slug) throw new Error('Series slug harus diisi');
     const clean = encodeURIComponent(
       String(slug)
-        .replace(/^\/(?:movies?|series|watch)\//, "")
-        .replace(/\/+$/, ""),
+        .replace(/^\/(?:movies?|series|watch)\//, '')
+        .replace(/\/+$/, ''),
     );
-    return await this.request(`/series/${clean}`);
+    const det = await this.request<FilmSeriesDetail>(`/series/${clean}`);
+    return {
+      ...det,
+      webUrl: `${this.referer}series/${clean}`,
+      source: 'idlix',
+    };
   }
 
   public async getSeasonEpisodes(
     slug: string,
     seasonNumber = 1,
   ): Promise<{ episodes: any[]; season?: any }> {
-    if (!slug) throw new Error("Series slug harus diisi");
+    if (!slug) throw new Error('Series slug harus diisi');
     const clean = encodeURIComponent(
       String(slug)
-        .replace(/^\/(?:movies?|series|watch)\//, "")
-        .replace(/\/+$/, ""),
+        .replace(/^\/(?:movies?|series|watch)\//, '')
+        .replace(/\/+$/, ''),
     );
     return await this.request(`/series/${clean}/season/${seasonNumber}`);
   }
 
   public async getFilterOptions(
-    type: "movies" | "series" = "movies",
+    type: 'movies' | 'series' = 'movies',
   ): Promise<FilterOptions> {
-    const target = type === "series" ? "series" : "movies";
+    const target = type === 'series' ? 'series' : 'movies';
     const cacheKey = `filters_${target}`;
     if (this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey);
@@ -410,15 +515,12 @@ class FilmSeriesService {
   // 4. Stream Unlock, Claim & Redeem Workflow
   // -------------------------------------------------------------
 
-  /**
-   * Step 1: Inisiasi sesi pemutaran dan terima gateToken serta unlockAt timestamp
-   */
   public async initiateStreamSession(
-    contentType: "movie" | "tv_series" | string,
+    contentType: 'movie' | 'tv_series' | 'episode' | string,
     contentId: string,
   ): Promise<StreamSessionData> {
     if (!contentType || !contentId) {
-      throw new Error("contentType dan contentId harus diisi");
+      throw new Error('contentType dan contentId harus diisi');
     }
 
     const cacheKey = `${contentType}:${contentId}`;
@@ -427,201 +529,226 @@ class FilmSeriesService {
       return existing.data;
     }
 
-    // Pastikan sesi akun terautentikasi agar mendapatkan otorisasi stream 1080p
-    const me = await this.getCurrentUser();
-    if (!me) {
-      await this.ensureAuthenticatedSession();
+    if (this.inFlightInitiations.has(cacheKey)) {
+      return await this.inFlightInitiations.get(cacheKey)!;
     }
 
-    let playInfo: any = await this.request(
-      `/watch/play-info/${contentType}/${contentId}`,
-      { timeoutMs: 20000 },
-    );
-    if (
-      playInfo &&
-      (playInfo.error === "Access token required" ||
-        playInfo.viewerTier === "guest")
-    ) {
-      await this.ensureAuthenticatedSession();
-      playInfo = await this.request(
-        `/watch/play-info/${contentType}/${contentId}`,
-        { timeoutMs: 20000 },
-      );
-    }
+    const initPromise = (async () => {
+      try {
+        if (contentType === 'movie') {
+          this.request('/views/track', {
+            method: 'POST',
+            body: { contentType, contentId },
+          }).catch(() => {});
+        }
 
-    // Safe fallback matching desktop: try without cookies as clean guest so playback never breaks
-    if (playInfo && playInfo.error && !playInfo.gateToken) {
-      playInfo = await this.request(
-        `/watch/play-info/${contentType}/${contentId}`,
-        { useCookies: false, timeoutMs: 20000 },
-      );
-    }
+        const isAuth = this.hasStoredAuthSession();
+        const guestHeaders = { 'x-web-delivery-viewer': 'guest' };
+        let playInfo: any = await this.request(
+          `/watch/play-info/${contentType}/${contentId}`,
+          {
+            timeoutMs: 20000,
+            useCookies: isAuth,
+            headers: isAuth ? {} : guestHeaders,
+          },
+        );
 
-    if (!playInfo || (!playInfo.gateToken && playInfo.error)) {
-      throw new Error(
-        (playInfo && playInfo.error) || "Gagal memulai sesi streaming",
-      );
-    }
+        if (playInfo && playInfo.error === 'Access token required' && !playInfo.gateToken) {
+          this.clearAuthCookies();
+          playInfo = await this.request(
+            `/watch/play-info/${contentType}/${contentId}`,
+            {
+              useCookies: false,
+              timeoutMs: 20000,
+              headers: guestHeaders,
+            },
+          );
+        }
 
-    const unlockAt = playInfo.unlockAt || Date.now() + 15000;
-    const serverNow = playInfo.serverNow || Date.now();
-    const waitMs = Math.max(0, unlockAt - serverNow);
+        if (!playInfo || (!playInfo.gateToken && playInfo.error)) {
+          throw new Error(
+            (playInfo && playInfo.error) || 'Gagal memulai sesi streaming',
+          );
+        }
 
-    const sessionData: StreamSessionData = {
-      contentType,
-      contentId,
-      gateToken: playInfo.gateToken,
-      unlockAt,
-      serverNow,
-      waitMs,
-      maxHeight: playInfo.maxHeight || 1080,
-      countdownSec: playInfo.countdownSec || 7,
-      startedAt: Date.now(),
-    };
+        const unlockAt = playInfo.unlockAt || Date.now() + 15000;
+        const serverNow = playInfo.serverNow || Date.now();
+        const waitMs = Math.max(0, unlockAt - serverNow);
 
-    this.activeUnlocks.set(cacheKey, {
-      data: sessionData,
-      expireTime: Date.now() + 5 * 60 * 1000,
-    });
+        const sessionData: StreamSessionData = {
+          contentType,
+          contentId,
+          gateToken: playInfo.gateToken,
+          unlockAt,
+          serverNow,
+          waitMs,
+          maxHeight: playInfo.maxHeight || (isAuth ? 1080 : 720),
+          countdownSec: playInfo.countdownSec || 7,
+          startedAt: Date.now(),
+        };
 
-    return sessionData;
+        this.activeUnlocks.set(cacheKey, {
+          data: sessionData,
+          expireTime: Date.now() + 5 * 60 * 1000,
+        });
+
+        return sessionData;
+      } finally {
+        this.inFlightInitiations.delete(cacheKey);
+      }
+    })();
+
+    this.inFlightInitiations.set(cacheKey, initPromise);
+    return await initPromise;
   }
 
-  /**
-   * Step 2: Klaim sesi yang telah di-unlock dan redeem HLS master playlist CDN
-   */
   public async claimAndRedeemStream(
     gateToken: string,
     unlockAt?: number | null,
     serverNow?: number | null,
     startedAt?: number | null,
   ): Promise<RedeemStreamResult> {
-    if (!gateToken) throw new Error("gateToken tidak boleh kosong");
+    if (!gateToken) throw new Error('gateToken tidak boleh kosong');
 
-    // Pastikan jeda unlock countdown telah selesai di sisi server dengan safety buffer 1500ms
-    if (unlockAt && serverNow && startedAt) {
-      const waitTargetMs = Math.max(0, unlockAt - serverNow) + 1500;
-      const elapsed = Date.now() - startedAt;
-      if (elapsed < waitTargetMs) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, waitTargetMs - elapsed),
-        );
+    if (this.inFlightClaims.has(gateToken)) {
+      return await this.inFlightClaims.get(gateToken)!;
+    }
+
+    const claimPromise = (async () => {
+      try {
+        if (unlockAt && serverNow && startedAt) {
+          const waitTargetMs = Math.max(0, unlockAt - serverNow) + 1000;
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < waitTargetMs) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, waitTargetMs - elapsed),
+            );
+          }
+        } else if (unlockAt && Date.now() < unlockAt) {
+          const remainingMs = Math.max(0, unlockAt - Date.now()) + 1000;
+          await new Promise((resolve) => setTimeout(resolve, remainingMs));
+        }
+
+        let claimData: any = await this.request('/watch/session/claim', {
+          method: 'POST',
+          body: { gateToken },
+          timeoutMs: 20000,
+        });
+
+        let pendingAttempts = 0;
+        while (
+          claimData &&
+          (claimData.kind === 'pending' || claimData.status === 'pending') &&
+          pendingAttempts < 5
+        ) {
+          pendingAttempts++;
+          const extraWait = Math.max(500, (claimData.remainingMs || 1000) + 500);
+          await new Promise((resolve) => setTimeout(resolve, extraWait));
+          claimData = await this.request('/watch/session/claim', {
+            method: 'POST',
+            body: { gateToken },
+            timeoutMs: 20000,
+          });
+        }
+
+        if (claimData && claimData.error && !this.hasStoredAuthSession()) {
+          claimData = await this.request('/watch/session/claim', {
+            method: 'POST',
+            body: { gateToken },
+            useCookies: false,
+            timeoutMs: 20000,
+          });
+        }
+
+        if (
+          !claimData ||
+          claimData.kind !== 'pentos' ||
+          !claimData.claim ||
+          !claimData.redeemUrl
+        ) {
+          const errMsg =
+            claimData?.error || 'Gagal klaim sesi streaming dari penyedia.';
+          if (
+            errMsg.includes('Playback verification required') ||
+            errMsg.includes('verification')
+          ) {
+            throw new Error(
+              'Playback verification required: Server streaming mewajibkan verifikasi atau silakan login akun pribadi / gunakan Sumber Utama.',
+            );
+          }
+          throw new Error(errMsg);
+        }
+
+        let redeemTargetUrl = claimData.redeemUrl;
+        if (!redeemTargetUrl.startsWith('http')) {
+          redeemTargetUrl = `${this.apiBase}${redeemTargetUrl.startsWith('/') ? '' : '/'}${redeemTargetUrl}`;
+        }
+        const isInternalRedeem = redeemTargetUrl.includes('idlixku.com');
+        const redeemData: any = await this.request(redeemTargetUrl, {
+          method: 'POST',
+          body: {
+            claim: claimData.claim,
+            mode: 'browser',
+          },
+          useCookies: isInternalRedeem && this.hasStoredAuthSession(),
+          timeoutMs: 20000,
+        });
+
+        if (!redeemData || redeemData.code !== 'ok' || !redeemData.url) {
+          const errMsg =
+            redeemData?.error ||
+            redeemData?.message ||
+            'Gagal redeem master playlist streaming.';
+          throw new Error(errMsg);
+        }
+
+        const subtitles: SubtitleTrack[] = Array.isArray(redeemData.subtitles)
+          ? redeemData.subtitles.map((s: any) => ({
+              label: s.label || s.lang || 'Subtitle',
+              srclang: s.lang || s.srclang || 'id',
+              src: s.path || s.src || '',
+              path: s.path || s.src || '',
+              lang: s.lang || s.srclang || 'id',
+            }))
+          : [];
+
+        return {
+          code: 'ok',
+          streamUrl: redeemData.url,
+          subtitles,
+          durationSec: claimData.durationSec || 0,
+          title: claimData.title || '',
+          maxHeight: claimData.maxHeight || 720,
+          qualityLadder: claimData.qualityLadder || [720],
+          videoId: claimData.videoId || '',
+        };
+      } finally {
+        this.inFlightClaims.delete(gateToken);
       }
-    } else if (unlockAt && Date.now() < unlockAt) {
-      const remainingMs = Math.max(0, unlockAt - Date.now()) + 1500;
-      await new Promise((resolve) => setTimeout(resolve, remainingMs));
-    }
+    })();
 
-    let claimData: any = await this.request("/watch/session/claim", {
-      method: "POST",
-      body: { gateToken },
-      timeoutMs: 20000,
-    });
-
-    let pendingAttempts = 0;
-    while (
-      claimData &&
-      (claimData.kind === "pending" || claimData.status === "pending") &&
-      pendingAttempts < 5
-    ) {
-      pendingAttempts++;
-      const extraWait = Math.max(500, (claimData.remainingMs || 1000) + 1000);
-      await new Promise((resolve) => setTimeout(resolve, extraWait));
-      claimData = await this.request("/watch/session/claim", {
-        method: "POST",
-        body: { gateToken },
-        timeoutMs: 20000,
-      });
-    }
-
-    // Jika claim mengembalikan error (misal token khusus guest), coba fallback request tanpa cookie tanpa menghapus sesi
-    if (claimData && claimData.error) {
-      claimData = await this.request("/watch/session/claim", {
-        method: "POST",
-        body: { gateToken },
-        useCookies: false,
-        timeoutMs: 20000,
-      });
-    }
-
-    if (
-      !claimData ||
-      claimData.kind !== "pentos" ||
-      !claimData.claim ||
-      !claimData.redeemUrl
-    ) {
-      const errMsg =
-        claimData?.error || "Gagal klaim sesi streaming dari server.";
-      throw new Error(errMsg);
-    }
-
-    // Step 3: Redeem claim dari CDN streaming
-    let redeemTargetUrl = claimData.redeemUrl;
-    if (!redeemTargetUrl.startsWith("http")) {
-      redeemTargetUrl = `${this.apiBase}${redeemTargetUrl.startsWith("/") ? "" : "/"}${redeemTargetUrl}`;
-    }
-    const isInternalRedeem = redeemTargetUrl.includes("idlixku.com");
-    const redeemData: any = await this.request(redeemTargetUrl, {
-      method: "POST",
-      body: {
-        claim: claimData.claim,
-        mode: "browser",
-      },
-      useCookies: isInternalRedeem,
-      timeoutMs: 20000,
-    });
-
-    if (!redeemData || redeemData.code !== "ok" || !redeemData.url) {
-      const errMsg =
-        redeemData?.error ||
-        redeemData?.message ||
-        "Gagal redeem master playlist streaming.";
-      throw new Error(errMsg);
-    }
-
-    const subtitles: SubtitleTrack[] = Array.isArray(redeemData.subtitles)
-      ? redeemData.subtitles.map((s: any) => ({
-          label: s.label || s.lang || "Subtitle",
-          srclang: s.lang || s.srclang || "id",
-          src: s.path || s.src || "",
-          path: s.path || s.src || "",
-          lang: s.lang || s.srclang || "id",
-        }))
-      : [];
-
-    return {
-      code: "ok",
-      streamUrl: redeemData.url,
-      subtitles,
-      durationSec: claimData.durationSec || 0,
-      title: claimData.title || "",
-      maxHeight: claimData.maxHeight || 1080,
-      qualityLadder: claimData.qualityLadder || [1080, 720],
-      videoId: claimData.videoId || "",
-    };
+    this.inFlightClaims.set(gateToken, claimPromise);
+    return await claimPromise;
   }
 
-  /**
-   * Helper ringkas: Inisiasi, tunggu countdown jika diperlukan, klaim, dan redeem
-   */
   public async getStreamDirect(
-    contentType: "movie" | "tv_series" | string,
+    contentType: 'movie' | 'tv_series' | 'episode' | string,
     contentId: string,
     onCountdown?: (secondsRemaining: number) => void,
   ): Promise<RedeemStreamResult> {
     const session = await this.initiateStreamSession(contentType, contentId);
-    const requiredWaitMs = Math.max(0, session.waitMs) + 1500;
+    const requiredWaitMs = Math.max(0, session.waitMs) + 1000;
     const startTime = session.startedAt || Date.now();
 
     while (Date.now() - startTime < requiredWaitMs) {
       const remainingMs = requiredWaitMs - (Date.now() - startTime);
       const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
-      if (typeof onCountdown === "function") {
+      if (typeof onCountdown === 'function') {
         onCountdown(remainingSec);
       }
       await new Promise((r) => setTimeout(r, Math.min(500, remainingMs)));
     }
-    if (typeof onCountdown === "function") {
+    if (typeof onCountdown === 'function') {
       onCountdown(0);
     }
 
@@ -633,16 +760,17 @@ class FilmSeriesService {
     );
   }
 
-  /**
-   * Auto-renew streaming token
-   */
   public async renewStreamSession(
-    contentType: "movie" | "tv_series" | string,
+    contentType: 'movie' | 'tv_series' | 'episode' | string,
     contentId: string,
   ): Promise<RedeemStreamResult> {
     const cacheKey = `${contentType}:${contentId}`;
     this.activeUnlocks.delete(cacheKey);
     return await this.getStreamDirect(contentType, contentId);
+  }
+
+  public clearCache(): void {
+    this.cache.clear();
   }
 }
 

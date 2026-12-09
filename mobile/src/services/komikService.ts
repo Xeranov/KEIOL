@@ -5,7 +5,19 @@
  */
 
 import httpClient from "./httpClient";
+import comixService from "./comixService";
+import doujindesuService from "./doujindesuService";
+import nhentaiService from "./nhentaiService";
 import { ComicItem, ComicChapter, ComicPageData } from "../types";
+
+export type ComicSourceId =
+  | "standard"
+  | "bacakomik"
+  | "comix"
+  | "mature"
+  | "komiktap"
+  | "doujindesu"
+  | "nhentai";
 
 const STANDARD_COMIC_BASE = "https://bacakomik.my";
 const MATURE_COMIC_BASE = "https://komiktap.info";
@@ -40,9 +52,25 @@ class KomikService {
   // -------------------------------------------------------------
 
   public async getHome(
-    source: "standard" | "mature" = "standard",
-  ): Promise<{ popular: ComicItem[]; latest: ComicItem[] }> {
-    if (source === "mature") {
+    source: ComicSourceId = "standard",
+  ): Promise<{
+    popular: ComicItem[];
+    latest: ComicItem[];
+    hasNext?: boolean;
+    captchaRequired?: boolean;
+    challengeUrl?: string;
+    source?: string;
+  }> {
+    if (source === "comix") {
+      return await comixService.getHome();
+    }
+    if (source === "doujindesu") {
+      return await doujindesuService.getHome(1);
+    }
+    if (source === "nhentai") {
+      return await nhentaiService.getHome(1);
+    }
+    if (source === "mature" || source === "komiktap") {
       return await this.getMatureHome();
     }
     return await this.getStandardHome();
@@ -229,13 +257,36 @@ class KomikService {
       genre?: string;
       status?: string;
       page?: number;
-      source?: "standard" | "mature";
+      source?: ComicSourceId;
     } = {},
-  ): Promise<{ items: ComicItem[]; page: number; hasNext: boolean }> {
+  ): Promise<{ items: ComicItem[]; page: number; hasNext: boolean; captchaRequired?: boolean; challengeUrl?: string }> {
     const page = options.page || 1;
     const source = options.source || "standard";
 
-    if (source === "mature") {
+    if (source === "comix") {
+      return await comixService.getList(options.type || "", page);
+    }
+    if (source === "doujindesu") {
+      const home = await doujindesuService.getHome(page);
+      return {
+        items: home.latest || [],
+        page,
+        hasNext: Boolean(home.hasNext),
+        captchaRequired: home.captchaRequired,
+        challengeUrl: home.challengeUrl,
+      };
+    }
+    if (source === "nhentai") {
+      const home = await nhentaiService.getHome(page);
+      return {
+        items: home.latest || [],
+        page,
+        hasNext: Boolean(home.hasNext),
+        captchaRequired: home.captchaRequired,
+        challengeUrl: home.challengeUrl,
+      };
+    }
+    if (source === "mature" || source === "komiktap") {
       return await this.getMatureList(options);
     }
 
@@ -306,15 +357,26 @@ class KomikService {
   public async search(
     query: string,
     page = 1,
-    source: "all" | "standard" | "mature" = "standard",
-  ): Promise<{ items: ComicItem[]; page: number; hasNext: boolean }> {
+    source: "all" | ComicSourceId = "standard",
+  ): Promise<{ items: ComicItem[]; page: number; hasNext: boolean; captchaRequired?: boolean; challengeUrl?: string }> {
     if (!query || !query.trim()) return { items: [], page: 1, hasNext: false };
     const q = query.trim();
 
-    if (source === "mature") {
+    if (source === "comix") {
+      return await comixService.search(q, page);
+    }
+    if (source === "doujindesu") {
+      const res = await doujindesuService.search(q, page);
+      return { ...res, page };
+    }
+    if (source === "nhentai") {
+      const res = await nhentaiService.search(q, page);
+      return { ...res, page };
+    }
+    if (source === "mature" || source === "komiktap") {
       return await this.searchMature(q, page);
     }
-    if (source === "standard") {
+    if (source === "standard" || source === "bacakomik") {
       return await this.searchStandard(q, page);
     }
 
@@ -536,9 +598,18 @@ class KomikService {
 
   public async getDetail(
     slugOrUrl: string,
-    source: "standard" | "mature" = "standard",
+    source: ComicSourceId = "standard",
   ): Promise<ComicItem> {
-    if (source === "mature" || slugOrUrl.includes("komiktap")) {
+    if (source === "comix" || slugOrUrl.includes("comix.ws")) {
+      return await comixService.getDetail(slugOrUrl);
+    }
+    if (source === "doujindesu" || slugOrUrl.includes("doujindesu") || slugOrUrl.includes("doujin.desu")) {
+      return await doujindesuService.getDetail(slugOrUrl);
+    }
+    if (source === "nhentai" || slugOrUrl.includes("nhentai")) {
+      return await nhentaiService.getDetail(slugOrUrl);
+    }
+    if (source === "mature" || source === "komiktap" || slugOrUrl.includes("komiktap")) {
       return await this.getMatureDetail(slugOrUrl);
     }
     return await this.getStandardDetail(slugOrUrl);
@@ -756,9 +827,18 @@ class KomikService {
 
   public async getChapter(
     slugOrUrl: string,
-    source: "standard" | "mature" = "standard",
+    source: ComicSourceId = "standard",
   ): Promise<ComicPageData> {
-    if (source === "mature" || slugOrUrl.includes("komiktap")) {
+    if (source === "comix" || slugOrUrl.includes("comix.ws")) {
+      return await comixService.getChapter(slugOrUrl);
+    }
+    if (source === "doujindesu" || slugOrUrl.includes("doujindesu") || slugOrUrl.includes("doujin.desu")) {
+      return await doujindesuService.getChapter(slugOrUrl);
+    }
+    if (source === "nhentai" || slugOrUrl.includes("nhentai")) {
+      return await nhentaiService.getChapter(slugOrUrl);
+    }
+    if (source === "mature" || source === "komiktap" || slugOrUrl.includes("komiktap")) {
       return await this.getMatureChapter(slugOrUrl);
     }
     return await this.getStandardChapter(slugOrUrl);
@@ -796,23 +876,46 @@ class KomikService {
 
     const images: string[] = [];
     const seenUrls = new Set<string>();
-    const imgMatches = [
-      ...html.matchAll(
-        /<img[^>]+(?:src|data-lazy-src|data-src)=["']([^"'>]+)["'][^>]*>/gi,
-      ),
-    ];
+    let readerScope = html;
+    const readerStartMatch = html.match(/<div[^>]+id=["'](?:anjay_ini_id_kh|chimg-auh|readerarea)["'][^>]*>/i);
+    if (readerStartMatch && readerStartMatch.index !== undefined) {
+      const tail = html.slice(readerStartMatch.index);
+      const endMatch =
+        tail.match(/<div[^>]+class=["'][^"']*(?:nextprev|navig|chapter-nav|chapter_nav|social|komentar|comments|baca-juga|related)[^"']*["']/i) ||
+        tail.match(/<\/article>/i);
+      readerScope = endMatch && endMatch.index !== undefined ? tail.slice(0, endMatch.index) : tail.slice(0, 120000);
+    }
 
-    for (const m of imgMatches) {
-      const src = m[1].trim();
+    const extractAttr = (tag: string, attrName: string): string => {
+      const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i");
+      const match = tag.match(re);
+      return match ? (match[1] || match[2] || "").replace(/&amp;/g, "&").trim() : "";
+    };
+
+    const imgTags = [...readerScope.matchAll(/<img\b[^>]*>/gi)];
+    for (const tagMatch of imgTags) {
+      const tag = tagMatch[0];
+      const candidates = [
+        extractAttr(tag, "data-lazy-src"),
+        extractAttr(tag, "data-src"),
+        extractAttr(tag, "data-original"),
+        extractAttr(tag, "data-cfsrc"),
+        extractAttr(tag, "src"),
+      ];
+      let src = candidates.find((c) => c && !c.startsWith("data:") && !c.includes("blank.") && !c.includes("loading.")) || "";
+      if (!src) continue;
+      if (src.startsWith("//")) src = "https:" + src;
+
       if (
-        !src ||
         src.startsWith("data:") ||
+        src.includes("Ikon-HD-Bacakomik") ||
         src.includes("logo") ||
         src.includes("banner") ||
         src.includes(".gif") ||
         src.includes("wp-content/themes") ||
         src.includes("avatar") ||
-        src.includes("iklan")
+        src.includes("iklan") ||
+        /resize=146,208/i.test(src)
       ) {
         continue;
       }
@@ -922,26 +1025,28 @@ class KomikService {
     }
 
     if (images.length === 0) {
-      const startIdx = html.indexOf('id="readerarea"');
-      const altStartIdx =
-        startIdx !== -1 ? startIdx : html.indexOf("id='readerarea'");
-      if (altStartIdx !== -1) {
-        const chunk = html.substring(altStartIdx, altStartIdx + 300000);
-        const imgMatches = [
-          ...chunk.matchAll(
-            /<img[^>]+(?:src|data-src|data-lazy-src)=["']([^"'>]+)["']/gi,
-          ),
-        ];
-        for (const im of imgMatches) {
-          const src = im[1].trim();
-          if (
-            src &&
-            !src.startsWith("data:") &&
-            !src.includes("logo") &&
-            !src.includes("banner")
-          ) {
-            images.push(src);
-          }
+      const readerStart = html.match(/<div[^>]+id=["']readerarea["'][^>]*>/i);
+      const scope =
+        readerStart && readerStart.index !== undefined
+          ? html.slice(readerStart.index, readerStart.index + 120000).split(/<div[^>]+class=["'][^"']*nextprev/i)[0]
+          : html;
+      const extractAttr = (tag: string, attrName: string): string => {
+        const m = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+        return m ? (m[1] || m[2] || "").replace(/&amp;/g, "&").trim() : "";
+      };
+      const imgTags = [...scope.matchAll(/<img\b[^>]*>/gi)];
+      for (const tm of imgTags) {
+        const tag = tm[0];
+        let src =
+          [
+            extractAttr(tag, "data-lazy-src"),
+            extractAttr(tag, "data-src"),
+            extractAttr(tag, "data-original"),
+            extractAttr(tag, "src"),
+          ].find((c) => c && !c.startsWith("data:")) || "";
+        if (src.startsWith("//")) src = "https:" + src;
+        if (src && !src.includes("logo") && !src.includes("banner") && !images.includes(src)) {
+          images.push(src);
         }
       }
     }

@@ -1,178 +1,220 @@
 /**
  * KEIOL Mobile - View 3: Perpustakaan Komik & Manga Reader Tab
- * Menyajikan katalog Manga, Manhwa, dan Manhua dengan filter kategori,
- * pencarian interaktif, grid poster komik responsif (rasio 2:3),
- * serta detail bottom sheet dengan daftar seluruh chapter untuk dibaca atau diunduh.
+ * Supports 5 PC v2.3.0 sources:
+ * - Standard: BacaKomik (ID) + Comix (English)
+ * - Adult 18+ (unlocked via 10x tap Easter Egg + 18+ verification, ephemeral isolation):
+ *   Komiktap, Doujindesu, NHentai
  */
 
-import { komikService } from "../services/komikService";
-import { comicReader } from "../reader/comicReader";
-import { historyStorage } from "../storage/historyStorage";
-import { downloadManager } from "../services/downloadManager";
-import { showToast } from "../components/toast";
-import { updateTopBarTitle } from "../components/topBar";
-import { ComicItem, ComicChapter } from "../types";
+import { komikService, type ComicSourceId } from '../services/komikService';
+import comixService from '../services/comixService';
+import doujindesuService from '../services/doujindesuService';
+import nhentaiService from '../services/nhentaiService';
+import httpClient from '../services/httpClient';
+import { comicReader } from '../reader/comicReader';
+import { historyStorage } from '../storage/historyStorage';
+import { bookmarksStorage } from '../storage/bookmarksStorage';
+import { downloadManager } from '../services/downloadManager';
+import { showToast } from '../components/toast';
+import { updateTopBarTitle } from '../components/topBar';
+import { ComicItem } from '../types';
 
-export type ComicFilterType =
-  | "all"
-  | "popular"
-  | "latest"
-  | "manga"
-  | "manhwa"
-  | "manhua";
+export type ComicFilterType = 'all' | 'popular' | 'latest' | 'manga' | 'manhwa' | 'manhua';
 
-let activeFilter: ComicFilterType = "all";
-let searchQuery: string = "";
+let activeFilter: ComicFilterType = 'all';
+let searchQuery = '';
 let searchDebounceTimer: any = null;
 
-// Easter Egg (10x ketukan) Komik Alternatif Dewasa (18+)
-let currentComicSource: "standard" | "mature" = "standard";
+let currentComicSource: ComicSourceId = 'bacakomik';
 let isMatureUnlocked = false;
 let isMatureAgeConfirmed = false;
 let easterEggListenerAttached = false;
 
-/**
- * Reset total status Easter Egg saat keluar/pindah tab atau aplikasi ditutup
- */
+function isAdultSource(src: ComicSourceId): boolean {
+  return src === 'mature' || src === 'komiktap' || src === 'doujindesu' || src === 'nhentai';
+}
+
+let activeComicModalRequestId = 0;
+let closeComicModalTimer: ReturnType<typeof setTimeout> | null = null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('keiol-detail-closed', () => {
+    activeComicModalRequestId++;
+  });
+}
+
+function resolvePosterForDisplay(poster: string, source: string): string {
+  if (!poster) return '';
+  const noReferer = source === 'comix' || source === 'nhentai';
+  const referer =
+    source === 'doujindesu'
+      ? 'https://doujin.desu.xxx/'
+      : source === 'komiktap' || source === 'mature'
+        ? 'https://komiktap.info/'
+        : source === 'bacakomik' || source === 'standard'
+          ? 'https://bacakomik.my/'
+          : '';
+  return httpClient.resolveImageProxyUrl(poster, referer, noReferer);
+}
+
 export function resetKomikEasterEgg(): void {
+  const hadAdultState = isMatureUnlocked || isMatureAgeConfirmed || isAdultSource(currentComicSource);
   isMatureUnlocked = false;
   isMatureAgeConfirmed = false;
-  currentComicSource = "standard";
-  updateTopBarTitle("Perpustakaan Komik");
-  const komikContainer = document.getElementById("view-komik");
-  if (komikContainer && !komikContainer.classList.contains("hidden")) {
+  if (isAdultSource(currentComicSource)) {
+    currentComicSource = 'bacakomik';
+  }
+  const komikContainer = document.getElementById('view-komik');
+  if (komikContainer && !komikContainer.classList.contains('hidden')) {
+    updateTopBarTitle('Perpustakaan Komik');
     renderKomikView(komikContainer);
+  } else if (komikContainer && hadAdultState) {
+    komikContainer.innerHTML = '';
   }
 }
 
 export function renderKomikView(container: HTMLElement): void {
-  container.innerHTML = "";
+  container.innerHTML = '';
 
-  // Inisialisasi event listener Easter Egg satu kali
   if (!easterEggListenerAttached) {
     easterEggListenerAttached = true;
-    window.addEventListener("keiol-comic-easter-egg", () => {
+
+    window.addEventListener('keiol-comic-easter-egg', () => {
       isMatureUnlocked = true;
-      showToast(
-        "🔥 Easter Egg Terbuka: Mode Komik Alternatif Diaktifkan!",
-        "success",
-      );
+      showToast('Mode Sumber Komik Tambahan (18+) Terbuka!', 'success');
       try {
-        if ("vibrate" in navigator) navigator.vibrate([60, 40, 60]);
+        if ('vibrate' in navigator) navigator.vibrate([60, 40, 60]);
       } catch (_) {}
-      const komikContainer = document.getElementById("view-komik");
+      const komikContainer = document.getElementById('view-komik');
       if (komikContainer) renderKomikView(komikContainer);
     });
 
-    window.addEventListener("keiol-tab-change", ((e: CustomEvent) => {
-      if (e.detail?.tab !== "komik") {
-        // Reset status rahasia seketika saat beralih ke tab lain (efemeral)
+    window.addEventListener('keiol-tab-change', ((e: CustomEvent) => {
+      if (e.detail?.tab !== 'komik') {
+        const hadAdultState = isMatureUnlocked || isMatureAgeConfirmed || isAdultSource(currentComicSource);
         isMatureUnlocked = false;
-        currentComicSource = "standard";
         isMatureAgeConfirmed = false;
-        const komikContainer = document.getElementById("view-komik");
-        if (komikContainer) {
-          renderKomikView(komikContainer);
+        if (isAdultSource(currentComicSource)) {
+          currentComicSource = 'bacakomik';
+        }
+        const komikContainer = document.getElementById('view-komik');
+        if (komikContainer && hadAdultState) {
+          komikContainer.innerHTML = '';
         }
       }
     }) as EventListener);
 
-    window.addEventListener("keiol-comic-history-updated", () => {
-      const komikContainer = document.getElementById("view-komik");
-      if (komikContainer && !komikContainer.classList.contains("hidden")) {
-        const contentArea = komikContainer.querySelector(
-          "#comic-view-content",
-        ) as HTMLElement;
+    window.addEventListener('keiol-comic-history-updated', () => {
+      const komikContainer = document.getElementById('view-komik');
+      if (komikContainer && !komikContainer.classList.contains('hidden')) {
+        const contentArea = komikContainer.querySelector('#comic-view-content') as HTMLElement;
         if (contentArea) {
           loadAndRenderComics(contentArea, activeFilter, searchQuery);
         }
       }
     });
+
+    window.addEventListener('keiol-open-comic-detail', ((e: CustomEvent) => {
+      const payload = (e.detail?.comic || e.detail) as ComicItem | undefined;
+      if (payload && (payload.url || payload.slug || payload.id)) {
+        openComicDetailModal(payload);
+      }
+    }) as EventListener);
   }
 
-  // 0. Sub-Source Switcher Bar (Tampil jika Easter Egg Terbuka)
-  if (isMatureUnlocked) {
-    renderSourceSelector(container);
-  }
+  // 0. Source Switcher Bar (Always shows BacaKomik + Comix; 18+ sources shown when unlocked)
+  renderSourceSelector(container);
 
-  // 1. Search Bar Header
+  // 1. Search Bar
   renderSearchBar(container);
 
   // 2. Filter Pills Bar
   renderFilterPillsBar(container);
 
-  // 3. Main Content Container
-  const contentArea = document.createElement("div");
-  contentArea.className = "comic-view-content";
-  contentArea.id = "comic-view-content";
+  // 3. Content Area
+  const contentArea = document.createElement('div');
+  contentArea.className = 'comic-view-content';
+  contentArea.id = 'comic-view-content';
   container.appendChild(contentArea);
 
-  // Render initial loading state
   renderLoadingSkeleton(contentArea);
-
-  // Fetch or render catalog
   loadAndRenderComics(contentArea, activeFilter, searchQuery);
 }
 
 function renderSourceSelector(container: HTMLElement): void {
-  const selectorBar = document.createElement("div");
-  selectorBar.className = "comic-source-switcher";
+  const selectorBar = document.createElement('div');
+  selectorBar.className = 'comic-source-switcher';
   selectorBar.style.cssText = `
-    padding: calc(var(--top-bar-height) + var(--safe-top) + 8px) max(24px, calc(var(--safe-left) + 24px)) 0 max(24px, calc(var(--safe-right) + 24px));
+    padding: calc(var(--top-bar-height) + var(--safe-top) + 10px) max(20px, calc(var(--safe-left) + 20px)) 0 max(20px, calc(var(--safe-right) + 20px));
     display: flex;
     gap: 8px;
     align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
   `;
 
-  selectorBar.innerHTML = `
-    <button class="comic-source-pill ${currentComicSource === "standard" ? "active" : ""}" data-source="standard" style="
-      padding: 6px 14px;
-      font-size: 12px;
-      font-weight: 700;
-      border-radius: 20px;
-      border: 1px solid rgba(255,255,255,0.15);
-      background: ${currentComicSource === "standard" ? "#E50914" : "rgba(30,30,30,0.8)"};
-      color: #FFFFFF;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    ">
-      <span>BacaKomik</span>
-    </button>
-    <button class="comic-source-pill mature ${currentComicSource === "mature" ? "active" : ""}" data-source="mature" style="
-      padding: 6px 14px;
-      font-size: 12px;
-      font-weight: 700;
-      border-radius: 20px;
-      border: 1px solid ${currentComicSource === "mature" ? "#E50914" : "rgba(229,9,20,0.5)"};
-      background: ${currentComicSource === "mature" ? "#E50914" : "rgba(40,15,15,0.8)"};
-      color: #FFFFFF;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    ">
-      <span>🔥 Komiktap (18+)</span>
-    </button>
-  `;
+  const sources: Array<{ id: ComicSourceId; label: string; tag?: string; adult?: boolean }> = [
+    { id: 'bacakomik', label: 'BacaKomik' },
+    { id: 'comix', label: 'Comix', tag: 'EN' },
+    ...(isMatureUnlocked
+      ? [
+          { id: 'komiktap' as ComicSourceId, label: 'Komiktap', tag: '18+', adult: true },
+          { id: 'doujindesu' as ComicSourceId, label: 'Doujindesu', tag: '18+', adult: true },
+          { id: 'nhentai' as ComicSourceId, label: 'NHentai', tag: '18+', adult: true },
+        ]
+      : []),
+  ];
 
-  selectorBar.querySelectorAll(".comic-source-pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const targetSource = btn.getAttribute("data-source") as
-        | "standard"
-        | "mature";
-      if (targetSource === "mature") {
+  selectorBar.innerHTML = sources
+    .map((src) => {
+      const isActive =
+        currentComicSource === src.id ||
+        (src.id === 'bacakomik' && currentComicSource === 'standard') ||
+        (src.id === 'komiktap' && currentComicSource === 'mature');
+      return `
+      <button
+        class="comic-source-pill ${isActive ? 'active' : ''}"
+        data-source="${src.id}"
+        style="
+          min-height: 44px;
+          padding: 0 14px;
+          font-size: 12.5px;
+          font-weight: 700;
+          border-radius: 10px;
+          border: 1px solid ${isActive ? 'var(--accent-red, #E50914)' : src.adult ? 'rgba(229,9,20,0.45)' : 'rgba(255,255,255,0.14)'};
+          background: ${isActive ? 'var(--accent-red, #E50914)' : src.adult ? 'rgba(40,15,15,0.85)' : '#1e1e1e'};
+          color: #FFFFFF;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        "
+      >
+        <span>${src.label}</span>
+        ${src.tag ? `<span style="font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.35);">${src.tag}</span>` : ''}
+      </button>
+    `;
+    })
+    .join('');
+
+  selectorBar.querySelectorAll('.comic-source-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetSource = btn.getAttribute('data-source') as ComicSourceId;
+      if (!targetSource) return;
+      if (isAdultSource(targetSource)) {
         if (!isMatureAgeConfirmed) {
-          showAgeVerificationModal(container);
+          showAgeVerificationModal(container, targetSource);
           return;
         }
-        currentComicSource = "mature";
-        updateTopBarTitle("Perpustakaan Komik (18+)");
+        currentComicSource = targetSource;
+        updateTopBarTitle(`Perpustakaan Komik (${targetSource.toUpperCase()} 18+)`);
         renderKomikView(container);
       } else {
-        currentComicSource = "standard";
-        updateTopBarTitle("Perpustakaan Komik");
+        currentComicSource = targetSource;
+        updateTopBarTitle(
+          targetSource === 'comix' ? 'Perpustakaan Komik (EN)' : 'Perpustakaan Komik',
+        );
         renderKomikView(container);
       }
     });
@@ -181,18 +223,16 @@ function renderSourceSelector(container: HTMLElement): void {
   container.appendChild(selectorBar);
 }
 
-function showAgeVerificationModal(viewContainer: HTMLElement): void {
-  const existingModal = document.getElementById("comic-age-modal-overlay");
+function showAgeVerificationModal(viewContainer: HTMLElement, targetSource: ComicSourceId): void {
+  const existingModal = document.getElementById('comic-age-modal-overlay');
   if (existingModal) existingModal.remove();
 
-  const overlay = document.createElement("div");
-  overlay.id = "comic-age-modal-overlay";
+  const overlay = document.createElement('div');
+  overlay.id = 'comic-age-modal-overlay';
   overlay.style.cssText = `
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     z-index: 999;
     display: flex;
     align-items: center;
@@ -202,89 +242,68 @@ function showAgeVerificationModal(viewContainer: HTMLElement): void {
 
   overlay.innerHTML = `
     <div style="
-      background: #1e1e1e;
+      width: 100%;
+      max-width: 360px;
+      background: #1c1c1c;
       border: 1px solid rgba(229, 9, 20, 0.4);
       border-radius: 16px;
-      padding: 24px;
-      max-width: 360px;
-      width: 100%;
+      padding: 24px 20px;
       text-align: center;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
     ">
-      <div style="
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 52px;
-        height: 52px;
-        border-radius: 50%;
-        background: rgba(229, 9, 20, 0.15);
-        color: #E50914;
-        font-size: 22px;
-        font-weight: 900;
-        margin-bottom: 14px;
-      ">18+</div>
-      <h3 style="font-size: 18px; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">Peringatan Konten Dewasa</h3>
+      <div style="font-size: 16px; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">
+        Verifikasi Usia 18+
+      </div>
       <p style="font-size: 13px; color: #B3B3B3; line-height: 1.5; margin-bottom: 18px;">
-        Koleksi Komiktap berisi konten komik dan manhwa khusus dewasa. Anda harus berusia minimal 18 tahun untuk mengakses koleksi ini.
+        Sumber ini memuat konten dewasa (18+). Riwayat baca pada mode ini tersimpan terpisah dan hanya tampil di dalam tab 18+.
       </p>
-      <label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #E5E5E5; margin-bottom: 22px; cursor: pointer; text-align: left; user-select: none;">
-        <input type="checkbox" id="check-age-confirm" style="width: 18px; height: 18px; accent-color: #E50914;" />
-        <span>Saya menyatakan berusia 18 tahun atau lebih</span>
+      <label style="display: flex; align-items: center; gap: 10px; background: #262626; padding: 12px; border-radius: 10px; margin-bottom: 18px; cursor: pointer; text-align: left; font-size: 12.5px; color: #E0E0E0; min-height: 44px;">
+        <input type="checkbox" id="chk-age-18-confirm" style="width: 18px; height: 18px; accent-color: #E50914; flex-shrink: 0;" />
+        <span>Saya berusia minimal 18 tahun dan setuju untuk melanjutkan.</span>
       </label>
       <div style="display: flex; gap: 10px;">
-        <button id="btn-age-cancel" style="flex: 1; min-height: 44px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: #FFFFFF; font-weight: 600; font-size: 14px; cursor: pointer;">Batal</button>
-        <button id="btn-age-confirm" style="flex: 1; min-height: 44px; border-radius: 8px; border: none; background: #E50914; color: #FFFFFF; font-weight: 700; font-size: 14px; opacity: 0.4; pointer-events: none; cursor: pointer;">Lanjutkan</button>
+        <button id="btn-age-cancel" class="action-btn secondary" style="flex: 1; min-height: 44px;">Batal</button>
+        <button id="btn-age-proceed" class="action-btn primary" style="flex: 1; min-height: 44px; opacity: 0.45;" disabled>Lanjutkan</button>
       </div>
     </div>
   `;
 
   document.body.appendChild(overlay);
 
-  const checkbox = overlay.querySelector(
-    "#check-age-confirm",
-  ) as HTMLInputElement;
-  const confirmBtn = overlay.querySelector("#btn-age-confirm") as HTMLElement;
-  const cancelBtn = overlay.querySelector("#btn-age-cancel") as HTMLElement;
+  const chk = overlay.querySelector('#chk-age-18-confirm') as HTMLInputElement;
+  const proceedBtn = overlay.querySelector('#btn-age-proceed') as HTMLButtonElement;
 
-  checkbox?.addEventListener("change", () => {
-    if (confirmBtn) {
-      if (checkbox.checked) {
-        confirmBtn.style.opacity = "1.0";
-        confirmBtn.style.pointerEvents = "auto";
-      } else {
-        confirmBtn.style.opacity = "0.4";
-        confirmBtn.style.pointerEvents = "none";
-      }
-    }
+  chk?.addEventListener('change', () => {
+    proceedBtn.disabled = !chk.checked;
+    proceedBtn.style.opacity = chk.checked ? '1' : '0.45';
   });
 
-  cancelBtn?.addEventListener("click", () => {
-    overlay.remove();
-  });
-
-  confirmBtn?.addEventListener("click", () => {
+  overlay.querySelector('#btn-age-cancel')?.addEventListener('click', () => overlay.remove());
+  proceedBtn?.addEventListener('click', () => {
+    if (!chk.checked) return;
     isMatureAgeConfirmed = true;
-    currentComicSource = "mature";
+    currentComicSource = targetSource;
     overlay.remove();
-    updateTopBarTitle("Perpustakaan Komik (18+)");
+    updateTopBarTitle(`Perpustakaan Komik (${targetSource.toUpperCase()} 18+)`);
     renderKomikView(viewContainer);
-    showToast("Mode Komiktap (18+) aktif", "success");
   });
 }
 
 function renderSearchBar(container: HTMLElement): void {
-  const searchWrap = document.createElement("div");
-  searchWrap.className = "comic-search-bar-wrap";
-  const paddingTop = isMatureUnlocked
-    ? "8px"
-    : "calc(var(--top-bar-height) + var(--safe-top) + 10px)";
+  const searchWrap = document.createElement('div');
+  searchWrap.className = 'comic-search-bar-wrap';
   searchWrap.style.cssText = `
-    padding: ${paddingTop} max(24px, calc(var(--safe-left) + 24px)) 6px max(24px, calc(var(--safe-right) + 24px));
+    padding: 10px max(20px, calc(var(--safe-left) + 20px)) 4px max(20px, calc(var(--safe-right) + 20px));
     display: flex;
     align-items: center;
     gap: 8px;
   `;
+
+  const placeholderText =
+    currentComicSource === 'nhentai'
+      ? 'Cari judul atau kode galeri (contoh: 177013)...'
+      : currentComicSource === 'comix'
+        ? 'Search English manga, manhwa, manhua...'
+        : 'Cari manga, manhwa, judul komik...';
 
   searchWrap.innerHTML = `
     <div style="flex: 1; position: relative; display: flex; align-items: center;">
@@ -295,7 +314,7 @@ function renderSearchBar(container: HTMLElement): void {
       <input
         type="text"
         id="comic-input-search"
-        placeholder="Cari manga, manhwa, judul komik..."
+        placeholder="${placeholderText}"
         value="${escapeHtml(searchQuery)}"
         style="
           width: 100%;
@@ -303,7 +322,7 @@ function renderSearchBar(container: HTMLElement): void {
           background: #202020;
           border: 1px solid rgba(255, 255, 255, 0.12);
           border-radius: 8px;
-          padding: 0 38px 0 38px;
+          padding: 0 42px 0 38px;
           color: #FFFFFF;
           font-size: 13.5px;
           outline: none;
@@ -313,7 +332,7 @@ function renderSearchBar(container: HTMLElement): void {
         id="btn-clear-comic-search"
         class="icon-btn"
         aria-label="Hapus kata kunci pencarian"
-        style="position: absolute; right: 4px; ${searchQuery ? "" : "display: none;"}"
+        style="position: absolute; right: 2px; min-width: 44px; min-height: 44px; ${searchQuery ? '' : 'display: none;'}"
       >
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -323,24 +342,15 @@ function renderSearchBar(container: HTMLElement): void {
     </div>
   `;
 
-  const input = searchWrap.querySelector(
-    "#comic-input-search",
-  ) as HTMLInputElement;
-  const clearBtn = searchWrap.querySelector(
-    "#btn-clear-comic-search",
-  ) as HTMLElement;
+  const input = searchWrap.querySelector('#comic-input-search') as HTMLInputElement;
+  const clearBtn = searchWrap.querySelector('#btn-clear-comic-search') as HTMLElement;
 
-  input?.addEventListener("input", () => {
+  input?.addEventListener('input', () => {
     searchQuery = input.value;
-    if (clearBtn) {
-      clearBtn.style.display = searchQuery ? "inline-flex" : "none";
-    }
-
+    if (clearBtn) clearBtn.style.display = searchQuery ? 'inline-flex' : 'none';
     if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
-      const contentArea = container.querySelector(
-        "#comic-view-content",
-      ) as HTMLElement;
+      const contentArea = container.querySelector('#comic-view-content') as HTMLElement;
       if (contentArea) {
         renderLoadingSkeleton(contentArea);
         loadAndRenderComics(contentArea, activeFilter, searchQuery);
@@ -348,13 +358,11 @@ function renderSearchBar(container: HTMLElement): void {
     }, 450);
   });
 
-  clearBtn?.addEventListener("click", () => {
-    input.value = "";
-    searchQuery = "";
-    clearBtn.style.display = "none";
-    const contentArea = container.querySelector(
-      "#comic-view-content",
-    ) as HTMLElement;
+  clearBtn?.addEventListener('click', () => {
+    input.value = '';
+    searchQuery = '';
+    clearBtn.style.display = 'none';
+    const contentArea = container.querySelector('#comic-view-content') as HTMLElement;
     if (contentArea) {
       renderLoadingSkeleton(contentArea);
       loadAndRenderComics(contentArea, activeFilter, searchQuery);
@@ -365,45 +373,40 @@ function renderSearchBar(container: HTMLElement): void {
 }
 
 function renderFilterPillsBar(container: HTMLElement): void {
-  const pillsBar = document.createElement("div");
-  pillsBar.className = "filter-pills-bar komik-filter-bar";
-  pillsBar.style.marginTop = "10px";
-  pillsBar.style.marginBottom = "14px";
+  const pillsBar = document.createElement('div');
+  pillsBar.className = 'filter-pills-bar komik-filter-bar';
+  pillsBar.style.marginTop = '8px';
+  pillsBar.style.marginBottom = '10px';
   pillsBar.style.padding =
-    "6px max(24px, calc(var(--safe-left) + 24px)) 12px max(24px, calc(var(--safe-right) + 24px))";
+    '4px max(20px, calc(var(--safe-left) + 20px)) 10px max(20px, calc(var(--safe-right) + 20px))';
 
   const filterOptions: { id: ComicFilterType; label: string }[] = [
-    { id: "all", label: "Semua" },
-    { id: "popular", label: "Populer" },
-    { id: "latest", label: "Terbaru" },
-    { id: "manga", label: "Manga" },
-    { id: "manhwa", label: "Manhwa" },
-    { id: "manhua", label: "Manhua" },
+    { id: 'all', label: 'Semua' },
+    { id: 'popular', label: 'Populer' },
+    { id: 'latest', label: 'Terbaru' },
+    { id: 'manga', label: 'Manga' },
+    { id: 'manhwa', label: 'Manhwa' },
+    { id: 'manhua', label: 'Manhua' },
   ];
 
   pillsBar.innerHTML = filterOptions
     .map(
       (opt) => `
-    <button class="filter-pill ${opt.id === activeFilter ? "active" : ""}" data-filter="${opt.id}">
+    <button class="filter-pill ${opt.id === activeFilter ? 'active' : ''}" data-filter="${opt.id}">
       ${opt.label}
     </button>
   `,
     )
-    .join("");
+    .join('');
 
-  pillsBar.querySelectorAll(".filter-pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const selected = btn.getAttribute("data-filter") as ComicFilterType;
+  pillsBar.querySelectorAll('.filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const selected = btn.getAttribute('data-filter') as ComicFilterType;
       if (selected && selected !== activeFilter) {
         activeFilter = selected;
-        pillsBar
-          .querySelectorAll(".filter-pill")
-          .forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-
-        const contentArea = container.querySelector(
-          "#comic-view-content",
-        ) as HTMLElement;
+        pillsBar.querySelectorAll('.filter-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const contentArea = container.querySelector('#comic-view-content') as HTMLElement;
         if (contentArea) {
           renderLoadingSkeleton(contentArea);
           loadAndRenderComics(contentArea, activeFilter, searchQuery);
@@ -417,15 +420,7 @@ function renderFilterPillsBar(container: HTMLElement): void {
 
 function renderLoadingSkeleton(container: HTMLElement): void {
   container.innerHTML = `
-    <div style="padding: 12px max(24px, calc(var(--safe-left) + 24px));">
-      <!-- Continue Reading Skeleton -->
-      <div style="height: 18px; width: 140px; margin-bottom: 12px;" class="skeleton"></div>
-      <div style="display: flex; gap: 12px; overflow-x: hidden; margin-bottom: 24px;">
-        <div style="width: 140px; height: 90px; border-radius: 8px; flex-shrink: 0;" class="skeleton"></div>
-        <div style="width: 140px; height: 90px; border-radius: 8px; flex-shrink: 0;" class="skeleton"></div>
-      </div>
-
-      <!-- Grid Skeleton -->
+    <div style="padding: 12px max(20px, calc(var(--safe-left) + 20px));">
       <div style="height: 18px; width: 160px; margin-bottom: 14px;" class="skeleton"></div>
       <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;">
         ${Array.from({ length: 6 })
@@ -438,10 +433,44 @@ function renderLoadingSkeleton(container: HTMLElement): void {
           </div>
         `,
           )
-          .join("")}
+          .join('')}
       </div>
     </div>
   `;
+}
+
+function renderCaptchaPrompt(container: HTMLElement, challengeUrl: string, onRetry: () => void): void {
+  container.innerHTML = `
+    <div style="padding: 36px 20px; text-align: center; color: #CCCCCC;">
+      <div style="font-size: 16px; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">Verifikasi Keamanan Diperlukan</div>
+      <p style="font-size: 13px; color: #B3B3B3; line-height: 1.5; margin-bottom: 18px;">
+        Sumber komik ini meminta verifikasi browser (Cloudflare Turnstile) sebelum menampilkan katalog atau daftar chapter.
+      </p>
+      <div style="display: flex; flex-direction: column; gap: 10px; align-items: center;">
+        <button id="btn-verify-comic-cf" class="action-btn primary" style="min-height: 44px; padding: 0 22px; width: 100%; max-width: 280px;">
+          Selesaikan Verifikasi Sekarang
+        </button>
+        <button id="btn-retry-comic-cf" class="action-btn secondary" style="min-height: 44px; padding: 0 22px; width: 100%; max-width: 280px;">
+          Coba Muat Ulang Chapter
+        </button>
+      </div>
+    </div>
+  `;
+  container.querySelector('#btn-verify-comic-cf')?.addEventListener('click', async () => {
+    try {
+      if (currentComicSource === 'comix') {
+        await comixService.openVerificationWindow(challengeUrl);
+      } else if (currentComicSource === 'doujindesu') {
+        await doujindesuService.openVerificationWindow(challengeUrl);
+      } else {
+        await nhentaiService.openVerificationWindow(challengeUrl);
+      }
+    } catch (_) {}
+    onRetry();
+  });
+  container.querySelector('#btn-retry-comic-cf')?.addEventListener('click', () => {
+    onRetry();
+  });
 }
 
 async function loadAndRenderComics(
@@ -451,40 +480,54 @@ async function loadAndRenderComics(
 ): Promise<void> {
   try {
     let comics: ComicItem[] = [];
+    let captchaRequired = false;
+    let challengeUrl = '';
 
     if (query && query.trim()) {
-      // Pencarian langsung dari server resmi
-      const searchRes = await komikService.search(
-        query,
-        1,
-        currentComicSource === "mature" ? "mature" : "standard",
-      );
+      const searchRes = await komikService.search(query, 1, currentComicSource);
       comics = searchRes.items;
-    } else {
-      // Ambil katalog berdasarkan filter langsung dari server resmi
-      if (filter === "popular") {
+      captchaRequired = Boolean(searchRes.captchaRequired);
+      challengeUrl = searchRes.challengeUrl || '';
+    } else if (filter === 'popular') {
+      const home = await komikService.getHome(currentComicSource);
+      comics = home.popular;
+      captchaRequired = Boolean(home.captchaRequired);
+      challengeUrl = home.challengeUrl || '';
+    } else if (filter === 'latest') {
+      const home = await komikService.getHome(currentComicSource);
+      comics = home.latest;
+      captchaRequired = Boolean(home.captchaRequired);
+      challengeUrl = home.challengeUrl || '';
+    } else if (filter === 'manga' || filter === 'manhwa' || filter === 'manhua') {
+      if (currentComicSource === 'doujindesu' || currentComicSource === 'nhentai') {
         const home = await komikService.getHome(currentComicSource);
-        comics = home.popular;
-      } else if (filter === "latest") {
-        const home = await komikService.getHome(currentComicSource);
-        comics = home.latest;
-      } else if (
-        filter === "manga" ||
-        filter === "manhwa" ||
-        filter === "manhua"
-      ) {
-        const res = await komikService.getList({
-          type: filter,
-          source: currentComicSource,
-        });
-        comics = res.items;
+        const merged = [...home.popular, ...home.latest];
+        comics = merged.filter((c) => (c.type || '').toLowerCase().includes(filter));
+        if (comics.length === 0) comics = merged;
+        captchaRequired = Boolean(home.captchaRequired);
+        challengeUrl = home.challengeUrl || '';
       } else {
-        const home = await komikService.getHome(currentComicSource);
-        const map = new Map<string, ComicItem>();
-        home.popular.forEach((c) => map.set(c.url, c));
-        home.latest.forEach((c) => map.set(c.url, c));
-        comics = Array.from(map.values());
+        const res = await komikService.getList({ type: filter, source: currentComicSource });
+        comics = res.items;
+        captchaRequired = Boolean(res.captchaRequired);
+        challengeUrl = res.challengeUrl || '';
       }
+    } else {
+      const home = await komikService.getHome(currentComicSource);
+      captchaRequired = Boolean(home.captchaRequired);
+      challengeUrl = home.challengeUrl || '';
+      const map = new Map<string, ComicItem>();
+      home.popular.forEach((c) => map.set(c.url || c.slug, c));
+      home.latest.forEach((c) => map.set(c.url || c.slug, c));
+      comics = Array.from(map.values());
+    }
+
+    if (captchaRequired && comics.length === 0) {
+      renderCaptchaPrompt(container, challengeUrl, () => {
+        renderLoadingSkeleton(container);
+        loadAndRenderComics(container, filter, query);
+      });
+      return;
     }
 
     if (comics.length === 0) {
@@ -493,118 +536,231 @@ async function loadAndRenderComics(
     }
 
     renderComicGrid(container, comics);
-  } catch (err) {
-    console.warn("Gagal memuat katalog komik resmi:", err);
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/CAPTCHA_REQUIRED/i.test(msg)) {
+      renderCaptchaPrompt(container, err?.challengeUrl || '', () => {
+        renderLoadingSkeleton(container);
+        loadAndRenderComics(container, filter, query);
+      });
+      return;
+    }
+    console.warn('Gagal memuat katalog komik resmi:', err);
     renderErrorState(container);
   }
 }
 
 function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
-  container.innerHTML = "";
+  container.innerHTML = '';
 
-  const wrap = document.createElement("div");
+  const wrap = document.createElement('div');
   wrap.style.padding =
-    "8px max(24px, calc(var(--safe-left) + 24px)) 24px max(24px, calc(var(--safe-right) + 24px))";
+    '8px max(20px, calc(var(--safe-left) + 20px)) 24px max(20px, calc(var(--safe-right) + 20px))';
 
-  // 1. Continue Reading Shelf (hanya menampilkan riwayat sesuai sumber komik aktif)
-  const recentComics = historyStorage.getRecentComicList(3, currentComicSource);
-  if (recentComics.length > 0 && !searchQuery) {
-    const continueSection = document.createElement("section");
-    continueSection.style.marginBottom = "24px";
-    continueSection.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <h3 style="font-size: 16px; font-weight: 700; color: #FFFFFF;">Lanjutkan Membaca</h3>
-        <span style="font-size: 12px; color: #E50914; font-weight: 600;">${recentComics.length} Komik</span>
-      </div>
-      <div class="comic-continue-scroll" style="display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x mandatory;">
-        ${recentComics
-          .map(
-            (item) => `
-          <div
-            class="comic-continue-card"
-            data-slug="${escapeHtml(item.comicSlug)}"
-            data-chapter-url="${escapeHtml(item.chapterUrl)}"
-            style="
-              flex-shrink: 0;
-              width: 220px;
-              background: #1e1e1e;
-              border-radius: 10px;
-              border: 1px solid rgba(255,255,255,0.08);
-              padding: 10px;
-              display: flex;
-              gap: 10px;
-              cursor: pointer;
-              scroll-snap-align: start;
-            "
-          >
-            <img
-              src="${escapeHtml(item.poster || "")}"
-              alt="${escapeHtml(item.comicTitle)}"
-              style="width: 52px; height: 72px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #282828;"
-              loading="lazy"
-              onerror="this.style.opacity='0.3'"
-            />
-            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <div style="font-size: 13px; font-weight: 700; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                  ${escapeHtml(item.comicTitle)}
+  // Continue Reading Shelf (strictly isolated: only shown for non-adult standard comics)
+  if (!isAdultSource(currentComicSource) && !searchQuery) {
+    const recentComics = historyStorage.getRecentComicList(5, 'standard');
+    if (recentComics.length > 0) {
+      const continueSection = document.createElement('section');
+      continueSection.style.marginBottom = '22px';
+      continueSection.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h3 style="font-size: 16px; font-weight: 700; color: #FFFFFF;">Lanjutkan Membaca</h3>
+          <span style="font-size: 12px; color: var(--accent-red, #E50914); font-weight: 600;">${recentComics.length} Komik</span>
+        </div>
+        <div class="comic-continue-scroll" style="display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x mandatory;">
+          ${recentComics
+            .map(
+              (item) => `
+            <div
+              class="comic-continue-card"
+              data-slug="${escapeHtml(item.comicSlug)}"
+              data-chapter-url="${escapeHtml(item.chapterUrl)}"
+              style="
+                flex-shrink: 0;
+                width: 220px;
+                background: #1e1e1e;
+                border-radius: 10px;
+                border: 1px solid rgba(255,255,255,0.08);
+                padding: 10px;
+                display: flex;
+                gap: 10px;
+                cursor: pointer;
+                scroll-snap-align: start;
+              "
+            >
+              <img
+                src="${escapeHtml(resolvePosterForDisplay(item.poster || '', item.source || 'standard'))}"
+                alt="${escapeHtml(item.comicTitle)}"
+                style="width: 52px; height: 72px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #282828;"
+                loading="lazy"
+              />
+              <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                  <div style="font-size: 13px; font-weight: 700; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    ${escapeHtml(item.comicTitle)}
+                  </div>
+                  <div style="font-size: 11.5px; color: #B3B3B3; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    ${escapeHtml(item.chapterTitle)}
+                  </div>
                 </div>
-                <div style="font-size: 11.5px; color: #B3B3B3; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                  ${escapeHtml(item.chapterTitle)}
+                <div style="font-size: 11px; color: #2ECC71; font-weight: 600;">
+                  Hal ${item.pageIndex} / ${item.totalPages}
                 </div>
-              </div>
-              <div style="font-size: 11px; color: #2ECC71; font-weight: 600;">
-                Hal ${item.pageIndex} / ${item.totalPages}
               </div>
             </div>
-          </div>
-        `,
-          )
-          .join("")}
-      </div>
-    `;
+          `,
+            )
+            .join('')}
+        </div>
+      `;
 
-    continueSection.querySelectorAll(".comic-continue-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const slug = card.getAttribute("data-slug") || "";
-        const chapterUrl = card.getAttribute("data-chapter-url") || "";
-        const historyItem = recentComics.find(
-          (r) =>
-            (chapterUrl && r.chapterUrl === chapterUrl) ||
-            (slug && r.comicSlug === slug),
-        );
-        if (historyItem || chapterUrl) {
-          comicReader.openChapter({
-            comicTitle: historyItem?.comicTitle || "Komik",
-            comicSlug: historyItem?.comicSlug || slug,
-            chapterUrl: historyItem?.chapterUrl || chapterUrl,
-            chapterTitle: historyItem?.chapterTitle,
-            chapterNum: historyItem?.chapterNum,
-            poster: historyItem?.poster,
-            source: (historyItem?.source as any) || currentComicSource,
-            initialPage: historyItem?.pageIndex || 1,
-          });
-        }
+      continueSection.querySelectorAll('.comic-continue-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const slug = card.getAttribute('data-slug') || '';
+          const chapterUrl = card.getAttribute('data-chapter-url') || '';
+          const historyItem = recentComics.find(
+            (r) => (chapterUrl && r.chapterUrl === chapterUrl) || (slug && r.comicSlug === slug),
+          );
+          if (historyItem || chapterUrl) {
+            comicReader.openChapter({
+              comicTitle: historyItem?.comicTitle || 'Komik',
+              comicSlug: historyItem?.comicSlug || slug,
+              chapterUrl: historyItem?.chapterUrl || chapterUrl,
+              chapterTitle: historyItem?.chapterTitle,
+              chapterNum: historyItem?.chapterNum,
+              poster: historyItem?.poster,
+              source: (historyItem?.source as any) || currentComicSource,
+              initialPage: historyItem?.pageIndex || 1,
+            });
+          }
+        });
       });
-    });
 
-    wrap.appendChild(continueSection);
+      wrap.appendChild(continueSection);
+    }
+  } else if (isAdultSource(currentComicSource) && isMatureUnlocked && isMatureAgeConfirmed && !searchQuery) {
+    // 18+ Isolated History Shelf: strictly displayed ONLY inside unlocked 18+ comic tabs
+    const recentAdultComics = historyStorage.getRecentAdultComicList(12);
+    if (recentAdultComics.length > 0) {
+      const adultSection = document.createElement('section');
+      adultSection.id = 'adult-comic-history-shelf';
+      adultSection.style.marginBottom = '22px';
+      adultSection.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <h3 style="font-size: 16px; font-weight: 700; color: #FFFFFF;">Histori Baca 18+</h3>
+            <span style="font-size: 11px; color: #FCA5A5; background: rgba(229, 9, 20, 0.22); border: 1px solid rgba(229, 9, 20, 0.45); padding: 2px 8px; border-radius: 10px; font-weight: 700;">${recentAdultComics.length}</span>
+          </div>
+          <button
+            id="btn-clear-adult-comic-history"
+            type="button"
+            style="
+              min-height: 44px;
+              padding: 0 12px;
+              border-radius: 8px;
+              background: rgba(255,255,255,0.06);
+              border: 1px solid rgba(255,255,255,0.14);
+              color: #FCA5A5;
+              font-size: 12px;
+              font-weight: 700;
+              cursor: pointer;
+            "
+          >Hapus Histori</button>
+        </div>
+        <div class="comic-continue-scroll" style="display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x mandatory;">
+          ${recentAdultComics
+            .map((item) => {
+              const srcTag = (item.source === 'mature' ? 'komiktap' : item.source || '18+').toUpperCase();
+              return `
+                <div
+                  class="comic-adult-continue-card"
+                  data-slug="${escapeHtml(item.comicSlug)}"
+                  data-chapter-url="${escapeHtml(item.chapterUrl)}"
+                  style="
+                    flex-shrink: 0;
+                    width: 230px;
+                    background: #1e1517;
+                    border-radius: 10px;
+                    border: 1px solid rgba(229, 9, 20, 0.28);
+                    padding: 10px;
+                    display: flex;
+                    gap: 10px;
+                    cursor: pointer;
+                    scroll-snap-align: start;
+                  "
+                >
+                  <img
+                    src="${escapeHtml(resolvePosterForDisplay(item.poster || '', item.source || 'mature'))}"
+                    alt="${escapeHtml(item.comicTitle)}"
+                    style="width: 52px; height: 72px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #282828;"
+                    loading="lazy"
+                  />
+                  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                      <div style="font-size: 10px; font-weight: 800; color: #F87171; letter-spacing: 0.4px; margin-bottom: 2px;">${escapeHtml(srcTag)}</div>
+                      <div style="font-size: 13px; font-weight: 700; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        ${escapeHtml(item.comicTitle)}
+                      </div>
+                      <div style="font-size: 11.5px; color: #B3B3B3; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        ${escapeHtml(item.chapterTitle)}
+                      </div>
+                    </div>
+                    <div style="font-size: 11px; color: #FCA5A5; font-weight: 600;">
+                      Hal ${item.pageIndex || 1} / ${item.totalPages || 1}
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+
+      adultSection.querySelector('#btn-clear-adult-comic-history')?.addEventListener('click', () => {
+        historyStorage.clearAdultComicHistory();
+        showToast('Histori baca 18+ berhasil dihapus', 'info');
+        renderComicGrid(container, comics);
+      });
+
+      adultSection.querySelectorAll('.comic-adult-continue-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const slug = card.getAttribute('data-slug') || '';
+          const chapterUrl = card.getAttribute('data-chapter-url') || '';
+          const historyItem = recentAdultComics.find(
+            (r) => (chapterUrl && r.chapterUrl === chapterUrl) || (slug && r.comicSlug === slug),
+          );
+          if (historyItem || chapterUrl) {
+            comicReader.openChapter({
+              comicTitle: historyItem?.comicTitle || 'Komik 18+',
+              comicSlug: historyItem?.comicSlug || slug,
+              chapterUrl: historyItem?.chapterUrl || chapterUrl,
+              chapterTitle: historyItem?.chapterTitle,
+              chapterNum: historyItem?.chapterNum,
+              poster: historyItem?.poster,
+              source: (historyItem?.source as any) || currentComicSource,
+              initialPage: historyItem?.pageIndex || 1,
+            });
+          }
+        });
+      });
+
+      wrap.appendChild(adultSection);
+    }
   }
 
-  // 2. Poster Grid Header
-  const gridHeader = document.createElement("div");
+  const gridHeader = document.createElement('div');
   gridHeader.style.cssText =
-    "display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;";
+    'display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;';
   gridHeader.innerHTML = `
     <h3 style="font-size: 16px; font-weight: 700; color: #FFFFFF;">
-      ${searchQuery ? `Hasil Pencarian: "${escapeHtml(searchQuery)}"` : "Daftar Komik Populer"}
+      ${searchQuery ? `Hasil Pencarian: "${escapeHtml(searchQuery)}"` : 'Daftar Komik'}
     </h3>
     <span style="font-size: 12px; color: #808080;">${comics.length} Judul</span>
   `;
   wrap.appendChild(gridHeader);
 
-  // 3. Responsive 2:3 Poster Grid
-  const grid = document.createElement("div");
+  const grid = document.createElement('div');
   grid.style.cssText = `
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -612,119 +768,44 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
   `;
 
   comics.forEach((item) => {
-    const card = document.createElement("div");
-    card.className = "comic-poster-card";
-    card.style.cssText = `
-      display: flex;
-      flex-direction: column;
-      cursor: pointer;
-      position: relative;
-    `;
+    const card = document.createElement('div');
+    card.className = 'comic-poster-card';
+    card.style.cssText = 'display: flex; flex-direction: column; cursor: pointer; position: relative;';
 
-    const posterUrl =
-      item.poster ||
-      "https://images.unsplash.com/photo-1578632767115-351597cf2477?w=400&auto=format&fit=crop&q=80";
-    const typeLabel = item.type || "Manga";
+    const posterUrl = resolvePosterForDisplay(item.poster, item.source || currentComicSource);
+    const typeLabel = item.type || 'Manga';
 
     card.innerHTML = `
       <div style="position: relative; aspect-ratio: 2 / 3; width: 100%; border-radius: 8px; overflow: hidden; background: #202020; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
-        <img
-          src="${escapeHtml(posterUrl)}"
-          alt="${escapeHtml(item.title)}"
-          style="width: 100%; height: 100%; object-fit: cover; display: block;"
-          loading="lazy"
-          onerror="this.src='https://images.unsplash.com/photo-1578632767115-351597cf2477?w=400&auto=format&fit=crop&q=80';"
-        />
-        <!-- Latest Chapter Badge -->
+        ${posterUrl
+          ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(item.title)}" style="width: 100%; height: 100%; object-fit: cover; display: block;" loading="lazy" />`
+          : `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #666; font-size: 12px;">Tanpa Sampul</div>`}
         ${
           item.latestChapter
-            ? `
-          <div style="
-            position: absolute;
-            bottom: 6px;
-            left: 6px;
-            right: 6px;
-            background: rgba(14, 14, 14, 0.88);
-            backdrop-filter: blur(4px);
-            border: 1px solid rgba(255,255,255,0.15);
-            border-radius: 4px;
-            padding: 3px 6px;
-            font-size: 11px;
-            font-weight: 700;
-            color: #FFFFFF;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            text-align: center;
-          ">
-            ${escapeHtml(item.latestChapter)}
-          </div>
-        `
-            : ""
+            ? `<div style="position: absolute; bottom: 6px; left: 6px; right: 6px; background: rgba(14,14,14,0.88); border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; padding: 3px 6px; font-size: 11px; font-weight: 700; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;">${escapeHtml(item.latestChapter)}</div>`
+            : ''
         }
-
-        <!-- Type Tag -->
-        <div style="
-          position: absolute;
-          top: 6px;
-          left: 6px;
-          background: #E50914;
-          color: #FFFFFF;
-          font-size: 10.5px;
-          font-weight: 800;
-          padding: 2px 7px;
-          border-radius: 4px;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-        ">
+        <div style="position: absolute; top: 6px; left: 6px; background: var(--accent-red, #E50914); color: #FFFFFF; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 4px; text-transform: uppercase;">
           ${escapeHtml(typeLabel)}
         </div>
-
-        <!-- Rating Badge -->
         ${
           item.rating
-            ? `
-          <div style="
-            position: absolute;
-            top: 6px;
-            right: 6px;
-            background: rgba(0,0,0,0.75);
-            backdrop-filter: blur(4px);
-            border: 1px solid rgba(255,255,255,0.2);
-            color: #2ECC71;
-            font-size: 10.5px;
-            font-weight: 700;
-            padding: 2px 6px;
-            border-radius: 4px;
-          ">
-            ★ ${escapeHtml(item.rating)}
-          </div>
-        `
-            : ""
+            ? `<div style="position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,0.75); border: 1px solid rgba(255,255,255,0.2); color: #2ECC71; font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 4px;">${escapeHtml(item.rating)}</div>`
+            : ''
         }
       </div>
 
       <div style="margin-top: 8px;">
-        <h4 style="
-          font-size: 13.5px;
-          font-weight: 700;
-          color: #FFFFFF;
-          line-height: 1.35;
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
-          margin-bottom: 2px;
-        ">
+        <h4 style="font-size: 13.5px; font-weight: 700; color: #FFFFFF; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 2px;">
           ${escapeHtml(item.title)}
         </h4>
         <div style="font-size: 11.5px; color: #808080;">
-          ${escapeHtml(item.status || "Ongoing")}
+          ${escapeHtml(item.status || 'Ongoing')}
         </div>
       </div>
     `;
 
-    card.addEventListener("click", () => {
+    card.addEventListener('click', () => {
       openComicDetailModal(item);
     });
 
@@ -735,287 +816,251 @@ function renderComicGrid(container: HTMLElement, comics: ComicItem[]): void {
   container.appendChild(wrap);
 }
 
-/**
- * --------------------------------------------------------------------------
- * Comic Detail Bottom Sheet Modal
- * --------------------------------------------------------------------------
- */
 export async function openComicDetailModal(comic: ComicItem): Promise<void> {
-  const backdrop = document.getElementById("detail-sheet-backdrop");
-  const sheet = document.getElementById("detail-sheet");
-  const content = document.getElementById("detail-sheet-content");
+  const backdrop = document.getElementById('detail-sheet-backdrop');
+  const sheet = document.getElementById('detail-sheet');
+  const content = document.getElementById('detail-sheet-content');
 
   if (!backdrop || !sheet || !content) return;
 
-  // Render modal loading state initially
-  renderModalLoading(content, comic);
+  if (closeComicModalTimer !== null) {
+    clearTimeout(closeComicModalTimer);
+    closeComicModalTimer = null;
+  }
 
-  backdrop.classList.remove("hidden");
-  sheet.classList.remove("hidden");
+  const reqId = ++activeComicModalRequestId;
+  sheet.dataset.owner = 'comic';
+  sheet.dataset.openToken = `comic-${reqId}`;
+  content.innerHTML = '';
+  sheet.scrollTop = 0;
+  content.scrollTop = 0;
+
+  renderModalLoading(content);
+
+  backdrop.classList.remove('hidden');
+  sheet.classList.remove('hidden');
   requestAnimationFrame(() => {
-    backdrop.style.opacity = "1";
-    sheet.style.transform = "translateY(0)";
+    if (reqId !== activeComicModalRequestId) return;
+    backdrop.style.opacity = '1';
+    sheet.style.transform = 'translateY(0)';
   });
 
-  try {
-    // Ambil metadata detail lengkap & seluruh chapter langsung dari server
-    let fullDetail = comic;
-    if (!comic.chapters || comic.chapters.length === 0) {
-      try {
-        fullDetail = await komikService.getDetail(
-          comic.url || comic.slug,
-          (comic.source as any) || currentComicSource || "standard",
-        );
-      } catch (e: any) {
-        console.warn("Gagal memuat chapter lengkap:", e);
-      }
-    }
+  const targetSource = (comic.source as ComicSourceId) || currentComicSource || 'bacakomik';
 
-    renderModalFullContent(content, fullDetail);
+  try {
+    const fullDetail = await komikService.getDetail(comic.url || comic.slug, targetSource);
+    if (reqId !== activeComicModalRequestId) return;
+    if (fullDetail.captchaRequired && (!fullDetail.chapters || fullDetail.chapters.length === 0)) {
+      renderCaptchaPrompt(content, fullDetail.challengeUrl || comic.url, () => {
+        openComicDetailModal(comic);
+      });
+      return;
+    }
+    const mergedComic: ComicItem = {
+      ...comic,
+      ...fullDetail,
+      poster: fullDetail.poster || comic.poster,
+      source: fullDetail.source || targetSource,
+    };
+    renderModalFullContent(content, mergedComic);
   } catch (err: any) {
-    showToast("Gagal memuat rincian chapter komik", "warning");
+    if (reqId !== activeComicModalRequestId) return;
+    if (/CAPTCHA_REQUIRED/i.test(String(err?.message || ''))) {
+      renderCaptchaPrompt(content, err?.challengeUrl || comic.url, () => {
+        openComicDetailModal(comic);
+      });
+      return;
+    }
     renderModalFullContent(content, comic);
   }
 }
 
-function renderModalLoading(container: HTMLElement, comic: ComicItem): void {
+function renderModalLoading(container: HTMLElement): void {
   container.innerHTML = `
     <div class="sheet-header-close">
-      <button id="btn-comic-modal-close" class="btn-sheet-close" aria-label="Tutup detail komik">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
+      <button id="btn-comic-modal-close" class="btn-sheet-close" aria-label="Tutup detail komik">✕</button>
     </div>
     <div style="display: flex; gap: 14px; margin-bottom: 20px;">
       <div style="width: 100px; height: 140px; border-radius: 8px;" class="skeleton"></div>
       <div style="flex: 1;">
         <div style="height: 20px; width: 80%; margin-bottom: 10px;" class="skeleton"></div>
         <div style="height: 14px; width: 50%; margin-bottom: 8px;" class="skeleton"></div>
-        <div style="height: 14px; width: 65%; margin-bottom: 12px;" class="skeleton"></div>
-        <div style="height: 40px; width: 100%; border-radius: 8px;" class="skeleton"></div>
+        <div style="height: 44px; width: 100%; border-radius: 8px;" class="skeleton"></div>
       </div>
     </div>
-    <div style="height: 16px; width: 120px; margin-bottom: 12px;" class="skeleton"></div>
-    <div style="height: 80px; width: 100%; border-radius: 6px; margin-bottom: 16px;" class="skeleton"></div>
-    <div style="height: 44px; width: 100%; border-radius: 8px;" class="skeleton"></div>
+    <div style="height: 80px; width: 100%; border-radius: 6px;" class="skeleton"></div>
   `;
-
-  container
-    .querySelector("#btn-comic-modal-close")
-    ?.addEventListener("click", closeComicModal);
+  container.querySelector('#btn-comic-modal-close')?.addEventListener('click', closeComicModal);
 }
 
-function renderModalFullContent(
-  container: HTMLElement,
-  comic: ComicItem,
-): void {
+function renderModalFullContent(container: HTMLElement, comic: ComicItem): void {
   const chapters = comic.chapters || [];
-  const progress = historyStorage.getComicProgress(comic.slug);
-  const posterUrl =
-    comic.poster ||
-    "https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop&q=80";
+  const comicSrc = (comic.source as ComicSourceId) || currentComicSource;
+  const is18 = isAdultSource(comicSrc) || Boolean(comic.is18Plus);
+  const progress = is18
+    ? (isMatureUnlocked && isMatureAgeConfirmed ? historyStorage.getAdultComicProgress(comic.slug) : null)
+    : historyStorage.getComicProgress(comic.slug, 'standard');
+  const posterUrl = resolvePosterForDisplay(comic.poster, comicSrc);
   const genresStr = comic.genres
-    ? comic.genres.map((g) => (typeof g === "string" ? g : g.name)).join(", ")
-    : "Aksi, Fantasi";
+    ? comic.genres.map((g: any) => (typeof g === 'string' ? g : g.name)).join(', ')
+    : 'Aksi, Fantasi';
 
-  // Target chapter untuk tombol baca utama
   const resumeChapter = progress
-    ? chapters.find((c) => c.url === progress.chapterUrl) ||
-      chapters[chapters.length - 1] ||
-      chapters[0]
+    ? chapters.find((c) => c.url === progress.chapterUrl) || chapters[chapters.length - 1] || chapters[0]
     : chapters[chapters.length - 1] || chapters[0];
+
+  const isSavedBookmark = !is18 && bookmarksStorage.isBookmarked(comic.slug || comic.url);
 
   container.innerHTML = `
     <div class="sheet-header-close">
-      <button id="btn-comic-modal-close" class="btn-sheet-close" aria-label="Tutup detail komik">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
+      <button id="btn-comic-modal-close" class="btn-sheet-close" aria-label="Tutup detail komik">✕</button>
     </div>
 
-    <!-- Header Box with Poster and Metadata -->
     <div style="display: flex; gap: 14px; margin-bottom: 16px;">
-      <img
-        src="${escapeHtml(posterUrl)}"
-        alt="${escapeHtml(comic.title)}"
-        style="width: 100px; height: 140px; object-fit: cover; border-radius: 8px; flex-shrink: 0; box-shadow: 0 4px 14px rgba(0,0,0,0.6);"
-      />
+      ${posterUrl
+        ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(comic.title)}" style="width: 100px; height: 140px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: #222;" />`
+        : `<div style="width: 100px; height: 140px; border-radius: 8px; background: #222; flex-shrink: 0;"></div>`}
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between;">
         <div>
-          <h2 style="font-size: 18px; font-weight: 800; color: #FFFFFF; line-height: 1.25; margin-bottom: 6px;">
+          <h2 style="font-size: 17px; font-weight: 800; color: #FFFFFF; line-height: 1.25; margin-bottom: 6px;">
             ${escapeHtml(comic.title)}
           </h2>
           <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; flex-wrap: wrap;">
-            <span style="color: #2ECC71; font-weight: 700;">★ ${escapeHtml(comic.rating || "8.5")}</span>
-            <span style="color: #B3B3B3;">${escapeHtml(comic.type || "Manga")}</span>
+            <span style="color: #2ECC71; font-weight: 700;">${escapeHtml(comic.rating || '8.5')}</span>
+            <span style="color: #B3B3B3;">${escapeHtml(comic.type || 'Manga')}</span>
             <span style="background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 4px; color: #D1D1D1;">
-              ${escapeHtml(comic.status || "Ongoing")}
+              ${escapeHtml(comic.status || 'Ongoing')}
             </span>
           </div>
-          <div style="font-size: 11.5px; color: #808080; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+          <div style="font-size: 11.5px; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
             Genre: ${escapeHtml(genresStr)}
           </div>
         </div>
 
-        <!-- Primary Read Button -->
-        <button
-          id="btn-comic-primary-read"
-          class="sheet-primary-play-btn"
-          style="min-height: 44px; margin-top: 10px;"
-          aria-label="${progress ? "Lanjutkan membaca" : "Mulai membaca"}"
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-          </svg>
-          <span>${progress ? `Lanjut Ch ${progress.chapterNum} (Hal ${progress.pageIndex})` : "Mulai Membaca Ch 1"}</span>
-        </button>
+        <div style="display: flex; gap: 8px; margin-top: 10px;">
+          <button id="btn-comic-primary-read" class="sheet-primary-play-btn" style="min-height: 44px; flex: 1;">
+            <span>${progress ? `Lanjut Ch ${progress.chapterNum}` : 'Mulai Baca'}</span>
+          </button>
+          ${!is18 ? `
+            <button id="btn-comic-bookmark" class="action-btn secondary" style="min-height: 44px; min-width: 44px; padding: 0 12px; color: ${isSavedBookmark ? '#2ECC71' : '#FFFFFF'};" aria-label="Simpan ke Daftar Putar">
+              ${isSavedBookmark ? '✓' : '+'}
+            </button>
+          ` : ''}
+        </div>
       </div>
     </div>
 
-    <!-- Synopsis -->
-    <div style="margin-bottom: 20px;">
+    <div style="margin-bottom: 18px;">
       <h4 style="font-size: 14px; font-weight: 700; color: #FFFFFF; margin-bottom: 6px;">Sinopsis</h4>
       <p style="font-size: 13px; color: #B3B3B3; line-height: 1.55;">
-        ${escapeHtml(comic.synopsis || "Sinopsis komik ini sedang diperbarui.")}
+        ${escapeHtml(comic.synopsis || 'Sinopsis komik belum tersedia.')}
       </p>
     </div>
 
-    <!-- Chapter List Header -->
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;">
-      <h4 style="font-size: 15px; font-weight: 700; color: #FFFFFF;">
-        Daftar Chapter (${chapters.length})
-      </h4>
+      <h4 style="font-size: 15px; font-weight: 700; color: #FFFFFF;">Daftar Chapter (${chapters.length})</h4>
       <span style="font-size: 12px; color: #808080;">Ketuk untuk membaca</span>
     </div>
 
-    <!-- Chapters List Container -->
-    <div class="comic-chapters-scroll" style="display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 4px;">
-      ${
-        chapters.length === 0
-          ? `
-        <div style="padding: 24px; text-align: center; color: #808080; font-size: 13px;">
-          Belum ada chapter yang tersedia untuk komik ini.
-        </div>
-      `
-          : chapters
-              .map((chap) => {
-                const isRead = progress && progress.chapterUrl === chap.url;
-                const isOffline = downloadManager.isDownloaded(
-                  comic.slug,
-                  chap.title,
-                );
-
-                return `
-          <div
-            class="comic-chapter-item-row"
-            data-chapter-url="${escapeHtml(chap.url)}"
-            data-chapter-title="${escapeHtml(chap.title)}"
-            data-chapter-num="${escapeHtml(chap.number)}"
-            style="
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              padding: 10px 12px;
-              background: ${isRead ? "rgba(229, 9, 20, 0.12)" : "#202020"};
-              border: 1px solid ${isRead ? "rgba(229, 9, 20, 0.4)" : "rgba(255,255,255,0.06)"};
-              border-radius: 8px;
-              cursor: pointer;
-              min-height: 44px;
-            "
-          >
-            <div style="flex: 1; min-width: 0; padding-right: 10px;">
-              <div style="font-size: 13.5px; font-weight: 600; color: ${isRead ? "#FFFFFF" : "#E0E0E0"}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                ${escapeHtml(chap.title)}
-              </div>
-              ${
-                chap.releaseDate
-                  ? `
-                <div style="font-size: 11px; color: #808080; margin-top: 2px;">
-                  ${escapeHtml(chap.releaseDate)}
-                </div>
-              `
-                  : ""
-              }
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 8px;">
-              ${
-                isOffline
-                  ? `
-                <span style="font-size: 11px; color: #2ECC71; font-weight: 700; background: rgba(46, 204, 113, 0.15); padding: 3px 8px; border-radius: 12px;">
-                  Offline
-                </span>
-              `
-                  : ""
-              }
-
-              <!-- Download Chapter Button -->
-              <button
-                class="btn-download-chapter icon-btn"
+    <div class="comic-chapters-scroll" style="display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; padding-right: 4px;">
+      ${chapters.length === 0
+        ? `<div style="padding: 24px; text-align: center; color: #808080; font-size: 13px;">Belum ada chapter tersedia.</div>`
+        : chapters
+            .map((chap) => {
+              const isRead = progress && progress.chapterUrl === chap.url;
+              const isOffline = downloadManager.isDownloaded(comic.slug, chap.title);
+              return `
+              <div
+                class="comic-chapter-item-row"
                 data-chapter-url="${escapeHtml(chap.url)}"
                 data-chapter-title="${escapeHtml(chap.title)}"
                 data-chapter-num="${escapeHtml(chap.number)}"
-                aria-label="Unduh ${escapeHtml(chap.title)}"
-                style="color: ${isOffline ? "#2ECC71" : "#B3B3B3"}; min-height: 44px; min-width: 44px;"
+                style="
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  padding: 10px 12px;
+                  background: ${isRead ? 'rgba(229, 9, 20, 0.12)' : '#202020'};
+                  border: 1px solid ${isRead ? 'rgba(229, 9, 20, 0.4)' : 'rgba(255,255,255,0.06)'};
+                  border-radius: 8px;
+                  cursor: pointer;
+                  min-height: 44px;
+                "
               >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-              </button>
-            </div>
-          </div>
-        `;
-              })
-              .join("")
-      }
+                <div style="flex: 1; min-width: 0; padding-right: 10px;">
+                  <div style="font-size: 13.5px; font-weight: 600; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    ${escapeHtml(chap.title)}
+                  </div>
+                  ${chap.releaseDate ? `<div style="font-size: 11px; color: #808080; margin-top: 2px;">${escapeHtml(chap.releaseDate)}</div>` : ''}
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  ${isOffline ? `<span style="font-size: 11px; color: #2ECC71; font-weight: 700;">Offline</span>` : ''}
+                  <button
+                    class="btn-download-chapter icon-btn"
+                    data-chapter-url="${escapeHtml(chap.url)}"
+                    data-chapter-title="${escapeHtml(chap.title)}"
+                    data-chapter-num="${escapeHtml(chap.number)}"
+                    aria-label="Unduh ${escapeHtml(chap.title)}"
+                    style="color: ${isOffline ? '#2ECC71' : '#B3B3B3'}; min-height: 44px; min-width: 44px;"
+                  >
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            `;
+            })
+            .join('')}
     </div>
   `;
 
-  // Attach Listeners
-  container
-    .querySelector("#btn-comic-modal-close")
-    ?.addEventListener("click", closeComicModal);
+  container.querySelector('#btn-comic-modal-close')?.addEventListener('click', closeComicModal);
 
-  // Primary Read Button
-  container
-    .querySelector("#btn-comic-primary-read")
-    ?.addEventListener("click", () => {
-      if (!resumeChapter) {
-        showToast("Belum ada chapter untuk dibaca", "info");
-        return;
-      }
-      closeComicModal();
-      comicReader.openChapter({
-        comicTitle: comic.title,
-        comicSlug: comic.slug,
-        chapterUrl: resumeChapter.url,
-        chapterTitle: resumeChapter.title,
-        chapterNum: resumeChapter.number,
-        chapters: comic.chapters,
-        poster: comic.poster,
-        source: (comic.source as any) || currentComicSource || "standard",
-        initialPage: progress ? progress.pageIndex : 1,
-      });
+  container.querySelector('#btn-comic-bookmark')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const saved = bookmarksStorage.toggle({
+      id: comic.slug || comic.url,
+      slug: comic.slug,
+      title: comic.title,
+      poster: comic.poster,
+      type: 'comic',
+      url: comic.url,
+      source: comicSrc,
+      rating: comic.rating,
     });
+    btn.textContent = saved ? '✓' : '+';
+    btn.style.color = saved ? '#2ECC71' : '#FFFFFF';
+    showToast(saved ? 'Komik disimpan ke Daftar Putar' : 'Dihapus dari Daftar Putar', saved ? 'success' : 'info');
+  });
 
-  // Chapter Row Click
-  container.querySelectorAll(".comic-chapter-item-row").forEach((row) => {
-    row.addEventListener("click", (e: MouseEvent) => {
-      // Jika yang di-klik tombol unduh, jangan buka reader
-      const target = e.target as HTMLElement;
-      if (target.closest(".btn-download-chapter")) return;
+  container.querySelector('#btn-comic-primary-read')?.addEventListener('click', () => {
+    if (!resumeChapter) {
+      showToast('Belum ada chapter untuk dibaca', 'info');
+      return;
+    }
+    closeComicModal();
+    comicReader.openChapter({
+      comicTitle: comic.title,
+      comicSlug: comic.slug,
+      chapterUrl: resumeChapter.url,
+      chapterTitle: resumeChapter.title,
+      chapterNum: resumeChapter.number,
+      chapters: comic.chapters,
+      poster: comic.poster,
+      source: comicSrc,
+      initialPage: progress ? progress.pageIndex : 1,
+    });
+  });
 
-      const chapUrl = row.getAttribute("data-chapter-url");
-      const chapTitle = row.getAttribute("data-chapter-title");
-      const chapNum = row.getAttribute("data-chapter-num");
-
+  container.querySelectorAll('.comic-chapter-item-row').forEach((row) => {
+    row.addEventListener('click', (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.btn-download-chapter')) return;
+      const chapUrl = row.getAttribute('data-chapter-url');
+      const chapTitle = row.getAttribute('data-chapter-title');
+      const chapNum = row.getAttribute('data-chapter-num');
       if (chapUrl) {
         closeComicModal();
         comicReader.openChapter({
@@ -1023,120 +1068,107 @@ function renderModalFullContent(
           comicSlug: comic.slug,
           chapterUrl: chapUrl,
           chapterTitle: chapTitle || `Chapter ${chapNum}`,
-          chapterNum: chapNum || "1",
+          chapterNum: chapNum || '1',
           chapters: comic.chapters,
           poster: comic.poster,
-          source: (comic.source as any) || currentComicSource || "standard",
+          source: comicSrc,
           initialPage: 1,
         });
       }
     });
   });
 
-  // Download Chapter Buttons
-  container.querySelectorAll(".btn-download-chapter").forEach((btn) => {
-    btn.addEventListener("click", async (e: MouseEvent) => {
+  container.querySelectorAll('.btn-download-chapter').forEach((btn) => {
+    btn.addEventListener('click', async (e: MouseEvent) => {
       e.stopPropagation();
-      const chapUrl = btn.getAttribute("data-chapter-url");
-      const chapTitle = btn.getAttribute("data-chapter-title");
-      const chapNum = btn.getAttribute("data-chapter-num");
-
+      const chapUrl = btn.getAttribute('data-chapter-url');
+      const chapTitle = btn.getAttribute('data-chapter-title');
+      const chapNum = btn.getAttribute('data-chapter-num');
       if (!chapUrl) return;
 
-      showToast(`Menyiapkan unduhan ${chapTitle}...`, "info");
-
+      showToast(`Menyiapkan unduhan ${chapTitle}...`, 'info');
       try {
-        const chapterData = await komikService.getChapter(
-          chapUrl,
-          (comic.source as any) || currentComicSource || "standard",
-        );
-        const images =
-          chapterData.images.length > 0 ? chapterData.images : [posterUrl];
-
+        const chapterData = await komikService.getChapter(chapUrl, comicSrc);
+        if (!chapterData.images || chapterData.images.length === 0) {
+          throw new Error('Gambar chapter tidak ditemukan');
+        }
         await downloadManager.downloadComic(
           {
             id: comic.id,
             slug: comic.slug,
             title: comic.title,
             poster: comic.poster,
+            source: comicSrc,
           },
           {
-            number: chapNum || "1",
+            number: chapNum || '1',
             title: chapTitle || `Chapter ${chapNum}`,
             url: chapUrl,
-            slug: chapUrl,
+            slug: chapNum || chapUrl,
           },
-          images,
+          chapterData.images,
         );
-
-        showToast(
-          `${chapTitle} berhasil ditambahkan ke antrean unduhan offline`,
-          "success",
-        );
-      } catch (err) {
-        showToast(`Gagal mengunduh ${chapTitle}`, "warning");
+        showToast(`${chapTitle} sedang diunduh ke penyimpanan offline`, 'success');
+      } catch (err: any) {
+        showToast(err?.message || `Gagal mengunduh ${chapTitle}`, 'error');
       }
     });
   });
 }
 
 export function closeComicModal(): void {
-  const backdrop = document.getElementById("detail-sheet-backdrop");
-  const sheet = document.getElementById("detail-sheet");
+  const backdrop = document.getElementById('detail-sheet-backdrop');
+  const sheet = document.getElementById('detail-sheet');
+  const content = document.getElementById('detail-sheet-content');
   if (!backdrop || !sheet) return;
-
-  backdrop.style.opacity = "0";
-  sheet.style.transform = "translateY(100%)";
-  setTimeout(() => {
-    backdrop.classList.add("hidden");
-    sheet.classList.add("hidden");
+  activeComicModalRequestId++;
+  if (closeComicModalTimer !== null) {
+    clearTimeout(closeComicModalTimer);
+    closeComicModalTimer = null;
+  }
+  const closingToken = sheet.dataset.openToken || '';
+  backdrop.style.opacity = '0';
+  sheet.style.transform = 'translateY(100%)';
+  closeComicModalTimer = setTimeout(() => {
+    closeComicModalTimer = null;
+    if ((sheet.dataset.openToken || '') !== closingToken) return;
+    backdrop.classList.add('hidden');
+    sheet.classList.add('hidden');
+    if (content) content.innerHTML = '';
   }, 260);
 }
 
 function renderEmptyState(container: HTMLElement, query: string): void {
   container.innerHTML = `
-    <div class="empty-state" style="padding: 48px 20px;">
-      <div class="fallback-icon">
-        <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-      </div>
-      <div class="fallback-title">Komik Tidak Ditemukan</div>
-      <div class="fallback-desc">
-        ${query ? `Tidak ada komik yang cocok dengan "${escapeHtml(query)}". Silakan coba kata kunci lain.` : "Belum ada daftar komik untuk kategori ini."}
-      </div>
+    <div class="empty-state" style="padding: 40px 20px; text-align: center;">
+      <div class="fallback-title">${query ? 'Komik Tidak Ditemukan' : 'Katalog Kosong'}</div>
+      <div class="fallback-desc">${query ? `Tidak ditemukan komik dengan kata kunci "${escapeHtml(query)}".` : 'Belum ada data komik tersedia untuk kategori ini.'}</div>
+      <button class="action-btn primary" id="btn-refresh-comic" style="min-height: 44px; padding: 0 20px;">Muat Ulang</button>
     </div>
   `;
-}
-
-function renderErrorState(container: HTMLElement): void {
-  container.innerHTML = `
-    <div class="error-state" style="padding: 48px 20px;">
-      <div class="fallback-icon">
-        <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-      </div>
-      <div class="fallback-title">Gagal Memuat Komik</div>
-      <div class="fallback-desc">Periksa koneksi internet Anda atau coba muat ulang kembali.</div>
-      <button id="btn-retry-comic" class="action-btn primary" style="min-height: 44px; margin-top: 12px;">
-        Muat Ulang
-      </button>
-    </div>
-  `;
-
-  container.querySelector("#btn-retry-comic")?.addEventListener("click", () => {
+  container.querySelector('#btn-refresh-comic')?.addEventListener('click', () => {
     renderLoadingSkeleton(container);
     loadAndRenderComics(container, activeFilter, searchQuery);
   });
 }
 
-function escapeHtml(str: string): string {
-  if (!str) return "";
-  const div = document.createElement("div");
-  div.textContent = str;
+function renderErrorState(container: HTMLElement): void {
+  container.innerHTML = `
+    <div class="error-state" style="padding: 40px 20px; text-align: center;">
+      <div class="fallback-title">Gagal Memuat Komik</div>
+      <div class="fallback-desc">Terjadi kendala saat menghubungi sumber komik. Periksa koneksi internet Anda.</div>
+      <button class="action-btn primary" id="btn-retry-comic" style="min-height: 44px; padding: 0 20px;">Coba Lagi</button>
+    </div>
+  `;
+  container.querySelector('#btn-retry-comic')?.addEventListener('click', () => {
+    renderLoadingSkeleton(container);
+    loadAndRenderComics(container, activeFilter, searchQuery);
+  });
+}
+
+function escapeHtml(str: any): string {
+  if (!str) return '';
+  const div = document.createElement('div');
+  div.textContent = String(str);
   return div.innerHTML;
 }

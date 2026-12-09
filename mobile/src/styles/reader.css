@@ -95,9 +95,10 @@
   gap: 8px;
 }
 
-#btn-reader-mode {
+#btn-reader-mode,
+.reader-zoom-pill {
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 12px;
   font-size: 12.5px;
   font-weight: 700;
   border-radius: 22px;
@@ -106,13 +107,75 @@
   color: #FFFFFF;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
-#btn-reader-mode:active {
+.reader-zoom-pill {
+  min-width: 56px;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+#btn-reader-mode:active,
+.reader-zoom-pill:active {
   transform: scale(0.94);
+  background: rgba(229, 9, 20, 0.35);
+}
+
+/* Floating Zoom Control Bar */
+.reader-zoom-controls {
+  position: absolute;
+  right: max(14px, var(--safe-right));
+  bottom: calc(70px + var(--safe-bottom));
+  z-index: 518;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 24px;
+  background: rgba(18, 18, 18, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.reader-zoom-controls.hud-hidden {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+}
+
+.zoom-ctrl-btn,
+.zoom-ctrl-reset {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.zoom-ctrl-reset {
+  min-width: 54px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  background: transparent;
+}
+
+.zoom-ctrl-btn:active,
+.zoom-ctrl-reset:active {
   background: rgba(229, 9, 20, 0.35);
 }
 
@@ -205,6 +268,15 @@
   flex-direction: column;
   align-items: center;
   padding: 0;
+  touch-action: pan-y pinch-zoom;
+}
+
+.reader-content.webtoon-mode.zoomed {
+  overflow-x: auto;
+  overflow-y: auto;
+  align-items: flex-start;
+  scroll-behavior: auto;
+  touch-action: pan-x pan-y;
 }
 
 .reader-webtoon-container {
@@ -216,6 +288,7 @@
   align-items: center;
   padding-top: calc(56px + var(--safe-top));
   padding-bottom: calc(70px + var(--safe-bottom));
+  will-change: transform;
 }
 
 .comic-sheet-image-wrapper {
@@ -311,6 +384,10 @@
   touch-action: pan-y;
 }
 
+.reader-content.manga-mode.zoomed {
+  touch-action: none;
+}
+
 .reader-manga-viewport {
   width: 100%;
   height: 100%;
@@ -328,7 +405,13 @@
   align-items: center;
   justify-content: center;
   padding: calc(56px + var(--safe-top)) 8px calc(58px + var(--safe-bottom)) 8px;
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+.manga-page-slide.panning {
+  transition: none !important;
 }
 
 .manga-page-img {

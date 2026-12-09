@@ -65,19 +65,42 @@ export interface SubtitleTrack {
   isDefault?: boolean;
 }
 
+export interface ServerOption {
+  id?: string;
+  name: string;
+  label?: string;
+  host?: string;
+  quality?: string;
+  url?: string;
+  embedUrl?: string;
+  streamUrl?: string | null;
+  streamType?: 'direct' | 'hls' | 'iframe' | null;
+  type?: string;
+  isDefault?: boolean;
+  source?: string;
+  mirrorPayload?: any;
+}
+
 export interface StreamSource {
   title?: string;
   url?: string;
   streamUrl: string | null;
   embedUrl?: string | null;
+  rawEmbedUrl?: string | null;
+  isIframe?: boolean;
   streamType: 'direct' | 'hls' | 'iframe' | null;
   availableQualities: QualityOption[];
   currentQuality?: string;
   chosenServer?: string;
-  availableServers?: Array<{ name: string; embedUrl: string; type: string }>;
+  server?: string;
+  availableServers?: ServerOption[];
+  servers?: ServerOption[];
   downloadOptions: DownloadOption[];
   subtitles?: SubtitleTrack[];
   durationSec?: number;
+  referer?: string;
+  origin?: string;
+  webUrl?: string;
   navigation?: {
     prev: string | null;
     next: string | null;
@@ -100,14 +123,19 @@ export interface ComicItem {
   status?: string;
   author?: string;
   rating?: string;
+  score?: string;
+  lang?: string;
   genres?: Array<{ name: string; slug?: string }> | string[];
   chaptersCount?: number;
   chapters?: ComicChapter[];
   is18Plus?: boolean;
+  captchaRequired?: boolean;
+  challengeUrl?: string;
   source: string;
 }
 
 export interface ComicChapter {
+  id?: string | number;
   number: string;
   title: string;
   url: string;
@@ -125,10 +153,14 @@ export interface ComicPageData {
   slug: string;
   imagesCount: number;
   images: string[];
+  imageFallbacks?: string[][];
+  noReferer?: boolean;
   nextChapterUrl: string;
   prevChapterUrl: string;
   chapterList?: Array<{ url: string; title: string }>;
   is18Plus?: boolean;
+  captchaRequired?: boolean;
+  challengeUrl?: string;
   source: string;
 }
 
@@ -216,25 +248,36 @@ export interface FilmSeriesCatalogItem {
   rating?: number | string;
   voteAverage?: number;
   releaseDate?: string;
+  firstAirDate?: string;
   year?: number | string;
   quality?: string;
+  runtimeText?: string;
   overview?: string;
   synopsis?: string;
   genres?: string[] | any[];
   contentType?: 'movie' | 'tv_series' | string;
   type?: string;
+  isSeries?: boolean;
   status?: string;
   country?: string;
   totalSeasons?: number;
+  numberOfSeasons?: number;
+  episodeCount?: number | null;
+  source?: string;
 }
 
 export interface FilmSeriesDetail extends FilmSeriesCatalogItem {
   duration?: number;
   status?: string;
   directors?: string[];
+  countries?: string[];
   cast?: string[];
+  servers?: ServerOption[];
+  episodesBySeason?: Record<number, any[]>;
+  trailerUrl?: string;
+  webUrl?: string;
   seasons?: Array<{
-    id: string;
+    id?: string;
     seasonNumber: number;
     name: string;
     episodeCount: number;

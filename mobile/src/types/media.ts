@@ -53,9 +53,14 @@ export interface MediaItem {
   slug?: string;
   source?: string;
   isDonghua?: boolean;
+  isSeries?: boolean;
   day?: string;
   date?: string;
   batch?: any;
+  webUrl?: string;
+  servers?: any[];
+  seasons?: any[];
+  episodesBySeason?: Record<number, any[]>;
 }
 
 export interface CarouselSection {

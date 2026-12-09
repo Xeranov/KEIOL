@@ -18,6 +18,16 @@ import {
 
 const ANIME_BASE_URL = 'https://otakudesu.blog';
 const DONGHUA_BASE_URL = 'https://anichin.ro';
+const ANICHIN_MIRROR_HOSTS = [
+  'ani-chin.id',
+  'anichin.ro',
+  'anichin.moe',
+  'anichin.live',
+  'anichin.cafe',
+  'anichin.vip',
+  'anichin.asia',
+  'anichin.ink',
+];
 
 function decodeBase64(str: string): string {
   try {
@@ -79,6 +89,20 @@ class AnimeDonghuaService {
     if (!url) return '';
     try {
       return new URL(url, baseUrl).href;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  private normalizeDonghuaUrl(url: string): string {
+    if (!url || typeof url !== 'string') return url;
+    try {
+      const parsed = new URL(url, this.donghuaBaseUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (ANICHIN_MIRROR_HOSTS.some((m) => host === m || host.endsWith('.' + m))) {
+        return `${this.donghuaBaseUrl}${parsed.pathname}${parsed.search}`;
+      }
+      return parsed.href;
     } catch (_) {
       return url;
     }
@@ -574,8 +598,19 @@ class AnimeDonghuaService {
   }
 
   private async searchDonghua(query: string): Promise<MediaItem[]> {
-    const url = `${this.donghuaBaseUrl}/?s=${encodeURIComponent(query)}`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+    const cleanQuery = query.trim();
+    const url = `${this.donghuaBaseUrl}/search?s=${encodeURIComponent(cleanQuery)}`;
+    let html = '';
+    try {
+      html = await httpClient.getText(url, { headers: { Referer: this.donghuaBaseUrl }, useCookies: false });
+    } catch (_) {
+      try {
+        html = await httpClient.getText(`${this.donghuaBaseUrl}/?s=${encodeURIComponent(cleanQuery)}`, {
+          headers: { Referer: this.donghuaBaseUrl },
+          useCookies: false,
+        });
+      } catch (_) {}
+    }
 
     const results: MediaItem[] = [];
     const articleRegex = /<article[^>]+class=['"]bs[^'"]*['"][\s\S]*?<a[^>]+href=['"]([^'"]+)['"][^>]+title=['"]([^'"]+)['"][\s\S]*?<img[^>]+src=['"]([^'"]+)['"][\s\S]*?<\/article>/gi;
@@ -601,6 +636,48 @@ class AnimeDonghuaService {
         source: 'donghua',
         isDonghua: true
       });
+    }
+
+    if (results.length === 0) {
+      try {
+        const sugData = await httpClient.get<any>(
+          `${this.donghuaBaseUrl}/api/theme/search/suggestions?keyword=${encodeURIComponent(cleanQuery)}`,
+          {
+            headers: {
+              Accept: 'application/json',
+              Referer: this.donghuaBaseUrl,
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            useCookies: false,
+          },
+        );
+        const sugHtml = sugData?.html || '';
+        const liRegex = /<li>\s*<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/li>/gi;
+        let lm;
+        while ((lm = liRegex.exec(sugHtml)) !== null) {
+          const href = lm[1];
+          const block = lm[2];
+          const imgM = block.match(/<img[^>]+src=['"]([^'"]+)['"]/i);
+          const titleM =
+            block.match(/<span[^>]*class=['"][^'"]*post-title[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i) ||
+            block.match(/alt=['"]([^'"]+)['"]/i);
+          const tText = this.cleanText((titleM ? titleM[1] : block).replace(/<[^>]+>/g, ''));
+          if (href && tText) {
+            results.push({
+              id: this.extractSlug(href, this.donghuaBaseUrl) || href,
+              title: tText,
+              url: this.resolveUrl(href, this.donghuaBaseUrl),
+              slug: this.extractSlug(href, this.donghuaBaseUrl),
+              poster: this.resolveUrl(imgM ? imgM[1] : '', this.donghuaBaseUrl),
+              latestEpisode: 'Donghua',
+              type: 'donghua',
+              typeName: 'Donghua',
+              source: 'donghua',
+              isDonghua: true,
+            });
+          }
+        }
+      } catch (_) {}
     }
 
     return results;
@@ -818,9 +895,259 @@ class AnimeDonghuaService {
     return await this.getAnimeEpisodeStream(urlOrSlug);
   }
 
+  private parseMirrorsAndActions(html: string) {
+    const mirrorRegex = /<li[^>]*><a[^>]+data-content=['"]([^'"]+)['"][^>]*>([^<]+)<\/a><\/li>/gi;
+    let m;
+    const mirrors: Array<{ server: string; data: any; rawContent: string }> = [];
+    while ((m = mirrorRegex.exec(html || '')) !== null) {
+      try {
+        const raw = atob(m[1]);
+        const data = JSON.parse(raw);
+        mirrors.push({
+          server: m[2].trim(),
+          data,
+          rawContent: m[1],
+        });
+      } catch (_) {}
+    }
+
+    let nonceAction = 'aa1208d27f29ca340c92c66d1926f13f';
+    let streamAction = '2a3505c93b0035d3f455df82bf976b84';
+    const nonceActionMatch = (html || '').match(/data:\s*\{\s*action:\s*["']([a-f0-9]{32})["']\s*\}/i);
+    if (nonceActionMatch) nonceAction = nonceActionMatch[1];
+    const streamActionMatch =
+      (html || '').match(/nonce:[^,]+,\s*action:\s*["']([a-f0-9]{32})["']/i) ||
+      (html || '').match(/action:\s*["']([a-f0-9]{32})["'],\s*nonce:/i) ||
+      (html || '').match(/action:\s*["']([a-f0-9]{32})["']/i);
+    if (streamActionMatch) streamAction = streamActionMatch[1];
+
+    return { mirrors, nonceAction, streamAction };
+  }
+
+  private extractAnimeAvailableServers(
+    html: string,
+    pageUrl: string,
+    embedUrl: string | null,
+    activeStreamUrl: string | null,
+    activeStreamType: 'direct' | 'hls' | 'iframe' | null,
+    chosenServer: string,
+    downloadOptions: DownloadOption[],
+  ) {
+    const servers: any[] = [];
+    const seen = new Set<string>();
+
+    if (embedUrl) {
+      const name = 'Desustream (Default)';
+      seen.add(name);
+      servers.push({
+        id: 'default-embed',
+        name,
+        quality: 'Auto',
+        label: 'Desustream (Default)',
+        embedUrl,
+        streamUrl: activeStreamType === 'iframe' ? embedUrl : activeStreamUrl,
+        streamType: activeStreamType || 'iframe',
+        isDefault: chosenServer.startsWith('Desustream'),
+        source: 'otakudesu',
+      });
+    }
+
+    const { mirrors, nonceAction, streamAction } = this.parseMirrorsAndActions(html);
+    const qualityPriority: Record<string, number> = { '1080p': 4, '720p': 3, '480p': 2, '360p': 1 };
+    const preferredServers = ['vidhide', 'odvidhide', 'yourupload', 'yuplod', 'odstream', 'arcg', 'ondesuvip', 'desu', 'mega', 'acefile'];
+
+    const sortedMirrors = [...mirrors]
+      .filter((mr) => !/solidfiles/i.test(mr.server))
+      .sort((a, b) => {
+        const qA = qualityPriority[a.data?.q] || 0;
+        const qB = qualityPriority[b.data?.q] || 0;
+        if (qB !== qA) return qB - qA;
+        const sA = preferredServers.findIndex((s) => a.server.toLowerCase().includes(s));
+        const sB = preferredServers.findIndex((s) => b.server.toLowerCase().includes(s));
+        return (sA === -1 ? 99 : sA) - (sB === -1 ? 99 : sB);
+      });
+
+    for (const mr of sortedMirrors) {
+      const q = mr.data?.q || 'Auto';
+      const displayName = `${mr.server} (${q})`;
+      if (seen.has(displayName)) continue;
+      seen.add(displayName);
+      const isChosen = chosenServer === displayName;
+      servers.push({
+        id: `mirror-${q}-${mr.server}-${mr.data?.i ?? 0}`,
+        name: displayName,
+        host: mr.server,
+        quality: q,
+        label: `${mr.server} • ${q}`,
+        streamUrl: isChosen ? activeStreamUrl : null,
+        streamType: isChosen ? activeStreamType : null,
+        isDefault: isChosen,
+        source: 'otakudesu',
+        mirrorPayload: {
+          pageUrl,
+          id: mr.data.id,
+          i: mr.data.i,
+          q,
+          server: mr.server,
+          nonceAction,
+          streamAction,
+        },
+      });
+    }
+
+    for (const group of downloadOptions) {
+      const qMatch = (group.quality || '').match(/(1080p|720p|480p|360p)/i);
+      const q = qMatch ? qMatch[1].toLowerCase() : group.quality || 'HD';
+      for (const m of group.mirrors || []) {
+        if (/pixeldrain|pdrain/i.test(m.host) || /pixeldrain\.com/i.test(m.url)) {
+          const directPd = this.resolvePixeldrainDirectUrl(m.url);
+          if (directPd) {
+            const label = `Pixeldrain (${q})`;
+            if (seen.has(label)) continue;
+            seen.add(label);
+            servers.push({
+              id: `pixeldrain-${q}`,
+              name: label,
+              host: 'Pixeldrain',
+              quality: q,
+              label: `Pixeldrain • ${q}`,
+              streamUrl: directPd,
+              streamType: 'direct',
+              isDefault: false,
+              source: 'otakudesu',
+            });
+          }
+        }
+      }
+    }
+
+    return servers;
+  }
+
+  public async resolveServerChoice(server: any, pageUrl = ''): Promise<{ streamUrl: string; streamType: 'direct' | 'hls' | 'iframe' }> {
+    if (!server) throw new Error('Server tidak valid');
+    if (server.streamUrl) {
+      return {
+        streamUrl: server.streamUrl,
+        streamType: server.streamType || (server.streamUrl.includes('.m3u8') ? 'hls' : 'direct'),
+      };
+    }
+
+    // Otakudesu mirror AJAX payload
+    if (server.mirrorPayload) {
+      const mp = server.mirrorPayload;
+      const ajaxEndpoint = `${this.animeBaseUrl}/wp-admin/admin-ajax.php`;
+      const nonceRes = await httpClient.post<any>(ajaxEndpoint, `action=${encodeURIComponent(mp.nonceAction)}`, {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest',
+          Referer: mp.pageUrl || pageUrl || this.animeBaseUrl,
+        },
+        useCookies: false,
+        timeout: 6000,
+      });
+      const nonce = nonceRes?.data || nonceRes;
+      if (nonce && typeof nonce === 'string') {
+        const body = new URLSearchParams({
+          action: mp.streamAction,
+          id: String(mp.id),
+          i: String(mp.i),
+          q: String(mp.q),
+          nonce,
+        }).toString();
+        const streamRes = await httpClient.post<any>(ajaxEndpoint, body, {
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-Requested-With': 'XMLHttpRequest',
+            Referer: mp.pageUrl || pageUrl || this.animeBaseUrl,
+          },
+          useCookies: false,
+          timeout: 6000,
+        });
+        const rawEncoded = streamRes?.data;
+        if (rawEncoded) {
+          const decodedHtml = atob(rawEncoded);
+          const iframeMatch = decodedHtml.match(/src=['"]([^'"]+)['"]/i);
+          if (iframeMatch) {
+            const direct = await this.resolveDesuStream(iframeMatch[1]);
+            if (direct) {
+              return {
+                streamUrl: direct,
+                streamType: direct.includes('.m3u8') ? 'hls' : 'direct',
+              };
+            }
+            return { streamUrl: iframeMatch[1], streamType: 'iframe' };
+          }
+        }
+      }
+    }
+
+    // Anichin embedUrl or hash resolution
+    let targetEmbed = server.embedUrl || server.url || '';
+    if (!targetEmbed && server.hash) {
+      const hashUrl = `${this.donghuaBaseUrl}/api/theme/episode/source?get=${encodeURIComponent(server.hash)}`;
+      const srcRes = await httpClient.get<any>(hashUrl, {
+        headers: { Referer: pageUrl || this.donghuaBaseUrl, 'X-Requested-With': 'XMLHttpRequest' },
+        useCookies: false,
+      });
+      targetEmbed = srcRes?.url || '';
+    }
+    if (targetEmbed) {
+      const extracted = await this.extractAnichinEmbed(targetEmbed, server.name || 'Server');
+      return {
+        streamUrl: extracted.streamUrl || targetEmbed,
+        streamType: extracted.streamType || 'iframe',
+      };
+    }
+
+    throw new Error('Gagal membuka server yang dipilih');
+  }
+
+  private async extractAnichinEmbed(embedUrl: string, serverName: string): Promise<{ streamUrl: string; streamType: 'direct' | 'hls' | 'iframe' }> {
+    try {
+      if (/ok\.ru\/videoembed/i.test(embedUrl)) {
+        const okHtml = await httpClient.getText(embedUrl, { headers: { Referer: this.donghuaBaseUrl }, useCookies: false });
+        const optMatch = okHtml.match(/data-options="([^"]+)"/);
+        if (optMatch) {
+          const raw = optMatch[1].replace(/&quot;/g, '"');
+          const opt = JSON.parse(raw);
+          const meta =
+            typeof opt.flashvars?.metadata === 'string'
+              ? JSON.parse(opt.flashvars.metadata)
+              : opt.flashvars?.metadata;
+          if (meta && meta.hlsManifestUrl) {
+            return { streamUrl: meta.hlsManifestUrl, streamType: 'hls' };
+          }
+          if (meta && Array.isArray(meta.videos) && meta.videos.length > 0) {
+            const best =
+              meta.videos.find((v: any) => v.name === 'full' || v.name === 'hd') ||
+              meta.videos[meta.videos.length - 1];
+            if (best?.url) return { streamUrl: best.url, streamType: 'direct' };
+          }
+        }
+      } else if (/(?:morencius|vidhide|vgembed|vidspeed|dhtpre|niikaptx|swdyu|strwish|hglink|smoothpre|earnvids|movearnpre|filemoon|lulu)/i.test(embedUrl)) {
+        const vhHtml = await httpClient.getText(embedUrl, { headers: { Referer: this.donghuaBaseUrl }, useCookies: false });
+        const packedMatch = vhHtml.match(new RegExp('(?:eval)' + '\\(function\\(p,a,c,k,e,d\\)[\\s\\S]*?\\.split\\(\\\'\\|\\\'\\)\\)'));
+        if (packedMatch) {
+          const unpacked = this.unpackJs(packedMatch[0]);
+          if (unpacked) {
+            const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*/i);
+            if (m3u8Match) {
+              const outUrl = m3u8Match[0].replace(/&amp;/g, '&');
+              return { streamUrl: outUrl, streamType: outUrl.includes('.m3u8') ? 'hls' : 'direct' };
+            }
+          }
+        }
+      }
+    } catch (_) {
+      console.warn(`[Ani-Chin] Gagal ekstrak direct stream untuk ${serverName}`);
+    }
+    return { streamUrl: embedUrl, streamType: 'iframe' };
+  }
+
   private async getAnimeEpisodeStream(urlOrSlug: string): Promise<StreamSource> {
     const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/episode/${urlOrSlug.replace(/^\/episode\//, '')}/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl }, useCookies: false });
 
     const titleMatch = html.match(/<h1 class=['"]posttl['"][^>]*>([^<]+)<\/h1>/i) ||
                        html.match(/<h1 class=['"]entry-title['"][^>]*>([^<]+)<\/h1>/i);
@@ -832,6 +1159,7 @@ class AnimeDonghuaService {
 
     let streamUrl: string | null = null;
     let streamType: 'direct' | 'hls' | 'iframe' | null = null;
+    let chosenServer = embedUrl ? 'Desustream (Default)' : '';
 
     if (embedUrl) {
       try {
@@ -843,12 +1171,15 @@ class AnimeDonghuaService {
       } catch (_) {}
     }
 
-    if (!streamUrl) {
+    const isLowQualityGoogleVideo = Boolean(streamUrl && (streamUrl.includes('googlevideo.com') || streamUrl.includes('itag=18')));
+    if (!streamUrl || isLowQualityGoogleVideo) {
+      if (isLowQualityGoogleVideo) streamUrl = null;
       try {
         const mirrorStream = await this.resolveMirrorStreamUrl(html, url);
         if (mirrorStream) {
           streamUrl = mirrorStream;
           streamType = mirrorStream.includes('.m3u8') ? 'hls' : (mirrorStream.includes('<iframe') || !mirrorStream.match(/\.(mp4|m3u8)/i) ? 'iframe' : 'direct');
+          chosenServer = 'Mirror HD';
         }
       } catch (_) {}
     }
@@ -890,6 +1221,7 @@ class AnimeDonghuaService {
           if (directPd) {
             streamUrl = directPd;
             streamType = 'direct';
+            chosenServer = 'Pixeldrain (Direct)';
             break;
           }
         }
@@ -899,6 +1231,7 @@ class AnimeDonghuaService {
     if (!streamUrl && embedUrl) {
       streamUrl = embedUrl;
       streamType = 'iframe';
+      chosenServer = 'Desustream (Embed)';
     }
 
     const availableQualities: QualityOption[] = [];
@@ -912,6 +1245,16 @@ class AnimeDonghuaService {
       });
     }
 
+    const availableServers = this.extractAnimeAvailableServers(
+      html,
+      url,
+      embedUrl,
+      streamUrl,
+      streamType,
+      chosenServer,
+      downloadOptions,
+    );
+
     // Navigation
     const prevMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>Previous Eps\.<\/a>/i);
     const nextMatch = html.match(/<div class=['"]flir['"][^>]*>[\s\S]*?<a href=['"]([^'"]+)['"][^>]*>Next Eps\.<\/a>/i);
@@ -923,6 +1266,8 @@ class AnimeDonghuaService {
       streamUrl,
       embedUrl,
       streamType,
+      chosenServer,
+      availableServers,
       availableQualities,
       currentQuality: availableQualities[0]?.quality || '720p',
       downloadOptions,
@@ -936,114 +1281,140 @@ class AnimeDonghuaService {
   }
 
   private async getDonghuaEpisodeStream(urlOrSlug: string): Promise<StreamSource> {
-    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.donghuaBaseUrl}/${urlOrSlug}`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl } });
+    let url = this.normalizeDonghuaUrl(urlOrSlug);
+    if (!url.startsWith('http')) {
+      url = `${this.donghuaBaseUrl}/${urlOrSlug}`;
+    }
+    const html = await httpClient.getText(url, { headers: { 'Referer': this.donghuaBaseUrl }, useCookies: false });
 
-    const epIdMatch = html.match(/id=['"]as-servers['"][^>]+data-episode=['"]([^'"]+)['"]/i) ||
-                      html.match(/data-episode=['"]([^'"]+)['"]/i);
-    const episodeId = epIdMatch ? epIdMatch[1] : null;
+    const ssrServersBlock =
+      html.match(/id=['"]as-servers['"][^>]*>([\s\S]*?)<section/i)?.[1] ||
+      html.match(/id=['"]as-servers['"][^>]*>([\s\S]{0,6000})/i)?.[1] ||
+      '';
+    const ssrDownloadsBlock =
+      html.match(/id=['"]as-downloads['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/i)?.[1] ||
+      html.match(/id=['"]as-downloads['"][^>]*>([\s\S]{0,6000})/i)?.[1] ||
+      '';
+
+    const serverRegex = /<div class=['"]server-item['"]>\s*<a[^>]+data-hash=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+    let sm;
+    const serverHashes: Array<{ hash: string; name: string }> = [];
+    while ((sm = serverRegex.exec(ssrServersBlock)) !== null) {
+      serverHashes.push({
+        hash: sm[1],
+        name: this.cleanText(sm[2]),
+      });
+    }
+
+    let downloadHtml = ssrDownloadsBlock;
+    if (serverHashes.length === 0) {
+      const epIdMatch =
+        html.match(/id=['"]as-servers['"][^>]+data-episode=['"]([^'"]+)['"]/i) ||
+        html.match(/data-episode=['"]([^'"]+)['"]/i);
+      const episodeId = epIdMatch ? epIdMatch[1] : null;
+      if (episodeId) {
+        try {
+          const apiUrl = `${this.donghuaBaseUrl}/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
+          const serverData = await httpClient.get<any>(apiUrl, {
+            headers: { Referer: url, 'X-Requested-With': 'XMLHttpRequest' },
+            useCookies: false,
+          });
+          const serverHtml = (serverData && serverData.html) || '';
+          if (serverData?.downloads) downloadHtml = serverData.downloads;
+          while ((sm = serverRegex.exec(serverHtml)) !== null) {
+            serverHashes.push({
+              hash: sm[1],
+              name: this.cleanText(sm[2]),
+            });
+          }
+        } catch (_) {}
+      }
+    }
+
+    const scoreServerName = (name: string): number => {
+      const low = (name || '').trim().toLowerCase();
+      if (low === 'ok.ru') return 1050;
+      if (low.includes('ok.ru')) return 1000;
+      if (low.includes('vidhide')) return 900;
+      if (low.includes('rumble')) return 800;
+      if (low.includes('odysee')) return 750;
+      if (low.includes('dailymotion')) return 700;
+      if (low.includes('streamruby') || low.includes('ruby')) return 650;
+      if (low.includes('dood')) return 600;
+      if (low.includes('abyss')) return 500;
+      return 400;
+    };
+    serverHashes.sort((a, b) => scoreServerName(b.name) - scoreServerName(a.name));
 
     let streamUrl: string | null = null;
     let streamType: 'direct' | 'hls' | 'iframe' = 'hls';
     let chosenServer = 'Server Utama';
-    const availableServers: Array<{ name: string; embedUrl: string; type: string }> = [];
+    const availableServers: any[] = [];
     const downloadOptions: DownloadOption[] = [];
 
-    if (episodeId) {
-      try {
-        const apiUrl = `${this.donghuaBaseUrl}/api/theme/episode/servers?episodeId=${encodeURIComponent(episodeId)}`;
-        const serverData = await httpClient.get<any>(apiUrl, {
-          headers: { 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' }
-        });
-
-        const serverHtml = (serverData && serverData.html) || '';
-        const downloadHtml = (serverData && serverData.downloads) || '';
-
-        const serverRegex = /<div class=['"]server-item['"]>\s*<a[^>]+data-hash=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
-        let sm;
-        const availableHashes: Array<{ hash: string; name: string }> = [];
-        while ((sm = serverRegex.exec(serverHtml)) !== null) {
-          availableHashes.push({
-            hash: sm[1],
-            name: this.cleanText(sm[2])
+    // Register all servers lazily; eagerly resolve only top 2 candidates for fast startup
+    const eagerTargets = serverHashes.slice(0, 2);
+    const eagerResults = await Promise.all(
+      eagerTargets.map(async (s) => {
+        try {
+          const hashUrl = `${this.donghuaBaseUrl}/api/theme/episode/source?get=${encodeURIComponent(s.hash)}`;
+          const srcRes = await httpClient.get<any>(hashUrl, {
+            headers: { Referer: url, 'X-Requested-With': 'XMLHttpRequest' },
+            useCookies: false,
           });
-        }
-
-        for (const s of availableHashes) {
-          try {
-            const hashUrl = `${this.donghuaBaseUrl}/api/theme/episode/source?get=${encodeURIComponent(s.hash)}`;
-            const srcRes = await httpClient.get<any>(hashUrl, {
-              headers: { 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' }
-            });
-
-            if (srcRes && srcRes.url) {
-              availableServers.push({
-                name: s.name,
-                embedUrl: srcRes.url,
-                type: srcRes.type || 'iframe'
-              });
-
-              if (!streamUrl) {
-                // Check OK.ru or Vidhide
-                if (/ok\.ru\/videoembed/i.test(srcRes.url)) {
-                  const okHtml = await httpClient.getText(srcRes.url, { headers: { 'Referer': this.donghuaBaseUrl } });
-                  const optMatch = okHtml.match(/data-options="([^"]+)"/);
-                  if (optMatch) {
-                    const raw = optMatch[1].replace(/&quot;/g, '"');
-                    const opt = JSON.parse(raw);
-                    const meta = typeof opt.flashvars?.metadata === 'string' ? JSON.parse(opt.flashvars.metadata) : opt.flashvars?.metadata;
-                    if (meta && meta.hlsManifestUrl) {
-                      streamUrl = meta.hlsManifestUrl;
-                      streamType = 'hls';
-                      chosenServer = s.name;
-                    }
-                  }
-                } else if (/vidhide/i.test(srcRes.url)) {
-                  const vhHtml = await httpClient.getText(srcRes.url, { headers: { 'Referer': this.donghuaBaseUrl } });
-                  const packedMatch = vhHtml.match(new RegExp('(?:eval)' + '\\(function\\(p,a,c,k,e,d\\)[\\s\\S]*?\\.split\\(\\\'\\|\\\'\\)\\)'));
-                  if (packedMatch) {
-                    const unpacked = this.unpackJs(packedMatch[0]);
-                    if (unpacked) {
-                      const m3u8Match = unpacked.match(/https?:\/\/[^"']+\.m3u8[^"']*/i);
-                      if (m3u8Match) {
-                        streamUrl = m3u8Match[0].replace(/&amp;/g, '&');
-                        streamType = 'hls';
-                        chosenServer = s.name;
-                      }
-                    }
-                  }
-                }
-
-                if (!streamUrl) {
-                  streamUrl = srcRes.url;
-                  streamType = 'iframe';
-                  chosenServer = s.name;
-                }
-              }
-            }
-          } catch (_) {}
-        }
-
-        // Downloads
-        const soraRegex = /<div class=['"]soraurlx['"]>[\s\S]*?<strong>([^<]+)<\/strong>([\s\S]*?)<\/div>/gi;
-        let dm;
-        while ((dm = soraRegex.exec(downloadHtml)) !== null) {
-          const quality = this.cleanText(dm[1]);
-          const linkBlock = dm[2];
-          const mirrors: Array<{ host: string; url: string }> = [];
-          const linkRegex = /<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
-          let lm;
-          while ((lm = linkRegex.exec(linkBlock)) !== null) {
-            mirrors.push({
-              host: this.cleanText(lm[2]),
-              url: lm[1]
-            });
+          if (srcRes && srcRes.url) {
+            const extracted = await this.extractAnichinEmbed(srcRes.url, s.name);
+            return { s, embedUrl: srcRes.url, type: srcRes.type || 'iframe', extracted };
           }
-          if (mirrors.length > 0) {
-            downloadOptions.push({ quality, mirrors });
-          }
-        }
-      } catch (_) {}
+        } catch (_) {}
+        return { s, embedUrl: '', type: 'iframe', extracted: null };
+      }),
+    );
+
+    const bestDirect =
+      eagerResults.find((r) => r.extracted?.streamUrl && r.extracted.streamType !== 'iframe') ||
+      eagerResults.find((r) => r.embedUrl);
+
+    if (bestDirect) {
+      streamUrl = bestDirect.extracted?.streamUrl || bestDirect.embedUrl;
+      streamType = bestDirect.extracted?.streamType || 'iframe';
+      chosenServer = bestDirect.s.name;
+    }
+
+    for (let idx = 0; idx < serverHashes.length; idx++) {
+      const s = serverHashes[idx];
+      const eager = eagerResults.find((r) => r.s.hash === s.hash);
+      availableServers.push({
+        id: `donghua-${idx}-${s.hash.slice(0, 8)}`,
+        name: s.name,
+        label: s.name,
+        embedUrl: eager?.embedUrl || undefined,
+        streamUrl: eager?.extracted?.streamUrl || undefined,
+        streamType: eager?.extracted?.streamType || undefined,
+        hash: s.hash,
+        type: eager?.type || 'iframe',
+        isDefault: Boolean(bestDirect && bestDirect.s.hash === s.hash),
+        source: 'anichin',
+      });
+    }
+
+    const soraRegex = /<div class=['"]soraurlx['"]>[\s\S]*?<strong>([^<]+)<\/strong>([\s\S]*?)<\/div>/gi;
+    let dm;
+    while ((dm = soraRegex.exec(downloadHtml)) !== null) {
+      const quality = this.cleanText(dm[1]);
+      const linkBlock = dm[2];
+      const mirrors: Array<{ host: string; url: string }> = [];
+      const linkRegex = /<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+      let lm;
+      while ((lm = linkRegex.exec(linkBlock)) !== null) {
+        mirrors.push({
+          host: this.cleanText(lm[2]),
+          url: lm[1],
+        });
+      }
+      if (mirrors.length > 0) {
+        downloadOptions.push({ quality, mirrors });
+      }
     }
 
     const availableQualities: QualityOption[] = [];
@@ -1053,20 +1424,21 @@ class AnimeDonghuaService {
         label: `720p HD (${chosenServer})`,
         streamUrl,
         isDefault: true,
-        streamType
+        streamType,
       });
     }
 
     return {
-      streamUrl: streamUrl || (availableServers[0]?.embedUrl || null),
+      url,
+      streamUrl: streamUrl || availableServers[0]?.embedUrl || null,
       embedUrl: availableServers[0]?.embedUrl || null,
-      streamType: streamUrl ? streamType : (availableServers[0] ? 'iframe' : null),
+      streamType: streamUrl ? streamType : availableServers[0] ? 'iframe' : null,
       availableQualities,
       currentQuality: '720p',
       chosenServer,
       availableServers,
       downloadOptions,
-      source: 'donghua'
+      source: 'donghua',
     };
   }
 

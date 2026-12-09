@@ -5,9 +5,12 @@
 
 import { animeDonghuaService } from "../services/animeDonghuaService";
 import { filmSeriesService } from "../services/filmSeriesService";
+import { lk21Service } from "../services/lk21Service";
 import { komikService } from "../services/komikService";
+import comixService from "../services/comixService";
 import { MediaItem } from "../types";
 import { openDetailSheet } from "./detailSheet";
+import { setActiveTab } from "./bottomNav";
 
 let currentSearchResults: MediaItem[] = [];
 
@@ -160,16 +163,41 @@ async function executeLiveSearch(
   if (!container) return;
 
   try {
-    const [animeRes, filmRes, komikRes] = await Promise.allSettled([
+    const [animeRes, lk21Res, filmRes, komikRes, comixRes] = await Promise.allSettled([
       animeDonghuaService.search(query),
+      lk21Service.search(query),
       filmSeriesService.search(query),
       komikService.search(query, 1, "standard"),
+      comixService.search(query, 1),
     ]);
 
     const results: MediaItem[] = [];
+    const seenFilmSlugs = new Set<string>();
 
     if (animeRes.status === "fulfilled" && Array.isArray(animeRes.value)) {
       results.push(...animeRes.value);
+    }
+
+    if (lk21Res.status === "fulfilled" && Array.isArray(lk21Res.value?.results)) {
+      lk21Res.value.results.forEach((item: any) => {
+        const isSeries = item.contentType === "tv_series" || item.type === "series" || item.isSeries;
+        seenFilmSlugs.add(item.slug);
+        results.push({
+          id: item.slug,
+          title: item.title,
+          url: isSeries ? `/series/${item.slug}` : `/movie/${item.slug}`,
+          slug: item.slug,
+          poster: item.poster || item.posterPath || "",
+          type: isSeries ? "series" : "movie",
+          typeName: isSeries ? "Serial TV" : "Film",
+          rating: item.voteAverage ? String(item.voteAverage) : "8.0",
+          year: item.year ? String(item.year) : "",
+          quality: item.quality || "HD",
+          synopsis: item.overview || "",
+          genres: Array.isArray(item.genres) ? item.genres : [],
+          source: "lk21",
+        });
+      });
     }
 
     if (filmRes.status === "fulfilled" && filmRes.value) {
@@ -177,16 +205,18 @@ async function executeLiveSearch(
         filmRes.value.results || (filmRes.value as any).data || [];
       if (Array.isArray(filmItems)) {
         filmItems.forEach((item: any) => {
+          if (seenFilmSlugs.has(item.slug)) return;
+          const isSeries = item.contentType === "tv_series" || item.type === "series";
           results.push({
             id: item._id || item.id || item.slug,
             title: item.title,
-            url: `/movie/${item.slug}`,
+            url: isSeries ? `/series/${item.slug}` : `/movie/${item.slug}`,
             slug: item.slug,
             poster: item.poster || item.thumbnail || "",
-            type: item.type || "movie",
-            typeName: item.type === "series" ? "Serial TV" : "Film",
+            type: isSeries ? "series" : "movie",
+            typeName: isSeries ? "Serial TV" : "Film",
             rating: item.rating ? String(item.rating) : "8.0",
-            year: item.year ? String(item.year) : "2024",
+            year: item.year ? String(item.year) : "",
             quality: item.quality || "HD",
             synopsis: item.overview || "",
             genres: Array.isArray(item.genres) ? item.genres : [],
@@ -196,26 +226,28 @@ async function executeLiveSearch(
       }
     }
 
-    if (
-      komikRes.status === "fulfilled" &&
-      komikRes.value &&
-      Array.isArray(komikRes.value.items)
-    ) {
-      komikRes.value.items.forEach((c: any) => {
-        results.push({
-          id: c.slug || c.id,
-          title: c.title,
-          url: c.url,
-          slug: c.slug,
-          poster: c.poster || "",
-          type: "comic" as any,
-          typeName: c.type || "Komik",
-          rating: c.rating || "9.0",
-          synopsis: c.synopsis || "",
-          genres: c.genres || [],
-          source: "comic" as any,
-        });
-      });
+    const pushComic = (c: any, comicSrc: string) => {
+      results.push({
+        id: c.slug || c.id,
+        title: c.title,
+        url: c.url,
+        slug: c.slug,
+        poster: c.poster || "",
+        type: "comic" as any,
+        typeName: comicSrc === "comix" ? `${c.type || "Comic"} (EN)` : c.type || "Komik",
+        rating: c.rating || "9.0",
+        synopsis: c.synopsis || "",
+        genres: c.genres || [],
+        source: "comic" as any,
+        comicSource: comicSrc,
+      } as any);
+    };
+
+    if (komikRes.status === "fulfilled" && komikRes.value && Array.isArray(komikRes.value.items)) {
+      komikRes.value.items.forEach((c: any) => pushComic(c, "standard"));
+    }
+    if (comixRes.status === "fulfilled" && comixRes.value && Array.isArray(comixRes.value.items)) {
+      comixRes.value.items.forEach((c: any) => pushComic(c, "comix"));
     }
 
     currentSearchResults = results;
@@ -315,7 +347,23 @@ function attachSearchResultListeners(
       const item = allItems.find((i) => (i.slug || i.id) === id);
       if (item) {
         closeSearchOverlay();
-        openDetailSheet(item);
+        if (item.source === "comic" || (item as any).type === "comic") {
+          setActiveTab("komik");
+          window.dispatchEvent(
+            new CustomEvent("keiol-open-comic-detail", {
+              detail: {
+                slug: item.slug,
+                url: item.url,
+                title: item.title,
+                poster: item.poster,
+                type: item.typeName || "Komik",
+                source: (item as any).comicSource || "standard",
+              },
+            }),
+          );
+        } else {
+          openDetailSheet(item);
+        }
       }
     });
   });

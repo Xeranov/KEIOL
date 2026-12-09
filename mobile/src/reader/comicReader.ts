@@ -6,7 +6,8 @@
  * and seamlessly navigates between chapters.
  */
 
-import { komikService } from '../services/komikService';
+import { komikService, type ComicSourceId } from '../services/komikService';
+import httpClient from '../services/httpClient';
 import { historyStorage } from '../storage/historyStorage';
 import { showToast } from '../components/toast';
 import { ComicPageData } from '../types';
@@ -22,8 +23,9 @@ export interface ComicReaderOptions {
   chapterTitle?: string;
   chapterNum?: string;
   chapters?: Array<{ title: string; url: string; number?: string; slug?: string }>;
-  source?: 'standard' | 'mature';
+  source?: ComicSourceId;
   initialPage?: number;
+  offlinePages?: string[];
 }
 
 class ComicReaderController {
@@ -36,6 +38,11 @@ class ComicReaderController {
   private prevBtn: HTMLButtonElement | null = null;
   private nextBtn: HTMLButtonElement | null = null;
   private backBtn: HTMLElement | null = null;
+  private zoomBtn: HTMLElement | null = null;
+  private zoomControlsEl: HTMLElement | null = null;
+  private zoomInBtn: HTMLElement | null = null;
+  private zoomOutBtn: HTMLElement | null = null;
+  private zoomResetBtn: HTMLElement | null = null;
 
   private currentOptions: ComicReaderOptions | null = null;
   private currentChapterData: ComicPageData | null = null;
@@ -49,6 +56,13 @@ class ComicReaderController {
   private isLoadingNextChapter: boolean = false;
   private loadedChapterUrls: Set<string> = new Set();
   private contentAreaScrollHandler: (() => void) | null = null;
+  private webtoonScrollContainer: HTMLElement | null = null;
+
+  // Zoom & Pan state
+  private zoomScale: number = 1;
+  private panX: number = 0;
+  private panY: number = 0;
+  private lastTouchEndAt: number = 0;
 
   public init(): void {
     if (this.isInitialized) return;
@@ -62,8 +76,14 @@ class ComicReaderController {
     this.prevBtn = document.getElementById('btn-reader-prev') as HTMLButtonElement;
     this.nextBtn = document.getElementById('btn-reader-next') as HTMLButtonElement;
     this.backBtn = document.getElementById('btn-reader-back');
+    this.zoomBtn = document.getElementById('btn-reader-zoom');
+    this.zoomControlsEl = document.getElementById('reader-zoom-controls');
+    this.zoomInBtn = document.getElementById('btn-zoom-in');
+    this.zoomOutBtn = document.getElementById('btn-zoom-out');
+    this.zoomResetBtn = document.getElementById('btn-zoom-reset');
 
     this.bindEvents();
+    this.attachZoomGestures();
     this.isInitialized = true;
   }
 
@@ -85,6 +105,28 @@ class ComicReaderController {
 
     this.nextBtn?.addEventListener('click', () => {
       this.goToNextChapter();
+    });
+
+    // Zoom HUD Controls
+    this.zoomBtn?.addEventListener('click', () => {
+      if (this.zoomScale > 1.05) {
+        this.resetZoom();
+      } else {
+        this.setZoom(1.8);
+      }
+      this.resetHudTimer();
+    });
+    this.zoomInBtn?.addEventListener('click', () => {
+      this.setZoom(this.zoomScale + 0.4);
+      this.resetHudTimer();
+    });
+    this.zoomOutBtn?.addEventListener('click', () => {
+      this.setZoom(this.zoomScale - 0.4);
+      this.resetHudTimer();
+    });
+    this.zoomResetBtn?.addEventListener('click', () => {
+      this.resetZoom();
+      this.resetHudTimer();
     });
 
     // Keyboard support for desktop / emulator
@@ -116,15 +158,31 @@ class ComicReaderController {
     this.loadedChapterUrls.clear();
     this.loadedChapterUrls.add(options.chapterUrl);
 
-    // Deteksi otomatis posisi halaman terakhir (Resume reading progress)
+    try {
+      const savedMode = localStorage.getItem('keiol_setting_comic_mode');
+      if (savedMode === 'manga' || savedMode === 'webtoon') {
+        this.mode = savedMode;
+        if (this.modeBtn) {
+          this.modeBtn.textContent = savedMode === 'webtoon' ? 'Webtoon' : 'Manga';
+        }
+      }
+    } catch (_) {}
+
+    // Deteksi otomatis posisi halaman terakhir (Resume reading progress, terpisah ketat untuk 18+)
     let resumePage = options.initialPage || 1;
     if (resumePage <= 1) {
-      const saved = historyStorage.getProgress(options.chapterUrl) || historyStorage.getComicProgress(options.comicSlug);
+      const srcStr = String(options.source || '').toLowerCase();
+      const isAdultOpt =
+        srcStr === 'mature' || srcStr === 'komiktap' || srcStr === 'doujindesu' || srcStr === 'nhentai';
+      const saved = isAdultOpt
+        ? historyStorage.getAdultComicProgress(options.comicSlug)
+        : historyStorage.getProgress(options.chapterUrl) || historyStorage.getComicProgress(options.comicSlug, 'standard');
       if (saved && (saved.chapterUrl === options.chapterUrl || !options.chapterUrl) && saved.pageIndex && saved.pageIndex > 1) {
         resumePage = saved.pageIndex;
       }
     }
     this.currentPageIndex = resumePage;
+    this.resetZoom();
 
     // Tampilkan container reader
     this.container.classList.remove('hidden');
@@ -139,7 +197,25 @@ class ComicReaderController {
     this.renderLoading();
 
     try {
-      const data = await komikService.getChapter(options.chapterUrl, options.source || 'standard');
+      let data: ComicPageData;
+      if (options.offlinePages && options.offlinePages.length > 0) {
+        data = {
+          title: options.chapterTitle || `Chapter ${options.chapterNum || '1'}`,
+          number: options.chapterNum || '1',
+          comicTitle: options.comicTitle,
+          comicUrl: options.comicUrl || '',
+          comicSlug: options.comicSlug,
+          url: options.chapterUrl,
+          slug: options.comicSlug,
+          imagesCount: options.offlinePages.length,
+          images: options.offlinePages,
+          nextChapterUrl: '',
+          prevChapterUrl: '',
+          source: options.source || 'standard',
+        };
+      } else {
+        data = await komikService.getChapter(options.chapterUrl, options.source || 'standard');
+      }
 
       if (!data.images || data.images.length === 0) {
         throw new Error('Tidak ada lembar gambar yang ditemukan pada chapter ini. Coba muat ulang atau pilih chapter lainnya.');
@@ -148,7 +224,6 @@ class ComicReaderController {
       this.currentChapterData = data;
       this.totalPages = Math.max(data.images.length, 1);
 
-      // Pastikan metadata komik terisi lengkap dari data respons scraper
       if (this.currentOptions) {
         if (!this.currentOptions.comicSlug && data.comicSlug) {
           this.currentOptions.comicSlug = data.comicSlug;
@@ -156,7 +231,9 @@ class ComicReaderController {
         if (!this.currentOptions.comicTitle && data.comicTitle) {
           this.currentOptions.comicTitle = data.comicTitle;
         }
-        if (data.is18Plus || (options.chapterUrl && options.chapterUrl.includes('komiktap'))) {
+        if (data.source) {
+          this.currentOptions.source = data.source as ComicSourceId;
+        } else if (data.is18Plus || (options.chapterUrl && options.chapterUrl.includes('komiktap'))) {
           this.currentOptions.source = 'mature';
         }
       }
@@ -185,6 +262,8 @@ class ComicReaderController {
     if (!this.container) return;
     this.persistProgress();
     this.cleanupObserver();
+    this.resetZoom();
+    this.webtoonScrollContainer = null;
     if (this.contentAreaScrollHandler && this.contentArea) {
       this.contentArea.removeEventListener('scroll', this.contentAreaScrollHandler);
       this.contentAreaScrollHandler = null;
@@ -219,6 +298,8 @@ class ComicReaderController {
   private renderContent(): void {
     if (!this.contentArea || !this.currentChapterData) return;
     this.cleanupObserver();
+    this.resetZoom();
+    this.webtoonScrollContainer = null;
 
     this.contentArea.className = `reader-content ${this.mode === 'webtoon' ? 'webtoon-mode' : 'manga-mode'}`;
     this.contentArea.innerHTML = '';
@@ -237,21 +318,84 @@ class ComicReaderController {
    * Mode Webtoon: Vertical Continuous Scroll
    * --------------------------------------------------------------------------
    */
+  private resolveReaderImageUrl(rawUrl: string, source?: string, noReferer?: boolean): string {
+    if (!rawUrl || rawUrl.includes('127.0.0.1')) return rawUrl;
+    const shouldStripRef = Boolean(noReferer || source === 'comix' || source === 'nhentai');
+    const referer =
+      source === 'doujindesu'
+        ? 'https://doujin.desu.xxx/'
+        : source === 'mature' || source === 'komiktap'
+          ? 'https://komiktap.info/'
+          : source === 'standard' || source === 'bacakomik'
+            ? 'https://bacakomik.my/'
+            : '';
+    return httpClient.resolveImageProxyUrl(rawUrl, referer, shouldStripRef);
+  }
+
+  private createPageImg(
+    rawUrl: string,
+    fallbacks: string[] | undefined,
+    pageNum: number,
+    className: string,
+    source: string | undefined,
+    hostContainer: HTMLElement,
+    eager = false,
+    noReferer = false,
+  ): HTMLImageElement {
+    const candidates = [rawUrl, ...(fallbacks || [])].map((u) => this.resolveReaderImageUrl(u, source, noReferer));
+    let attemptIdx = 0;
+
+    const img = document.createElement('img');
+    img.className = className;
+    img.alt = `Halaman ${pageNum}`;
+    img.loading = eager ? 'eager' : 'lazy';
+    img.src = candidates[0];
+
+    img.onerror = () => {
+      attemptIdx++;
+      if (attemptIdx < candidates.length) {
+        img.src = candidates[attemptIdx];
+        return;
+      }
+      img.style.display = 'none';
+      const errBox = document.createElement('div');
+      errBox.className = 'comic-img-error-box';
+      errBox.style.cssText = 'padding: 40px 16px; background: #1a1a1a; color: #888; text-align: center; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px; margin: 8px 0;';
+      errBox.innerHTML = `
+        <div style="font-size: 13px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${pageNum}</div>
+        <button style="padding: 8px 18px; min-height: 44px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 12px; cursor: pointer;">Muat Ulang Halaman</button>
+      `;
+      errBox.querySelector('button')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        errBox.remove();
+        attemptIdx = 0;
+        img.style.display = '';
+        const sep = candidates[0].includes('?') ? '&' : '?';
+        img.src = `${candidates[0]}${sep}_t=${Date.now()}`;
+      });
+      hostContainer.appendChild(errBox);
+    };
+    return img;
+  }
+
   private renderWebtoonMode(): void {
     if (!this.contentArea || !this.currentChapterData) return;
 
     const container = document.createElement('div');
     container.className = 'reader-webtoon-container';
+    this.webtoonScrollContainer = container;
 
-    // Tap pada area webtoon untuk toggle HUD
     container.addEventListener('click', (e: MouseEvent) => {
-      // Abaikan klik tombol aksi end card
+      if (Date.now() - this.lastTouchEndAt < 450) return;
       const target = e.target as HTMLElement;
       if (target.closest('button')) return;
       this.toggleHud();
     });
 
     const images = this.currentChapterData.images;
+    const fallbacks = this.currentChapterData.imageFallbacks || [];
+    const srcName = this.currentChapterData.source || this.currentOptions?.source;
+    const noRef = Boolean(this.currentChapterData.noReferer);
     images.forEach((imgUrl, index) => {
       const pageNum = index + 1;
       const wrapper = document.createElement('div');
@@ -262,33 +406,7 @@ class ComicReaderController {
       wrapper.setAttribute('data-chapter-num', this.currentChapterData?.number || this.currentOptions?.chapterNum || '1');
       wrapper.setAttribute('data-chapter-page', String(pageNum));
 
-      const img = document.createElement('img');
-      img.className = 'comic-sheet-img';
-      img.alt = `Halaman ${pageNum}`;
-      img.loading = index < 3 ? 'eager' : 'lazy';
-      img.src = imgUrl;
-
-      // Error handler untuk link gambar gagal muat
-      img.onerror = () => {
-        img.style.display = 'none';
-        const errBox = document.createElement('div');
-        errBox.className = 'comic-img-error-box';
-        errBox.style.cssText = 'padding: 40px 16px; background: #1a1a1a; color: #888; text-align: center; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px; margin: 8px 0;';
-        errBox.innerHTML = `
-          <div style="font-size: 24px; margin-bottom: 8px;">🖼️</div>
-          <div style="font-size: 13px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${pageNum}</div>
-          <button style="padding: 6px 16px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 12px; cursor: pointer;">Muat Ulang Halaman</button>
-        `;
-        errBox.querySelector('button')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          errBox.remove();
-          img.style.display = '';
-          const sep = imgUrl.includes('?') ? '&' : '?';
-          img.src = `${imgUrl}${sep}_t=${Date.now()}`;
-        });
-        wrapper.appendChild(errBox);
-      };
-
+      const img = this.createPageImg(imgUrl, fallbacks[index], pageNum, 'comic-sheet-img', srcName, wrapper, index < 3, noRef);
       wrapper.appendChild(img);
       container.appendChild(wrapper);
     });
@@ -378,6 +496,9 @@ class ComicReaderController {
 
         const startIdx = this.totalPages;
         const newWrappers: HTMLElement[] = [];
+        const nextFallbacks = nextData.imageFallbacks || [];
+        const nextSrc = nextData.source || this.currentOptions?.source;
+        const nextNoRef = Boolean(nextData.noReferer);
 
         nextData.images.forEach((imgUrl, index) => {
           const globalPageNum = startIdx + index + 1;
@@ -390,31 +511,7 @@ class ComicReaderController {
           wrapper.setAttribute('data-chapter-num', nextData.number || nextMeta.number || '');
           wrapper.setAttribute('data-chapter-page', String(chapterPageNum));
 
-          const img = document.createElement('img');
-          img.className = 'comic-sheet-img';
-          img.alt = `Halaman ${chapterPageNum}`;
-          img.loading = 'lazy';
-          img.src = imgUrl;
-          img.onerror = () => {
-            img.style.display = 'none';
-            const errBox = document.createElement('div');
-            errBox.className = 'comic-img-error-box';
-            errBox.style.cssText = 'padding: 40px 16px; background: #1a1a1a; color: #888; text-align: center; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px; margin: 8px 0;';
-            errBox.innerHTML = `
-              <div style="font-size: 24px; margin-bottom: 8px;">🖼️</div>
-              <div style="font-size: 13px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${chapterPageNum}</div>
-              <button style="padding: 6px 16px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 12px; cursor: pointer;">Muat Ulang Halaman</button>
-            `;
-            errBox.querySelector('button')?.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              errBox.remove();
-              img.style.display = '';
-              const sep = imgUrl.includes('?') ? '&' : '?';
-              img.src = `${imgUrl}${sep}_t=${Date.now()}`;
-            });
-            wrapper.appendChild(errBox);
-          };
-
+          const img = this.createPageImg(imgUrl, nextFallbacks[index], chapterPageNum, 'comic-sheet-img', nextSrc, wrapper, false, nextNoRef);
           wrapper.appendChild(img);
           if (endCard) {
             container.insertBefore(wrapper, endCard);
@@ -502,28 +599,17 @@ class ComicReaderController {
     slide.id = 'manga-current-slide';
 
     const currentImgUrl = this.currentChapterData.images[this.currentPageIndex - 1] || this.currentChapterData.images[0];
-    const img = document.createElement('img');
-    img.className = 'manga-page-img';
-    img.src = currentImgUrl;
-    img.alt = `Halaman ${this.currentPageIndex}`;
-    img.onerror = () => {
-      img.style.display = 'none';
-      const errBox = document.createElement('div');
-      errBox.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; height:60vh; color:#888; text-align:center;';
-      errBox.innerHTML = `
-        <div style="font-size: 32px; margin-bottom: 8px;">🖼️</div>
-        <div style="font-size: 14px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${this.currentPageIndex}</div>
-        <button style="padding: 8px 18px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 13px; cursor: pointer;">Coba Lagi</button>
-      `;
-      errBox.querySelector('button')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        errBox.remove();
-        img.style.display = '';
-        const sep = currentImgUrl.includes('?') ? '&' : '?';
-        img.src = `${currentImgUrl}${sep}_t=${Date.now()}`;
-      });
-      slide.appendChild(errBox);
-    };
+    const currentFb = this.currentChapterData.imageFallbacks?.[this.currentPageIndex - 1];
+    const img = this.createPageImg(
+      currentImgUrl,
+      currentFb,
+      this.currentPageIndex,
+      'manga-page-img',
+      this.currentChapterData.source || this.currentOptions?.source,
+      slide,
+      true,
+      Boolean(this.currentChapterData.noReferer),
+    );
 
     slide.appendChild(img);
     viewport.appendChild(slide);
@@ -542,6 +628,7 @@ class ComicReaderController {
     leftZone.className = 'tap-zone-left';
     leftZone.setAttribute('aria-label', 'Halaman Sebelumnya');
     leftZone.addEventListener('click', (e: MouseEvent) => {
+      if (Date.now() - this.lastTouchEndAt < 450 || this.zoomScale > 1.05) return;
       e.stopPropagation();
       this.prevPage();
       this.showTapHint('left', '«');
@@ -551,6 +638,7 @@ class ComicReaderController {
     centerZone.className = 'tap-zone-center';
     centerZone.setAttribute('aria-label', 'Tampilkan Menu');
     centerZone.addEventListener('click', (e: MouseEvent) => {
+      if (Date.now() - this.lastTouchEndAt < 450) return;
       e.stopPropagation();
       this.toggleHud();
     });
@@ -559,6 +647,7 @@ class ComicReaderController {
     rightZone.className = 'tap-zone-right';
     rightZone.setAttribute('aria-label', 'Halaman Selanjutnya');
     rightZone.addEventListener('click', (e: MouseEvent) => {
+      if (Date.now() - this.lastTouchEndAt < 450 || this.zoomScale > 1.05) return;
       e.stopPropagation();
       this.nextPage();
       this.showTapHint('right', '»');
@@ -585,20 +674,313 @@ class ComicReaderController {
     }, { passive: true });
 
     element.addEventListener('touchend', (e: TouchEvent) => {
+      if (this.zoomScale > 1.05 || e.touches.length > 0 || e.changedTouches.length !== 1) return;
       const endX = e.changedTouches[0].clientX;
       const endY = e.changedTouches[0].clientY;
       const deltaX = endX - startX;
       const deltaY = endY - startY;
 
-      // Geser horizontal dominan
-      if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      // Geser horizontal dominan (hanya saat zoom normal 1.0x)
+      if (Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) {
         if (deltaX < 0) {
-          // Swipe kiri: halaman selanjutnya
           this.nextPage();
         } else {
-          // Swipe kanan: halaman sebelumnya
           this.prevPage();
         }
+      }
+    }, { passive: true });
+  }
+
+  public resetZoom(): void {
+    this.zoomScale = 1;
+    this.panX = 0;
+    this.panY = 0;
+    if (this.contentArea) {
+      this.contentArea.classList.remove('zoomed');
+    }
+    if (this.webtoonScrollContainer) {
+      this.webtoonScrollContainer.style.width = '';
+      this.webtoonScrollContainer.style.maxWidth = '';
+      this.webtoonScrollContainer.style.transform = '';
+      this.webtoonScrollContainer.style.transformOrigin = '';
+    }
+    const slide = document.getElementById('manga-current-slide');
+    if (slide) {
+      slide.classList.remove('panning');
+      slide.style.transform = '';
+    }
+    this.updateZoomIndicator();
+  }
+
+  private updateZoomIndicator(): void {
+    const pct = `${Math.round(this.zoomScale * 100)}%`;
+    if (this.zoomBtn) {
+      this.zoomBtn.textContent = pct;
+    }
+    if (this.zoomResetBtn) {
+      this.zoomResetBtn.textContent = pct;
+    }
+    if (this.zoomControlsEl) {
+      if (this.isHudVisible || this.zoomScale > 1.04) {
+        this.zoomControlsEl.classList.remove('hud-hidden');
+      } else {
+        this.zoomControlsEl.classList.add('hud-hidden');
+      }
+    }
+  }
+
+  private clampMangaPan(slide: HTMLElement, scale: number): void {
+    const maxX = Math.max(0, ((scale - 1) * slide.clientWidth) / 2);
+    const maxY = Math.max(0, ((scale - 1) * slide.clientHeight) / 2);
+    this.panX = Math.max(-maxX, Math.min(maxX, this.panX));
+    this.panY = Math.max(-maxY, Math.min(maxY, this.panY));
+  }
+
+  public setZoom(targetScale: number, focalClientX?: number, focalClientY?: number): void {
+    const nextScale = Math.max(1, Math.min(3.5, targetScale));
+    const finalScale = nextScale < 1.04 ? 1 : Number(nextScale.toFixed(2));
+    const prevScale = this.zoomScale;
+
+    if (this.mode === 'webtoon' && this.webtoonScrollContainer && this.contentArea) {
+      const rect = this.contentArea.getBoundingClientRect();
+      const fx = (focalClientX ?? rect.left + rect.width / 2) - rect.left;
+      const fy = (focalClientY ?? rect.top + rect.height / 2) - rect.top;
+      const docX = this.contentArea.scrollLeft + fx;
+      const docY = this.contentArea.scrollTop + fy;
+
+      this.zoomScale = finalScale;
+      this.webtoonScrollContainer.style.transform = '';
+      this.webtoonScrollContainer.style.transformOrigin = '';
+
+      if (finalScale <= 1.02) {
+        this.contentArea.classList.remove('zoomed');
+        this.webtoonScrollContainer.style.width = '';
+        this.webtoonScrollContainer.style.maxWidth = '';
+      } else {
+        this.contentArea.classList.add('zoomed');
+        this.webtoonScrollContainer.style.width = `${Math.round(finalScale * 1000) / 10}%`;
+        this.webtoonScrollContainer.style.maxWidth = `${Math.round(820 * finalScale)}px`;
+      }
+
+      const ratio = prevScale > 0 ? finalScale / prevScale : 1;
+      this.contentArea.scrollLeft = Math.max(0, docX * ratio - fx);
+      this.contentArea.scrollTop = Math.max(0, docY * ratio - fy);
+      this.updateZoomIndicator();
+      return;
+    }
+
+    const slide = document.getElementById('manga-current-slide');
+    this.zoomScale = finalScale;
+    if (slide) {
+      if (finalScale <= 1.02) {
+        this.panX = 0;
+        this.panY = 0;
+        this.contentArea?.classList.remove('zoomed');
+        slide.style.transform = '';
+      } else {
+        this.contentArea?.classList.add('zoomed');
+        if (focalClientX !== undefined && focalClientY !== undefined && prevScale <= 1.02) {
+          const rect = slide.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          this.panX = (cx - focalClientX) * (finalScale - 1);
+          this.panY = (cy - focalClientY) * (finalScale - 1);
+        } else if (prevScale > 0) {
+          const ratio = finalScale / prevScale;
+          this.panX *= ratio;
+          this.panY *= ratio;
+        }
+        this.clampMangaPan(slide, finalScale);
+        slide.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${finalScale})`;
+      }
+    }
+    this.updateZoomIndicator();
+  }
+
+  private attachZoomGestures(): void {
+    const area = this.contentArea;
+    if (!area) return;
+
+    let isPinching = false;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchScalePreview = 1;
+    let pinchMidX = 0;
+    let pinchMidY = 0;
+    let webtoonPinchOriginX = 0;
+    let webtoonPinchOriginY = 0;
+
+    let isPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let touchMoved = false;
+    let touchStartTime = 0;
+    let singleStartX = 0;
+    let singleStartY = 0;
+
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let pendingTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const getTouchDistance = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    area.addEventListener('touchstart', (e: TouchEvent) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+
+      if (e.touches.length === 2) {
+        if (pendingTapTimer) {
+          clearTimeout(pendingTapTimer);
+          pendingTapTimer = null;
+        }
+        isPinching = true;
+        isPanning = false;
+        pinchStartDist = Math.max(10, getTouchDistance(e.touches[0], e.touches[1]));
+        pinchStartScale = this.zoomScale;
+        pinchScalePreview = this.zoomScale;
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+
+        if (this.mode === 'webtoon' && this.webtoonScrollContainer) {
+          const wRect = this.webtoonScrollContainer.getBoundingClientRect();
+          webtoonPinchOriginX = Math.max(0, (pinchMidX - wRect.left) / Math.max(1, this.zoomScale));
+          webtoonPinchOriginY = Math.max(0, (pinchMidY - wRect.top) / Math.max(1, this.zoomScale));
+          this.webtoonScrollContainer.style.transformOrigin = `${webtoonPinchOriginX}px ${webtoonPinchOriginY}px`;
+        }
+        const slide = document.getElementById('manga-current-slide');
+        slide?.classList.add('panning');
+        return;
+      }
+
+      if (e.touches.length === 1 && !isPinching) {
+        touchStartTime = Date.now();
+        touchMoved = false;
+        singleStartX = e.touches[0].clientX;
+        singleStartY = e.touches[0].clientY;
+
+        if (this.mode === 'manga' && this.zoomScale > 1.04) {
+          isPanning = true;
+          panStartX = singleStartX;
+          panStartY = singleStartY;
+          startPanX = this.panX;
+          startPanY = this.panY;
+          document.getElementById('manga-current-slide')?.classList.add('panning');
+        }
+      }
+    }, { passive: true });
+
+    area.addEventListener('touchmove', (e: TouchEvent) => {
+      if (isPinching && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        const nextScale = Math.max(1, Math.min(3.5, pinchStartScale * (dist / pinchStartDist)));
+        pinchScalePreview = nextScale;
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+
+        if (this.mode === 'webtoon' && this.webtoonScrollContainer) {
+          const tempRatio = nextScale / Math.max(1, pinchStartScale);
+          this.webtoonScrollContainer.style.transform = `scale(${tempRatio})`;
+          if (this.zoomBtn) this.zoomBtn.textContent = `${Math.round(nextScale * 100)}%`;
+          if (this.zoomResetBtn) this.zoomResetBtn.textContent = `${Math.round(nextScale * 100)}%`;
+        } else {
+          const slide = document.getElementById('manga-current-slide');
+          if (slide) {
+            this.zoomScale = Number(nextScale.toFixed(2));
+            this.clampMangaPan(slide, this.zoomScale);
+            slide.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoomScale})`;
+            this.updateZoomIndicator();
+          }
+        }
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const dx = e.touches[0].clientX - singleStartX;
+        const dy = e.touches[0].clientY - singleStartY;
+        if (Math.hypot(dx, dy) > 8) {
+          touchMoved = true;
+        }
+        if (isPanning && this.mode === 'manga' && this.zoomScale > 1.04) {
+          e.preventDefault();
+          const slide = document.getElementById('manga-current-slide');
+          if (slide) {
+            this.panX = startPanX + (e.touches[0].clientX - panStartX);
+            this.panY = startPanY + (e.touches[0].clientY - panStartY);
+            this.clampMangaPan(slide, this.zoomScale);
+            slide.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoomScale})`;
+          }
+        }
+      }
+    }, { passive: false });
+
+    area.addEventListener('touchend', (e: TouchEvent) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+      this.lastTouchEndAt = Date.now();
+
+      if (isPinching) {
+        if (e.touches.length < 2) {
+          isPinching = false;
+          document.getElementById('manga-current-slide')?.classList.remove('panning');
+          this.setZoom(pinchScalePreview, pinchMidX, pinchMidY);
+          this.resetHudTimer();
+        }
+        return;
+      }
+
+      if (isPanning) {
+        isPanning = false;
+        document.getElementById('manga-current-slide')?.classList.remove('panning');
+      }
+
+      // Single-tap / Double-tap handling (only when not dragged and lifted all fingers)
+      if (e.touches.length === 0 && !touchMoved && Date.now() - touchStartTime < 280 && e.changedTouches.length === 1) {
+        const tapX = e.changedTouches[0].clientX;
+        const tapY = e.changedTouches[0].clientY;
+        const now = Date.now();
+
+        if (now - lastTapTime < 280 && Math.hypot(tapX - lastTapX, tapY - lastTapY) < 36) {
+          if (pendingTapTimer) {
+            clearTimeout(pendingTapTimer);
+            pendingTapTimer = null;
+          }
+          lastTapTime = 0;
+          if (this.zoomScale > 1.15) {
+            this.setZoom(1.0, tapX, tapY);
+          } else {
+            this.setZoom(2.2, tapX, tapY);
+          }
+          this.resetHudTimer();
+          return;
+        }
+
+        lastTapTime = now;
+        lastTapX = tapX;
+        lastTapY = tapY;
+        const tapMode = this.mode;
+        pendingTapTimer = setTimeout(() => {
+          pendingTapTimer = null;
+          if (tapMode === 'webtoon') {
+            this.toggleHud();
+          } else if (this.zoomScale > 1.05) {
+            this.toggleHud();
+          } else {
+            const rect = area.getBoundingClientRect();
+            const relX = (tapX - rect.left) / Math.max(1, rect.width);
+            if (relX < 0.3) {
+              this.prevPage();
+              this.showTapHint('left', '«');
+            } else if (relX > 0.7) {
+              this.nextPage();
+              this.showTapHint('right', '»');
+            } else {
+              this.toggleHud();
+            }
+          }
+        }, 235);
       }
     }, { passive: true });
   }
@@ -618,6 +1000,7 @@ class ComicReaderController {
 
     if (this.currentPageIndex < this.totalPages) {
       this.currentPageIndex++;
+      this.resetZoom();
       this.updateMangaSlide();
       this.updatePageIndicator();
       this.persistProgress();
@@ -630,6 +1013,7 @@ class ComicReaderController {
   public prevPage(): void {
     if (this.currentPageIndex > 1) {
       this.currentPageIndex--;
+      this.resetZoom();
       this.updateMangaSlide();
       this.updatePageIndicator();
       this.persistProgress();
@@ -643,30 +1027,19 @@ class ComicReaderController {
     if (!slide || !this.currentChapterData) return;
 
     const currentImgUrl = this.currentChapterData.images[this.currentPageIndex - 1];
+    const currentFb = this.currentChapterData.imageFallbacks?.[this.currentPageIndex - 1];
     slide.innerHTML = '';
 
-    const img = document.createElement('img');
-    img.className = 'manga-page-img';
-    img.src = currentImgUrl;
-    img.alt = `Halaman ${this.currentPageIndex}`;
-    img.onerror = () => {
-      img.style.display = 'none';
-      const errBox = document.createElement('div');
-      errBox.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; height:60vh; color:#888; text-align:center;';
-      errBox.innerHTML = `
-        <div style="font-size: 32px; margin-bottom: 8px;">🖼️</div>
-        <div style="font-size: 14px; margin-bottom: 12px; color: #aaa;">Gagal memuat lembar ke-${this.currentPageIndex}</div>
-        <button style="padding: 8px 18px; background: #333; color: #fff; border: 1px solid #555; border-radius: 14px; font-size: 13px; cursor: pointer;">Coba Lagi</button>
-      `;
-      errBox.querySelector('button')?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        errBox.remove();
-        img.style.display = '';
-        const sep = currentImgUrl.includes('?') ? '&' : '?';
-        img.src = `${currentImgUrl}${sep}_t=${Date.now()}`;
-      });
-      slide.appendChild(errBox);
-    };
+    const img = this.createPageImg(
+      currentImgUrl,
+      currentFb,
+      this.currentPageIndex,
+      'manga-page-img',
+      this.currentChapterData.source || this.currentOptions?.source,
+      slide,
+      true,
+      Boolean(this.currentChapterData.noReferer),
+    );
 
     slide.appendChild(img);
   }
@@ -823,6 +1196,7 @@ class ComicReaderController {
     const bottomBar = this.container?.querySelector('.reader-bottom-bar');
     topBar?.classList.remove('hud-hidden');
     bottomBar?.classList.remove('hud-hidden');
+    this.zoomControlsEl?.classList.remove('hud-hidden');
     this.resetHudTimer();
   }
 
@@ -832,6 +1206,9 @@ class ComicReaderController {
     const bottomBar = this.container?.querySelector('.reader-bottom-bar');
     topBar?.classList.add('hud-hidden');
     bottomBar?.classList.add('hud-hidden');
+    if (this.zoomScale <= 1.04) {
+      this.zoomControlsEl?.classList.add('hud-hidden');
+    }
     this.clearHudTimer();
   }
 

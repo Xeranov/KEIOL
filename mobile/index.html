@@ -18,7 +18,7 @@
   <header id="top-bar" class="top-bar">
     <div class="top-bar-left">
       <div class="brand-logo">KEIOL</div>
-      <div id="tab-title" class="tab-title">Anime &amp; Donghua</div>
+      <div id="tab-title" class="tab-title">Film &amp; Serial</div>
     </div>
     <div class="top-bar-right">
       <button id="btn-search-toggle" class="icon-btn" aria-label="Cari">
@@ -41,11 +41,11 @@
 
   <!-- Main Scrollable Views Container -->
   <main id="app-view-container" class="app-view-container">
-    <!-- View 1: Anime & Donghua -->
-    <section id="view-anime" class="app-view active"></section>
+    <!-- View 1: Film & Series -->
+    <section id="view-film" class="app-view active"></section>
 
-    <!-- View 2: Film & Series -->
-    <section id="view-film" class="app-view hidden"></section>
+    <!-- View 2: Anime & Donghua -->
+    <section id="view-anime" class="app-view hidden"></section>
 
     <!-- View 3: Komik -->
     <section id="view-komik" class="app-view hidden"></section>
@@ -56,15 +56,7 @@
 
   <!-- Bottom Navigation Bar -->
   <nav id="bottom-nav" class="bottom-nav">
-    <button class="nav-item active" data-tab="anime">
-      <div class="nav-icon">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="5 3 19 12 5 21 5 3"></polygon>
-        </svg>
-      </div>
-      <span class="nav-label">Anime</span>
-    </button>
-    <button class="nav-item" data-tab="film">
+    <button class="nav-item active" data-tab="film">
       <div class="nav-icon">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
@@ -78,6 +70,14 @@
         </svg>
       </div>
       <span class="nav-label">Film &amp; Serial</span>
+    </button>
+    <button class="nav-item" data-tab="anime">
+      <div class="nav-icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+      </div>
+      <span class="nav-label">Anime</span>
     </button>
     <button class="nav-item" data-tab="komik">
       <div class="nav-icon">
@@ -143,7 +143,7 @@
     <!-- Dedicated Player Loading Screen with Progress Bar & Percentage -->
     <div id="player-loading-overlay" class="player-loading-overlay hidden">
       <div class="player-loading-box">
-        <div class="player-loading-spinner"></div>
+        <div id="player-loading-spinner" class="player-loading-spinner"></div>
         <div id="player-loading-title" class="player-loading-title">Memuat Tayangan...</div>
         <div class="player-loading-bar-wrap">
           <div id="player-loading-bar-fill" class="player-loading-bar-fill" style="width: 15%;"></div>
@@ -151,6 +151,10 @@
         <div class="player-loading-meta-row">
           <span id="player-loading-status" class="player-loading-status">Menghubungkan ke siaran...</span>
           <span id="player-loading-percent" class="player-loading-percent">15%</span>
+        </div>
+        <div id="player-loading-actions" class="hidden" style="display: flex; gap: 10px; justify-content: center; margin-top: 14px;">
+          <button id="btn-loading-switch-server" class="action-btn secondary hidden" style="min-height: 44px; padding: 0 16px;">Ganti Server</button>
+          <button id="btn-loading-close" class="action-btn primary" style="min-height: 44px; padding: 0 18px;">Tutup</button>
         </div>
       </div>
     </div>
@@ -268,9 +272,10 @@
             </div>
           </div>
 
-          <!-- Right Controls (Skip 85s, CC, Settings, Fit, Fullscreen) -->
+          <!-- Right Controls (Server, Skip Intro, CC, Settings, Fit, Fullscreen) -->
           <div class="bottom-right-controls">
-            <button id="btn-skip-85s" class="text-pill-btn skip-85-pill" aria-label="Lewati 85 Detik">+85s</button>
+            <button id="btn-player-server" class="text-pill-btn hidden" aria-label="Pilih Server" title="Pilih Server">Server</button>
+            <button id="btn-skip-85s" class="text-pill-btn skip-85-pill" aria-label="Lewati Intro">+85s</button>
             <button id="btn-bottom-subtitles" class="icon-btn bottom-icon-btn" aria-label="Subtitle (CC)">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="5" width="18" height="14" rx="2" ry="2"></rect>
@@ -323,10 +328,16 @@
         <div id="reader-chapter" class="reader-chapter">Chapter 1</div>
       </div>
       <div class="reader-actions">
+        <button id="btn-reader-zoom" class="text-pill-btn reader-zoom-pill" aria-label="Atur Zoom Komik">100%</button>
         <button id="btn-reader-mode" class="text-pill-btn">Webtoon</button>
       </div>
     </div>
     <div id="reader-content" class="reader-content webtoon-mode"></div>
+    <div id="reader-zoom-controls" class="reader-zoom-controls" aria-label="Kontrol Zoom Komik">
+      <button id="btn-zoom-out" class="zoom-ctrl-btn" aria-label="Perkecil">-</button>
+      <button id="btn-zoom-reset" class="zoom-ctrl-reset" aria-label="Reset Zoom">100%</button>
+      <button id="btn-zoom-in" class="zoom-ctrl-btn" aria-label="Perbesar">+</button>
+    </div>
     <div class="reader-bottom-bar">
       <button id="btn-reader-prev" class="action-btn secondary">Prev Ch</button>
       <span id="reader-page-indicator" class="reader-page-indicator">1 / 1</span>

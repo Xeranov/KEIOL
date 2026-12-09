@@ -115,10 +115,11 @@ export function renderCarouselSkeleton(
 function renderCardHtml(item: MediaItem, cardType: 'poster' | 'backdrop' | 'continue'): string {
   if (cardType === 'continue') {
     const progressPercent = Math.min(Math.max(item.progress || 35, 5), 100);
-    const thumbImg = item.backdropUrl || item.posterUrl;
+    const thumbImg = item.backdropUrl || item.backdrop || item.poster || item.posterUrl || '';
+    const cardId = item.id || item.slug || item.url || '';
 
     return `
-      <div class="media-card-continue" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
+      <div class="media-card-continue" data-id="${escapeHtml(cardId)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
         <div class="continue-thumb-wrapper">
           <img class="continue-thumb-img" src="${escapeHtml(thumbImg)}" alt="${escapeHtml(item.title)}" loading="lazy" />
           <div class="continue-play-overlay">

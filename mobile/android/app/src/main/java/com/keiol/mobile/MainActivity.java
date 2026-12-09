@@ -4,6 +4,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.WindowManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -14,7 +16,26 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        try {
+            registerPlugin(KeiolBridgePlugin.class);
+        } catch (Throwable t) {
+            Log.e(TAG, "KeiolBridgePlugin registration error: " + t.getMessage(), t);
+        }
         super.onCreate(savedInstanceState);
+        try {
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                WebSettings ws = this.bridge.getWebView().getSettings();
+                ws.setMediaPlaybackRequiresUserGesture(false);
+                ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "WebView media settings notice: " + t.getMessage());
+        }
+        try {
+            LocalMediaServer.getInstance().setContext(getApplicationContext());
+        } catch (Throwable t) {
+            Log.e(TAG, "LocalMediaServer context init error: " + t.getMessage(), t);
+        }
 
         // 1. Allow drawing edge-to-edge into punch-hole and display cutout areas without letterboxing
         try {

@@ -1,12 +1,12 @@
 /**
  * Download Manager Service for KEIOL Mobile
- * Manages background and offline downloads of videos and comic chapters
- * using @capacitor/filesystem with storage tracking and progress observation.
+ * Manages real offline downloads of videos (Direct MP4 & HLS .m3u8) and comic chapters
+ * via native KeiolBridge / LocalMediaServer with real StatFs storage tracking.
  */
 
-import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
-import { DownloadItem, DownloadStatus, MediaItem, Episode, ComicItem, ComicChapter } from '../types';
+import { keiolBridge, getLocalServerPortSync } from './keiolBridge';
+import { DownloadItem, MediaItem, Episode, ComicItem, ComicChapter } from '../types';
 
 const DOWNLOADS_METADATA_KEY = 'keiol_downloads_metadata_v1';
 const BASE_DOWNLOAD_DIR = 'keiol_downloads';
@@ -15,14 +15,39 @@ class DownloadManager {
   private downloads: Map<string, DownloadItem> = new Map();
   private abortControllers: Map<string, AbortController> = new Map();
   private progressCallbacks: Map<string, (progress: number) => void> = new Map();
+  private bridgeListenerInitialized = false;
 
   constructor() {
     this.loadPersistedMetadata();
+    this.initBridgeProgressListener();
   }
 
-  // -------------------------------------------------------------
-  // 1. Persistence & Metadata
-  // -------------------------------------------------------------
+  private initBridgeProgressListener(): void {
+    if (this.bridgeListenerInitialized || !Capacitor.isNativePlatform()) return;
+    this.bridgeListenerInitialized = true;
+    keiolBridge
+      .addProgressListener((data) => {
+        const item = this.downloads.get(data.id);
+        if (!item) return;
+        item.progress = data.progress;
+        item.downloadedBytes = data.downloadedBytes;
+        if (data.totalBytes > 0) {
+          item.totalBytes = data.totalBytes;
+        }
+        this.notifyProgress(item.id, item.progress);
+        this.savePersistedMetadata();
+        this.dispatchUpdated();
+      })
+      .catch(() => {});
+  }
+
+  private dispatchUpdated(): void {
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('keiol-downloads-updated'));
+      }
+    } catch (_) {}
+  }
 
   private loadPersistedMetadata(): void {
     try {
@@ -30,66 +55,30 @@ class DownloadManager {
         const stored = window.localStorage.getItem(DOWNLOADS_METADATA_KEY);
         if (stored) {
           const list: DownloadItem[] = JSON.parse(stored);
-          if (Array.isArray(list) && list.length > 0) {
-            list.forEach(item => {
-              // Reset any dangling 'downloading' status to 'paused' on app restart
-              if (item.status === 'downloading') {
+          if (Array.isArray(list)) {
+            let removedLegacyMock = false;
+            list.forEach((item) => {
+              // Purge legacy seeded mock items if present
+              if (
+                item.id === 'dl-video-sl-ep1' ||
+                item.id === 'dl-comic-solo-ch1' ||
+                (item.remoteUrl && item.remoteUrl.includes('BigBuckBunny.mp4'))
+              ) {
+                removedLegacyMock = true;
+                return;
+              }
+              if (item.status === 'downloading' || item.status === 'pending') {
                 item.status = 'paused';
               }
               this.downloads.set(item.id, item);
             });
-            return;
+            if (removedLegacyMock) {
+              this.savePersistedMetadata();
+            }
           }
         }
       }
     } catch (_) {}
-
-    // Seed default offline downloads if empty
-    this.seedDefaultDownloads();
-  }
-
-  private seedDefaultDownloads(): void {
-    const sampleVideo: DownloadItem = {
-      id: 'dl-video-sl-ep1',
-      mediaId: 'solo-leveling',
-      title: 'Solo Leveling: Arise',
-      subTitle: 'Episode 1: Aku Terbiasa Menjadi yang Terlemah',
-      poster: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop&q=80',
-      localPath: `${BASE_DOWNLOAD_DIR}/videos/solo_leveling_ep1.mp4`,
-      remoteUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-      status: 'completed',
-      progress: 100,
-      totalBytes: 245 * 1024 * 1024,
-      downloadedBytes: 245 * 1024 * 1024,
-      createdAt: Date.now() - 3600000 * 24,
-      mediaType: 'video',
-      fileType: 'mp4'
-    };
-
-    const sampleComic: DownloadItem = {
-      id: 'dl-comic-solo-ch1',
-      mediaId: 'solo-leveling',
-      title: 'Solo Leveling',
-      subTitle: 'Chapter 1: Kebangkitan Hunter Terlemah',
-      poster: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=500&auto=format&fit=crop&q=80',
-      localPath: `${BASE_DOWNLOAD_DIR}/comics/solo_leveling_ch1`,
-      remoteUrl: 'https://bacakomik.my/solo-leveling-chapter-1/',
-      status: 'completed',
-      progress: 100,
-      totalBytes: 38 * 1024 * 1024,
-      downloadedBytes: 38 * 1024 * 1024,
-      createdAt: Date.now() - 3600000 * 12,
-      mediaType: 'comic',
-      pages: [
-        'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=900&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=900&auto=format&fit=crop&q=80',
-        'https://images.unsplash.com/photo-1563089145-599997674d42?w=900&auto=format&fit=crop&q=80'
-      ]
-    };
-
-    this.downloads.set(sampleVideo.id, sampleVideo);
-    this.downloads.set(sampleComic.id, sampleComic);
-    this.savePersistedMetadata();
   }
 
   private savePersistedMetadata(): void {
@@ -118,75 +107,127 @@ class DownloadManager {
   public formatBytes(bytes: number): string {
     if (!bytes || bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
+    const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
-  public getStorageUsage(): {
+  public async getStorageUsage(): Promise<{
     freeBytes: number;
     usedBytes: number;
+    systemBytes: number;
     totalBytes: number;
     usedPercent: number;
+    systemPercent: number;
     freePercent: number;
     freeFormatted: string;
     usedFormatted: string;
+    systemFormatted: string;
     totalFormatted: string;
     videoFormatted: string;
     comicFormatted: string;
-    appDataFormatted: string;
-  } {
+    cacheFormatted: string;
+  }> {
     let videoBytes = 0;
     let comicBytes = 0;
-    this.downloads.forEach(d => {
+    this.downloads.forEach((d) => {
       const b = d.downloadedBytes || d.totalBytes || 0;
       if (d.mediaType === 'video') videoBytes += b;
       else if (d.mediaType === 'comic') comicBytes += b;
     });
 
-    const appDataBytes = 45 * 1024 * 1024;
-    const usedBytes = videoBytes + comicBytes + appDataBytes;
-    const totalBytes = 64 * 1024 * 1024 * 1024;
-    const freeBytes = Math.max(0, totalBytes - usedBytes);
-    const usedPercent = Math.min(100, Math.round((usedBytes / totalBytes) * 100));
-    const freePercent = Math.max(0, 100 - usedPercent);
+    const nativeStats = await keiolBridge.getStorageStats().catch(() => null);
+    if (nativeStats && nativeStats.totalBytes > 0) {
+      const realVideo = Math.max(videoBytes, nativeStats.videoBytes || 0);
+      const realComic = Math.max(comicBytes, nativeStats.comicBytes || 0);
+      const usedBytes = realVideo + realComic;
+      const totalBytes = nativeStats.totalBytes;
+      const freeBytes = nativeStats.freeBytes;
+      const systemBytes = Math.max(0, totalBytes - freeBytes - usedBytes);
+      const usedPercent = Math.min(100, Math.round((usedBytes / totalBytes) * 100));
+      const systemPercent = Math.min(100 - usedPercent, Math.round((systemBytes / totalBytes) * 100));
+      const freePercent = Math.max(0, 100 - usedPercent - systemPercent);
+
+      return {
+        freeBytes,
+        usedBytes,
+        systemBytes,
+        totalBytes,
+        usedPercent,
+        systemPercent,
+        freePercent,
+        freeFormatted: this.formatBytes(freeBytes),
+        usedFormatted: this.formatBytes(usedBytes),
+        systemFormatted: this.formatBytes(systemBytes),
+        totalFormatted: this.formatBytes(totalBytes),
+        videoFormatted: this.formatBytes(realVideo),
+        comicFormatted: this.formatBytes(realComic),
+        cacheFormatted: this.formatBytes(nativeStats.cacheBytes || 0),
+      };
+    }
+
+    const avail = await this.checkStorageAvailable();
+    const totalBytes = Math.max(avail.total, videoBytes + comicBytes + avail.free);
+    const freeBytes = avail.free;
+    const usedBytes = videoBytes + comicBytes;
+    const systemBytes = Math.max(0, totalBytes - freeBytes - usedBytes);
+    const usedPercent = totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
+    const systemPercent = totalBytes > 0 ? Math.min(100 - usedPercent, Math.round((systemBytes / totalBytes) * 100)) : 0;
 
     return {
       freeBytes,
       usedBytes,
+      systemBytes,
       totalBytes,
       usedPercent,
-      freePercent,
+      systemPercent,
+      freePercent: Math.max(0, 100 - usedPercent - systemPercent),
       freeFormatted: this.formatBytes(freeBytes),
       usedFormatted: this.formatBytes(usedBytes),
+      systemFormatted: this.formatBytes(systemBytes),
       totalFormatted: this.formatBytes(totalBytes),
       videoFormatted: this.formatBytes(videoBytes),
       comicFormatted: this.formatBytes(comicBytes),
-      appDataFormatted: this.formatBytes(appDataBytes)
+      cacheFormatted: '0 B',
     };
   }
 
   // -------------------------------------------------------------
-  // 2. Video Downloading
+  // Video Downloading (MP4 & HLS .m3u8)
   // -------------------------------------------------------------
 
   public async downloadVideo(
     media: MediaItem,
     episode: Episode,
     streamUrl: string,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
+    headers?: { referer?: string; origin?: string },
   ): Promise<DownloadItem> {
     if (!streamUrl) throw new Error('URL streaming tidak tersedia untuk diunduh');
 
-    const downloadId = `video_${media.slug || 'media'}_ep_${episode.slug || episode.episodeNumber || Date.now()}`;
-    const cleanExt = streamUrl.includes('.mkv') ? 'mkv' : (streamUrl.includes('.m3u8') ? 'm3u8' : 'mp4');
-    const relativePath = `${BASE_DOWNLOAD_DIR}/videos/${downloadId}.${cleanExt}`;
+    const safeSlug = String(media.slug || media.id || 'media').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeEp = String(episode.slug || episode.episodeNumber || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const downloadId = `video_${safeSlug}_ep_${safeEp}`;
+    const isHls =
+      streamUrl.toLowerCase().includes('.m3u8') ||
+      streamUrl.includes('/hls/') ||
+      streamUrl.includes('majorplay');
+    const cleanExt = isHls
+      ? 'm3u8'
+      : streamUrl.includes('.mkv')
+        ? 'mkv'
+        : streamUrl.includes('.webm')
+          ? 'webm'
+          : 'mp4';
+    const relativePath = isHls
+      ? `${BASE_DOWNLOAD_DIR}/videos/${downloadId}/index.m3u8`
+      : `${BASE_DOWNLOAD_DIR}/videos/${downloadId}.${cleanExt}`;
 
     const downloadItem: DownloadItem = {
       id: downloadId,
-      mediaId: media.slug || media.url,
+      mediaId: media.slug || media.id || media.url || '',
       title: media.title,
       subTitle: episode.title || `Episode ${episode.episodeNumber || 1}`,
-      poster: media.poster,
+      poster: media.poster || media.posterUrl || '',
       localPath: relativePath,
       remoteUrl: streamUrl,
       status: 'pending',
@@ -195,65 +236,51 @@ class DownloadManager {
       downloadedBytes: 0,
       createdAt: Date.now(),
       mediaType: 'video',
-      fileType: cleanExt
+      fileType: cleanExt,
     };
 
     this.downloads.set(downloadId, downloadItem);
     this.savePersistedMetadata();
+    this.dispatchUpdated();
 
     if (onProgress) {
       this.progressCallbacks.set(downloadId, onProgress);
     }
 
-    this.executeVideoDownload(downloadItem);
+    this.executeVideoDownload(downloadItem, headers);
     return downloadItem;
   }
 
-  private async executeVideoDownload(item: DownloadItem): Promise<void> {
+  private async executeVideoDownload(
+    item: DownloadItem,
+    headers?: { referer?: string; origin?: string },
+  ): Promise<void> {
     item.status = 'downloading';
     this.savePersistedMetadata();
+    this.dispatchUpdated();
 
     const controller = new AbortController();
     this.abortControllers.set(item.id, controller);
 
     try {
       if (Capacitor.isNativePlatform()) {
-        // Native Capacitor Filesystem Download
-        let progressHandle: any = null;
-        try {
-          progressHandle = await Filesystem.addListener('progress', (status: any) => {
-            if (status.url === item.remoteUrl) {
-              const total = status.contentLength || status.bytesTotal || 0;
-              const current = status.bytes || status.bytesLoaded || 0;
-              if (total > 0) {
-                item.totalBytes = total;
-                item.downloadedBytes = current;
-                item.progress = Math.min(100, Math.round((current / total) * 100));
-                this.notifyProgress(item.id, item.progress);
-                this.savePersistedMetadata();
-              }
-            }
-          });
-
-          await Filesystem.downloadFile({
-            path: item.localPath,
-            directory: Directory.Data,
-            url: item.remoteUrl,
-            progress: true,
-            recursive: true
-          });
-
-          item.status = 'completed';
-          item.progress = 100;
-          this.notifyProgress(item.id, 100);
-          this.savePersistedMetadata();
-        } finally {
-          if (progressHandle && typeof progressHandle.remove === 'function') {
-            await progressHandle.remove();
-          }
-        }
+        const res = await keiolBridge.downloadVideo({
+          id: item.id,
+          url: item.remoteUrl,
+          relativePath: item.localPath,
+          referer: headers?.referer,
+          origin: headers?.origin,
+        });
+        item.localPath = res.localPath || item.localPath;
+        item.downloadedBytes = res.downloadedBytes;
+        item.totalBytes = res.totalBytes;
+        item.fileType = res.fileType || item.fileType;
+        item.status = 'completed';
+        item.progress = 100;
+        this.notifyProgress(item.id, 100);
+        this.savePersistedMetadata();
+        this.dispatchUpdated();
       } else {
-        // Browser / Web Fallback Download Simulation
         const res = await fetch(item.remoteUrl, { signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -264,7 +291,6 @@ class DownloadManager {
         if (res.body) {
           const reader = res.body.getReader();
           let received = 0;
-
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -275,30 +301,38 @@ class DownloadManager {
               this.notifyProgress(item.id, item.progress);
             }
           }
+          if (total === 0) item.totalBytes = received;
         }
 
         item.status = 'completed';
         item.progress = 100;
         this.notifyProgress(item.id, 100);
         this.savePersistedMetadata();
+        this.dispatchUpdated();
       }
     } catch (err: any) {
-      if (err.name === 'AbortError') {
+      const msg = String(err?.message || '');
+      if (err?.name === 'AbortError' || msg.includes('CANCELLED')) {
         item.status = 'paused';
       } else {
         item.status = 'failed';
       }
       this.savePersistedMetadata();
+      this.dispatchUpdated();
     } finally {
       this.abortControllers.delete(item.id);
     }
   }
 
+  // -------------------------------------------------------------
+  // Comic Chapter Downloading
+  // -------------------------------------------------------------
+
   public async downloadComic(
-    comic: { id?: string; slug: string; title: string; poster?: string },
+    comic: { id?: string; slug: string; title: string; poster?: string; source?: string },
     chapter: { number?: string; title: string; url: string; slug?: string },
     imageUrls: string[],
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
   ): Promise<DownloadItem> {
     const comicItem: ComicItem = {
       id: comic.id,
@@ -307,45 +341,46 @@ class DownloadManager {
       poster: comic.poster || '',
       url: '',
       type: 'Comic',
-      source: 'standard'
+      source: comic.source || 'standard',
     };
     const chapterItem: ComicChapter = {
       number: chapter.number || '1',
       title: chapter.title,
       url: chapter.url,
-      slug: chapter.slug || chapter.url
+      slug: chapter.slug || chapter.url,
     };
     return await this.downloadComicChapter(comicItem, chapterItem, imageUrls, onProgress);
   }
 
   public isDownloaded(mediaIdOrSlug: string, subTitleOrTitle?: string): boolean {
     const list = Array.from(this.downloads.values());
-    return list.some(item => {
+    return list.some((item) => {
+      if (item.status !== 'completed') return false;
       const matchMedia = item.mediaId === mediaIdOrSlug || item.id.includes(mediaIdOrSlug);
       if (!matchMedia) return false;
       if (subTitleOrTitle) {
-        return item.subTitle.toLowerCase().includes(subTitleOrTitle.toLowerCase()) ||
-               subTitleOrTitle.toLowerCase().includes(item.subTitle.toLowerCase());
+        return (
+          item.subTitle.toLowerCase().includes(subTitleOrTitle.toLowerCase()) ||
+          subTitleOrTitle.toLowerCase().includes(item.subTitle.toLowerCase())
+        );
       }
-      return item.status === 'completed';
+      return true;
     });
   }
-
-  // -------------------------------------------------------------
-  // 3. Comic Chapter Downloading
-  // -------------------------------------------------------------
 
   public async downloadComicChapter(
     comic: ComicItem,
     chapter: ComicChapter,
     imageUrls: string[],
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
   ): Promise<DownloadItem> {
     if (!imageUrls || imageUrls.length === 0) {
       throw new Error('Tidak ada halaman komik untuk diunduh');
     }
 
-    const downloadId = `comic_${comic.slug}_${chapter.slug || chapter.number}`;
+    const safeComic = String(comic.slug || comic.id || 'comic').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeChap = String(chapter.slug || chapter.number || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const downloadId = `comic_${safeComic}_${safeChap}`;
     const relativeDir = `${BASE_DOWNLOAD_DIR}/comics/${downloadId}`;
 
     const downloadItem: DownloadItem = {
@@ -358,68 +393,95 @@ class DownloadManager {
       remoteUrl: chapter.url,
       status: 'pending',
       progress: 0,
-      totalBytes: imageUrls.length,
+      totalBytes: 0,
       downloadedBytes: 0,
       createdAt: Date.now(),
       mediaType: 'comic',
-      pages: []
+      pages: [],
     };
 
     this.downloads.set(downloadId, downloadItem);
     this.savePersistedMetadata();
+    this.dispatchUpdated();
 
     if (onProgress) {
       this.progressCallbacks.set(downloadId, onProgress);
     }
 
-    this.executeComicDownload(downloadItem, imageUrls);
+    const referer =
+      comic.source === 'mature' || comic.source === 'komiktap'
+        ? 'https://komiktap.info/'
+        : comic.source === 'doujindesu'
+          ? 'https://doujin.desu.xxx/'
+          : comic.source === 'bacakomik' || comic.source === 'standard'
+            ? 'https://bacakomik.my/'
+            : '';
+
+    this.executeComicDownload(downloadItem, imageUrls, referer);
     return downloadItem;
   }
 
-  private async executeComicDownload(item: DownloadItem, imageUrls: string[]): Promise<void> {
+  private async executeComicDownload(
+    item: DownloadItem,
+    imageUrls: string[],
+    referer: string,
+  ): Promise<void> {
     item.status = 'downloading';
     this.savePersistedMetadata();
-
-    const downloadedPages: string[] = [];
-    const total = imageUrls.length;
+    this.dispatchUpdated();
 
     try {
-      for (let i = 0; i < total; i++) {
-        const imgUrl = imageUrls[i];
-        const pageFileName = `page_${String(i + 1).padStart(3, '0')}.jpg`;
-        const pageRelativePath = `${item.localPath}/${pageFileName}`;
-
-        if (Capacitor.isNativePlatform()) {
-          await Filesystem.downloadFile({
-            path: pageRelativePath,
-            directory: Directory.Data,
-            url: imgUrl,
-            recursive: true
-          });
-          downloadedPages.push(pageRelativePath);
-        } else {
-          downloadedPages.push(imgUrl);
-        }
-
-        item.downloadedBytes = i + 1;
-        item.progress = Math.round(((i + 1) / total) * 100);
-        this.notifyProgress(item.id, item.progress);
+      if (Capacitor.isNativePlatform()) {
+        const res = await keiolBridge.downloadComicChapter({
+          id: item.id,
+          relativeDir: item.localPath,
+          pagesJson: JSON.stringify(imageUrls),
+          referer,
+        });
+        item.pages = res.pages || [];
+        item.downloadedBytes = res.downloadedBytes;
+        item.totalBytes = res.totalBytes;
+        item.status = 'completed';
+        item.progress = 100;
+        this.notifyProgress(item.id, 100);
         this.savePersistedMetadata();
+        this.dispatchUpdated();
+      } else {
+        let totalBytes = 0;
+        const downloadedPages: string[] = [];
+        for (let i = 0; i < imageUrls.length; i++) {
+          const u = imageUrls[i];
+          downloadedPages.push(u);
+          try {
+            const resp = await fetch(u);
+            if (resp.ok) {
+              const buf = await resp.arrayBuffer();
+              totalBytes += buf.byteLength;
+            }
+          } catch (_) {}
+          item.downloadedBytes = totalBytes;
+          item.totalBytes = totalBytes;
+          item.progress = Math.round(((i + 1) / imageUrls.length) * 100);
+          this.notifyProgress(item.id, item.progress);
+          this.savePersistedMetadata();
+        }
+        item.pages = downloadedPages;
+        item.status = 'completed';
+        item.progress = 100;
+        this.notifyProgress(item.id, 100);
+        this.savePersistedMetadata();
+        this.dispatchUpdated();
       }
-
-      item.pages = downloadedPages;
-      item.status = 'completed';
-      item.progress = 100;
-      this.notifyProgress(item.id, 100);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      item.status = msg.includes('CANCELLED') ? 'paused' : 'failed';
       this.savePersistedMetadata();
-    } catch (_) {
-      item.status = 'failed';
-      this.savePersistedMetadata();
+      this.dispatchUpdated();
     }
   }
 
   // -------------------------------------------------------------
-  // 4. Download Controls & Local Playback
+  // Download Controls & Local Playback
   // -------------------------------------------------------------
 
   public async pauseDownload(id: string): Promise<void> {
@@ -427,16 +489,17 @@ class DownloadManager {
     if (!item) return;
 
     const controller = this.abortControllers.get(id);
-    if (controller) {
-      controller.abort();
-    }
+    if (controller) controller.abort();
+    await keiolBridge.cancelDownload(id).catch(() => {});
+
     item.status = 'paused';
     this.savePersistedMetadata();
+    this.dispatchUpdated();
   }
 
   public async resumeDownload(id: string): Promise<void> {
     const item = this.downloads.get(id);
-    if (!item || item.status !== 'paused') return;
+    if (!item || (item.status !== 'paused' && item.status !== 'failed')) return;
 
     if (item.mediaType === 'video') {
       this.executeVideoDownload(item);
@@ -447,25 +510,17 @@ class DownloadManager {
     const item = this.downloads.get(id);
     if (!item) return false;
 
-    // Abort if currently downloading
     const controller = this.abortControllers.get(id);
-    if (controller) {
-      controller.abort();
-    }
+    if (controller) controller.abort();
+    await keiolBridge.cancelDownload(id).catch(() => {});
 
     try {
       if (Capacitor.isNativePlatform()) {
-        if (item.mediaType === 'video') {
-          await Filesystem.deleteFile({
-            path: item.localPath,
-            directory: Directory.Data
-          }).catch(() => {});
-        } else if (item.mediaType === 'comic') {
-          await Filesystem.rmdir({
-            path: item.localPath,
-            directory: Directory.Data,
-            recursive: true
-          }).catch(() => {});
+        if (item.mediaType === 'video' && item.fileType === 'm3u8') {
+          const dirPath = item.localPath.replace(/\/index\.m3u8$/i, '');
+          await keiolBridge.deleteLocalPath(dirPath);
+        } else {
+          await keiolBridge.deleteLocalPath(item.localPath);
         }
       }
     } catch (_) {}
@@ -473,7 +528,23 @@ class DownloadManager {
     this.downloads.delete(id);
     this.progressCallbacks.delete(id);
     this.savePersistedMetadata();
+    this.dispatchUpdated();
     return true;
+  }
+
+  public async clearAllDownloads(): Promise<void> {
+    const ids = Array.from(this.downloads.keys());
+    for (const id of ids) {
+      await this.deleteDownload(id);
+    }
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await keiolBridge.deleteLocalPath(BASE_DOWNLOAD_DIR);
+      }
+      localStorage.removeItem(DOWNLOADS_METADATA_KEY);
+    } catch (_) {}
+    this.downloads.clear();
+    this.dispatchUpdated();
   }
 
   public async getLocalPlaybackUrl(downloadId: string): Promise<string | null> {
@@ -481,21 +552,29 @@ class DownloadManager {
     if (!item || item.status !== 'completed') return null;
 
     if (Capacitor.isNativePlatform()) {
-      try {
-        const uriResult = await Filesystem.getUri({
-          path: item.localPath,
-          directory: Directory.Data
-        });
-        return Capacitor.convertFileSrc(uriResult.uri);
-      } catch (_) {
-        return null;
-      }
+      const port = getLocalServerPortSync();
+      return `http://127.0.0.1:${port}/offline-file?path=${encodeURIComponent(item.localPath)}`;
     }
-
     return item.remoteUrl;
   }
 
+  public getOfflineComicPages(downloadId: string): string[] {
+    const item = this.downloads.get(downloadId);
+    if (!item || item.status !== 'completed' || !Array.isArray(item.pages)) return [];
+    if (Capacitor.isNativePlatform()) {
+      const port = getLocalServerPortSync();
+      return item.pages.map(
+        (p) => `http://127.0.0.1:${port}/offline-file?path=${encodeURIComponent(p)}`,
+      );
+    }
+    return item.pages;
+  }
+
   public async checkStorageAvailable(): Promise<{ free: number; total: number }> {
+    const nativeStats = await keiolBridge.getStorageStats().catch(() => null);
+    if (nativeStats && nativeStats.totalBytes > 0) {
+      return { free: nativeStats.freeBytes, total: nativeStats.totalBytes };
+    }
     try {
       if (typeof navigator !== 'undefined' && (navigator as any).storage?.estimate) {
         const estimate = await (navigator as any).storage.estimate();
@@ -503,16 +582,12 @@ class DownloadManager {
         const usage = estimate.usage || 0;
         return {
           free: Math.max(0, quota - usage),
-          total: quota
+          total: quota,
         };
       }
     } catch (_) {}
 
-    // Safe fallback estimate (10GB total, 8GB free)
-    return {
-      free: 8 * 1024 * 1024 * 1024,
-      total: 10 * 1024 * 1024 * 1024
-    };
+    return { free: 0, total: 0 };
   }
 
   private notifyProgress(id: string, progress: number): void {

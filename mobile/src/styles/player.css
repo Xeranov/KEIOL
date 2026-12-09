@@ -1158,3 +1158,30 @@ input:checked + .slider-round:before {
 .sub-reset-btn:active {
   background: rgba(239, 68, 68, 0.25);
 }
+
+.player-loading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  width: 100%;
+  pointer-events: auto;
+}
+
+.player-loading-action-btn {
+  min-height: 44px;
+  min-width: 96px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--brand-red, #e50914);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+}
+
+.player-loading-action-btn.secondary {
+  background: rgba(255, 255, 255, 0.14);
+}

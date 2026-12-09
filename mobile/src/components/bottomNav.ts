@@ -13,13 +13,13 @@ interface TabMeta {
 }
 
 const TABS: Record<NavTabId, TabMeta> = {
-  anime: { id: 'anime', title: 'Anime & Donghua', viewId: 'view-anime' },
   film: { id: 'film', title: 'Film & Serial', viewId: 'view-film' },
+  anime: { id: 'anime', title: 'Anime & Donghua', viewId: 'view-anime' },
   komik: { id: 'komik', title: 'Komik', viewId: 'view-komik' },
   profile: { id: 'profile', title: 'Profile', viewId: 'view-profile' }
 };
 
-let currentTab: NavTabId = 'anime';
+let currentTab: NavTabId = 'film';
 
 export function initBottomNav(onTabChanged?: (tab: NavTabId) => void): void {
   const navContainer = document.getElementById('bottom-nav');
@@ -57,8 +57,8 @@ export function initBottomNav(onTabChanged?: (tab: NavTabId) => void): void {
     });
   });
 
-  // Set default initial tab
-  switchTab('anime', onTabChanged);
+  // Set default initial tab (Film & Serial first)
+  switchTab('film', onTabChanged);
 }
 
 export function setActiveTab(tabId: NavTabId): void {
