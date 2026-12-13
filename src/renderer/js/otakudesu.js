@@ -2618,7 +2618,7 @@ class OtakudesuManager {
     const cur = hist.currentTime || 0;
     const progressPercent = dur > 0 ? Math.min(100, Math.round((cur / dur) * 100)) : 0;
     const epTitle = hist.lastEpisodeTitle || 'Lanjutkan Episode';
-    const animeUrl = isAnichin ? (hist.lastEpisodeUrl || slug || '') : (slug ? `https://otakudesu.blog/anime/${slug}/` : (hist.lastEpisodeUrl || ''));
+    const animeUrl = isAnichin ? (hist.lastEpisodeUrl || slug || '') : (slug ? `https://otakudesu.show/anime/${slug}/` : (hist.lastEpisodeUrl || ''));
 
     return `
       <div class="netflix-card otakudesu-card continue-watching-card" data-url="${animeUrl}" data-slug="${slug || ''}" data-source="${isAnichin ? 'anichin' : 'anime'}" tabindex="0" role="article" aria-label="${hist.animeTitle}">

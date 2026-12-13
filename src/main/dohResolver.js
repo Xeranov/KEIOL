@@ -277,21 +277,89 @@ async function dohFetch(targetUrl, options = {}, redirectCount = 0) {
       }, { once: true });
     }
 
-    if (options.body) {
-      req.write(options.body);
+    if (options.body !== undefined && options.body !== null) {
+      let bodyPayload = options.body;
+      if (typeof URLSearchParams !== 'undefined' && bodyPayload instanceof URLSearchParams) {
+        bodyPayload = bodyPayload.toString();
+      } else if (typeof bodyPayload !== 'string' && !Buffer.isBuffer(bodyPayload) && !(bodyPayload instanceof Uint8Array)) {
+        bodyPayload = String(bodyPayload);
+      }
+      if (!req.getHeader('Content-Length') && !req.getHeader('content-length')) {
+        req.setHeader('Content-Length', Buffer.byteLength(bodyPayload));
+      }
+      req.write(bodyPayload);
     }
     req.end();
   });
 }
 
+const dohPreferredHosts = new Set();
+
+function isIspBlockedText(text) {
+  if (!text || typeof text !== 'string') return false;
+  const low = text.slice(0, 8192).toLowerCase();
+  return (
+    low.includes('internetbaik') ||
+    low.includes('internetpositif') ||
+    low.includes('trustpositif') ||
+    low.includes('aduankonten') ||
+    low.includes('lamanlabuh') ||
+    low.includes('uzone.id') ||
+    low.includes('situs diblokir') ||
+    low.includes('36.86.63.185') ||
+    low.includes('114.127.208.84') ||
+    (low.includes('kominfo') && low.includes('blokir')) ||
+    (low.includes('komdigi') && low.includes('blokir'))
+  );
+}
+
+/**
+ * Fetches via standard fetch first (unless host already known ISP-blocked),
+ * automatically falling back to Cloudflare 1.1.1.1 DoH on network/DNS errors or ISP block pages.
+ */
+async function smartFetch(targetUrl, options = {}) {
+  let host = '';
+  try { host = new URL(targetUrl).hostname.toLowerCase(); } catch (_) {}
+  const timeoutMs = Number(options.timeoutMs) || 12000;
+
+  if (host && dohPreferredHosts.has(host)) {
+    return await dohFetch(targetUrl, { ...options, timeoutMs });
+  }
+
+  try {
+    const fetchOpts = { ...options };
+    if (!fetchOpts.signal) {
+      fetchOpts.signal = AbortSignal.timeout(timeoutMs);
+    }
+    const res = await fetch(targetUrl, fetchOpts);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html') && res.status >= 200 && res.status < 400) {
+      const cloned = res.clone();
+      const preview = await cloned.text().catch(() => '');
+      if (isIspBlockedText(preview)) {
+        if (host) dohPreferredHosts.add(host);
+        return await dohFetch(targetUrl, { ...options, timeoutMs });
+      }
+    }
+    return res;
+  } catch (err) {
+    if (options.signal && options.signal.aborted) throw err;
+    if (host) dohPreferredHosts.add(host);
+    return await dohFetch(targetUrl, { ...options, timeoutMs });
+  }
+}
+
 function clearDnsCache() {
   dnsCache.clear();
+  dohPreferredHosts.clear();
 }
 
 module.exports = {
   DOH_ENDPOINTS,
   isPrivateOrReservedIp,
+  isIspBlockedText,
   resolveHostViaDoh,
   dohFetch,
+  smartFetch,
   clearDnsCache
 };

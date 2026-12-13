@@ -39,12 +39,26 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.*;
+import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -74,7 +88,15 @@ public class KeiolBridgePlugin extends Plugin {
     // Offscreen WebView state for Doujindesu SPA
     private WebView doujinWebView;
     private volatile boolean doujinUseDohProxy = false;
-    private String doujinOrigin = "https://doujindesu.tv";
+    private String doujinOrigin = "https://doujin.desu.xxx";
+
+    private static final String ANDROID_KEYSTORE_PROVIDER = "AndroidKeyStore";
+    private static final String DEVICE_EC_KEY_ALIAS = "keiol_device_pop_ecdsa_v1";
+    private static final String DEVICE_ID_PREFS = "keiol_device_identity";
+    private static final String LICENSE_PREFS = "keiol_license_prefs";
+    private static final String LICENSE_SESSION_FILE = "keiol_license_session.dat";
+    private static final String DEVICE_ID_FILE = "keiol_device_id.dat";
+    private static final String LEGACY_EC_KEY_FILE = "keiol_device_ec22.dat";
 
     @Override
     public void load() {
@@ -97,22 +119,39 @@ public class KeiolBridgePlugin extends Plugin {
     public void getDeviceIdentity(PluginCall call) {
         try {
             Context ctx = getContext();
-            String androidId = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
-            if (androidId == null || androidId.trim().isEmpty() || "9774d56d682e549c".equalsIgnoreCase(androidId)) {
-                SharedPreferences prefs = ctx.getSharedPreferences("keiol_device_identity", Context.MODE_PRIVATE);
-                androidId = prefs.getString("fallback_install_id", null);
-                if (androidId == null || androidId.isEmpty()) {
-                    androidId = UUID.randomUUID().toString();
-                    prefs.edit().putString("fallback_install_id", androidId).apply();
+            SharedPreferences prefs = ctx.getSharedPreferences(DEVICE_ID_PREFS, Context.MODE_PRIVATE);
+            File idFile = new File(ctx.getFilesDir(), DEVICE_ID_FILE);
+
+            String deviceId = prefs.getString("canonical_device_id", null);
+            if ((deviceId == null || !deviceId.startsWith("and_")) && idFile.exists()) {
+                String fromFile = readTextFileSafe(idFile);
+                if (fromFile != null && fromFile.startsWith("and_") && fromFile.length() >= 20) {
+                    deviceId = fromFile.trim();
                 }
             }
-            String rawFingerprint = androidId + ":" + Build.BRAND + ":" + Build.MODEL + ":" + Build.BOARD + ":" + ctx.getPackageName();
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(rawFingerprint.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte b : digest) {
-                hex.append(String.format(Locale.US, "%02x", b));
+
+            if (deviceId == null || !deviceId.startsWith("and_")) {
+                String androidId = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ANDROID_ID);
+                if (androidId == null || androidId.trim().isEmpty() || "9774d56d682e549c".equalsIgnoreCase(androidId)) {
+                    androidId = prefs.getString("fallback_install_id", null);
+                    if (androidId == null || androidId.isEmpty()) {
+                        androidId = UUID.randomUUID().toString();
+                        prefs.edit().putString("fallback_install_id", androidId).apply();
+                    }
+                }
+                String rawFingerprint = androidId + ":" + Build.BRAND + ":" + Build.MODEL + ":" + Build.BOARD + ":" + ctx.getPackageName();
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] digest = md.digest(rawFingerprint.getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest) {
+                    hex.append(String.format(Locale.US, "%02x", b));
+                }
+                deviceId = "and_" + hex.substring(0, 40);
             }
+
+            // Persist canonical deviceId in both SharedPreferences & filesDir so OTA/ROM props never shift it
+            prefs.edit().putString("canonical_device_id", deviceId).apply();
+            writeTextFileSafe(idFile, deviceId);
 
             String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
             String model = Build.MODEL != null ? Build.MODEL.trim() : "Android";
@@ -121,7 +160,7 @@ public class KeiolBridgePlugin extends Plugin {
                 : (manufacturer + " " + model).trim();
 
             JSObject ret = new JSObject();
-            ret.put("deviceId", "and_" + hex.substring(0, 40));
+            ret.put("deviceId", deviceId);
             ret.put("deviceName", deviceName.isEmpty() ? "Android Device" : deviceName);
             ret.put("platform", "mobile");
             ret.put("osVersion", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "Android");
@@ -129,6 +168,251 @@ public class KeiolBridgePlugin extends Plugin {
         } catch (Throwable t) {
             call.reject("Gagal membaca identitas perangkat: " + t.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void getNativeDevicePublicKey(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                Context ctx = getContext();
+                NativeEcIdentity identity = getOrCreateNativeEcIdentity(ctx);
+                JSObject ret = new JSObject();
+                ret.put("publicJwk", identity.publicJwk);
+                call.resolve(ret);
+            } catch (Throwable t) {
+                call.reject("Gagal membaca kunci perangkat native: " + t.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void signWithNativeDeviceKey(PluginCall call) {
+        String message = call.getString("message", "");
+        if (message == null || message.isEmpty()) {
+            call.reject("Message is required");
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                Context ctx = getContext();
+                NativeEcIdentity identity = getOrCreateNativeEcIdentity(ctx);
+                Signature sig = Signature.getInstance("SHA256withECDSA");
+                sig.initSign(identity.privateKey);
+                sig.update(message.getBytes(StandardCharsets.UTF_8));
+                byte[] derSig = sig.sign();
+                byte[] p1363Sig = derToP1363(derSig);
+
+                JSObject ret = new JSObject();
+                ret.put("signature", base64UrlNoPad(p1363Sig));
+                ret.put("publicJwk", identity.publicJwk);
+                call.resolve(ret);
+            } catch (Throwable t) {
+                call.reject("Gagal menandatangani permintaan perangkat: " + t.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void saveLicenseSession(PluginCall call) {
+        String sessionJson = call.getString("sessionJson", "");
+        if (sessionJson == null || sessionJson.trim().isEmpty()) {
+            call.reject("sessionJson is required");
+            return;
+        }
+        try {
+            Context ctx = getContext();
+            SharedPreferences prefs = ctx.getSharedPreferences(LICENSE_PREFS, Context.MODE_PRIVATE);
+            prefs.edit().putString("session_json", sessionJson).apply();
+            writeTextFileSafe(new File(ctx.getFilesDir(), LICENSE_SESSION_FILE), sessionJson);
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("Gagal menyimpan sesi lisensi native: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void loadLicenseSession(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            File f = new File(ctx.getFilesDir(), LICENSE_SESSION_FILE);
+            String json = readTextFileSafe(f);
+            if (json == null || json.trim().isEmpty()) {
+                SharedPreferences prefs = ctx.getSharedPreferences(LICENSE_PREFS, Context.MODE_PRIVATE);
+                json = prefs.getString("session_json", "");
+            }
+            JSObject ret = new JSObject();
+            ret.put("sessionJson", json != null ? json : "");
+            call.resolve(ret);
+        } catch (Throwable t) {
+            JSObject ret = new JSObject();
+            ret.put("sessionJson", "");
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void clearLicenseSession(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            SharedPreferences prefs = ctx.getSharedPreferences(LICENSE_PREFS, Context.MODE_PRIVATE);
+            prefs.edit().remove("session_json").apply();
+            File f = new File(ctx.getFilesDir(), LICENSE_SESSION_FILE);
+            if (f.exists()) f.delete();
+            call.resolve();
+        } catch (Throwable t) {
+            call.resolve();
+        }
+    }
+
+    private static class NativeEcIdentity {
+        final PrivateKey privateKey;
+        final JSObject publicJwk;
+        NativeEcIdentity(PrivateKey privateKey, JSObject publicJwk) {
+            this.privateKey = privateKey;
+            this.publicJwk = publicJwk;
+        }
+    }
+
+    private synchronized NativeEcIdentity getOrCreateNativeEcIdentity(Context ctx) throws Exception {
+        PrivateKey privateKey;
+        ECPublicKey publicKey;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER);
+            ks.load(null);
+            if (!ks.containsAlias(DEVICE_EC_KEY_ALIAS)) {
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE_PROVIDER);
+                KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                    DEVICE_EC_KEY_ALIAS,
+                    KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY
+                )
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .build();
+                kpg.initialize(spec);
+                kpg.generateKeyPair();
+            }
+            KeyStore.Entry entry = ks.getEntry(DEVICE_EC_KEY_ALIAS, null);
+            if (!(entry instanceof KeyStore.PrivateKeyEntry)) {
+                throw new IllegalStateException("AndroidKeyStore EC entry invalid");
+            }
+            KeyStore.PrivateKeyEntry pkEntry = (KeyStore.PrivateKeyEntry) entry;
+            privateKey = pkEntry.getPrivateKey();
+            publicKey = (ECPublicKey) pkEntry.getCertificate().getPublicKey();
+        } else {
+            File keyFile = new File(ctx.getFilesDir(), LEGACY_EC_KEY_FILE);
+            String raw = readTextFileSafe(keyFile);
+            if (raw != null && !raw.isEmpty()) {
+                JSONObject obj = new JSONObject(raw);
+                byte[] privBytes = Base64.decode(obj.getString("priv"), Base64.NO_WRAP);
+                byte[] pubBytes = Base64.decode(obj.getString("pub"), Base64.NO_WRAP);
+                KeyFactory kf = KeyFactory.getInstance("EC");
+                privateKey = kf.generatePrivate(new PKCS8EncodedKeySpec(privBytes));
+                publicKey = (ECPublicKey) kf.generatePublic(new X509EncodedKeySpec(pubBytes));
+            } else {
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+                kpg.initialize(new ECGenParameterSpec("secp256r1"));
+                KeyPair kp = kpg.generateKeyPair();
+                privateKey = kp.getPrivate();
+                publicKey = (ECPublicKey) kp.getPublic();
+                JSONObject obj = new JSONObject();
+                obj.put("priv", Base64.encodeToString(privateKey.getEncoded(), Base64.NO_WRAP));
+                obj.put("pub", Base64.encodeToString(publicKey.getEncoded(), Base64.NO_WRAP));
+                writeTextFileSafe(keyFile, obj.toString());
+            }
+        }
+
+        byte[] xBytes = toUnsigned32Bytes(publicKey.getW().getAffineX());
+        byte[] yBytes = toUnsigned32Bytes(publicKey.getW().getAffineY());
+        JSObject jwk = new JSObject();
+        jwk.put("kty", "EC");
+        jwk.put("crv", "P-256");
+        jwk.put("x", base64UrlNoPad(xBytes));
+        jwk.put("y", base64UrlNoPad(yBytes));
+        jwk.put("ext", true);
+        return new NativeEcIdentity(privateKey, jwk);
+    }
+
+    private static byte[] toUnsigned32Bytes(BigInteger v) {
+        byte[] raw = v.toByteArray();
+        if (raw.length == 32) return raw;
+        byte[] out = new byte[32];
+        if (raw.length > 32) {
+            System.arraycopy(raw, raw.length - 32, out, 0, 32);
+        } else {
+            System.arraycopy(raw, 0, out, 32 - raw.length, raw.length);
+        }
+        return out;
+    }
+
+    private static byte[] derToP1363(byte[] der) throws IOException {
+        if (der == null || der.length < 8 || der[0] != 0x30) {
+            throw new IOException("Invalid DER ECDSA signature");
+        }
+        int offset = 2;
+        if ((der[1] & 0x80) != 0) {
+            int lenBytes = der[1] & 0x7f;
+            offset = 2 + lenBytes;
+        }
+        if (offset + 2 >= der.length || der[offset] != 0x02) {
+            throw new IOException("Invalid DER R marker");
+        }
+        int rLen = der[offset + 1] & 0xff;
+        int rStart = offset + 2;
+        int sTag = rStart + rLen;
+        if (sTag + 2 >= der.length || der[sTag] != 0x02) {
+            throw new IOException("Invalid DER S marker");
+        }
+        int sLen = der[sTag + 1] & 0xff;
+        int sStart = sTag + 2;
+        if (sStart + sLen > der.length) {
+            throw new IOException("Truncated DER S bytes");
+        }
+        byte[] p1363 = new byte[64];
+        copyComponent32(der, rStart, rLen, p1363, 0);
+        copyComponent32(der, sStart, sLen, p1363, 32);
+        return p1363;
+    }
+
+    private static void copyComponent32(byte[] src, int srcOff, int srcLen, byte[] dst, int dstOff) {
+        int sOff = srcOff;
+        int sLen = srcLen;
+        while (sLen > 32 && sOff < src.length && src[sOff] == 0) {
+            sOff++;
+            sLen--;
+        }
+        if (sLen >= 32) {
+            System.arraycopy(src, sOff + (sLen - 32), dst, dstOff, 32);
+        } else {
+            System.arraycopy(src, sOff, dst, dstOff + (32 - sLen), sLen);
+        }
+    }
+
+    private static String base64UrlNoPad(byte[] data) {
+        return Base64.encodeToString(data, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static String readTextFileSafe(File file) {
+        if (file == null || !file.exists()) return null;
+        try (FileInputStream fis = new FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int r;
+            while ((r = fis.read(buf)) != -1) {
+                bos.write(buf, 0, r);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void writeTextFileSafe(File file, String content) {
+        if (file == null || content == null) return;
+        try (FileOutputStream fos = new FileOutputStream(file)) {
+            fos.write(content.getBytes(StandardCharsets.UTF_8));
+            fos.getFD().sync();
+        } catch (Throwable ignored) {}
     }
 
     @PluginMethod
@@ -1309,10 +1593,10 @@ public class KeiolBridgePlugin extends Plugin {
             URL u = new URL(url);
             String host = u.getHost().toLowerCase(Locale.ROOT);
             if (host.contains("playcdn.de")) return "https://playcdn.de/";
-            if (host.contains("idlix") || host.contains("majorplay")) return "https://z3.idlixku.com/";
+            if (host.contains("idlix") || host.contains("majorplay")) return "https://z4.idlixku.com/";
             return u.getProtocol() + "://" + u.getAuthority() + "/";
         } catch (Throwable e) {
-            return "https://z3.idlixku.com/";
+            return "https://z4.idlixku.com/";
         }
     }
 
@@ -1321,7 +1605,7 @@ public class KeiolBridgePlugin extends Plugin {
             URL u = new URL(ref);
             return u.getProtocol() + "://" + u.getAuthority();
         } catch (Throwable e) {
-            return "https://z3.idlixku.com";
+            return "https://z4.idlixku.com";
         }
     }
 

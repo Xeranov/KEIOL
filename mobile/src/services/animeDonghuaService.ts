@@ -16,7 +16,13 @@ import {
   Genre
 } from '../types';
 
-const ANIME_BASE_URL = 'https://otakudesu.blog';
+const ANIME_BASE_URL = 'https://otakudesu.show';
+const OTAKUDESU_MIRROR_HOSTS = [
+  'otakudesu.show',
+  'otakudesu.blog',
+  'otakudesu.cloud',
+  'otakudesu.cam',
+];
 const DONGHUA_BASE_URL = 'https://anichin.ro';
 const ANICHIN_MIRROR_HOSTS = [
   'ani-chin.id',
@@ -94,6 +100,48 @@ class AnimeDonghuaService {
     }
   }
 
+  private normalizeAnimeUrl(url: string): string {
+    if (!url || typeof url !== 'string') return url;
+    try {
+      const parsed = new URL(url, this.animeBaseUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (OTAKUDESU_MIRROR_HOSTS.some((m) => host === m || host.endsWith('.' + m))) {
+        return `${this.animeBaseUrl}${parsed.pathname}${parsed.search}`;
+      }
+      return parsed.href;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  private async fetchAnimeHtml(urlOrPath: string): Promise<string> {
+    const normalized = urlOrPath.startsWith('http')
+      ? this.normalizeAnimeUrl(urlOrPath)
+      : `${this.animeBaseUrl}${urlOrPath.startsWith('/') ? '' : '/'}${urlOrPath}`;
+    try {
+      return await httpClient.getText(normalized, { headers: { Referer: this.animeBaseUrl } });
+    } catch (primaryErr) {
+      let relPath = normalized;
+      try {
+        const u = new URL(normalized);
+        relPath = `${u.pathname}${u.search}`;
+      } catch (_) {}
+      for (const host of OTAKUDESU_MIRROR_HOSTS) {
+        const mirrorOrigin = `https://${host}`;
+        if (mirrorOrigin === this.animeBaseUrl) continue;
+        try {
+          const candidateUrl = `${mirrorOrigin}${relPath.startsWith('/') ? '' : '/'}${relPath}`;
+          const html = await httpClient.getText(candidateUrl, { headers: { Referer: mirrorOrigin } });
+          if (html && html.length > 200) {
+            this.animeBaseUrl = mirrorOrigin;
+            return html;
+          }
+        } catch (_) {}
+      }
+      throw primaryErr;
+    }
+  }
+
   private normalizeDonghuaUrl(url: string): string {
     if (!url || typeof url !== 'string') return url;
     try {
@@ -161,8 +209,7 @@ class AnimeDonghuaService {
 
   public async getOngoingAnime(page = 1): Promise<{ page: number; hasNextPage: boolean; animeList: MediaItem[] }> {
     const path = page > 1 ? `/ongoing-anime/page/${page}/` : '/ongoing-anime/';
-    const url = `${this.animeBaseUrl}${path}`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml(path);
 
     const animeList: MediaItem[] = [];
     const itemRegex = /<div class=['"]detpost['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/li>/gi;
@@ -318,8 +365,7 @@ class AnimeDonghuaService {
   }
 
   private async getAnimeSchedule(): Promise<ScheduleDay[]> {
-    const url = `${this.animeBaseUrl}/jadwal-rilis/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml('/jadwal-rilis/');
     const scheduleDays: ScheduleDay[] = [];
 
     const dayRegex = /<div class=['"]kglist321['"][^>]*>[\s\S]*?<h2>([^<]+)<\/h2>([\s\S]*?)<\/div>/gi;
@@ -425,8 +471,7 @@ class AnimeDonghuaService {
   // -------------------------------------------------------------
 
   public async getGenres(): Promise<Genre[]> {
-    const url = `${this.animeBaseUrl}/genre-list/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml('/genre-list/');
     const genres: Genre[] = [];
 
     const genreRegex = /<a href=['"](\/genres\/[^'"]+)['"][^>]*>([^<]+)<\/a>/gi;
@@ -445,8 +490,7 @@ class AnimeDonghuaService {
   public async getAnimeByGenre(genreSlug: string, page = 1): Promise<{ genre: string; page: number; hasNextPage: boolean; animeList: MediaItem[] }> {
     const cleanSlug = genreSlug.replace(/^\/genres\//, '').replace(/\//g, '');
     const path = page > 1 ? `/genres/${cleanSlug}/page/${page}/` : `/genres/${cleanSlug}/`;
-    const url = `${this.animeBaseUrl}${path}`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml(path);
 
     const animeList: MediaItem[] = [];
     const itemRegex = /<div class=['"]col-anime['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi;
@@ -488,8 +532,7 @@ class AnimeDonghuaService {
   // -------------------------------------------------------------
 
   public async getAnimeList(): Promise<AlphabetGroup[]> {
-    const url = `${this.animeBaseUrl}/anime-list/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml('/anime-list/');
     const groups: AlphabetGroup[] = [];
 
     const blockRegex = /<div class=['"]bariskelom['"]>([\s\S]*?)(?=<div class=['"]bariskelom['"]|<div id=['"]footer['"]|$)/gi;
@@ -557,8 +600,7 @@ class AnimeDonghuaService {
 
   private async searchAnime(query: string): Promise<MediaItem[]> {
     const encoded = encodeURIComponent(query);
-    const url = `${this.animeBaseUrl}/?s=${encoded}&post_type=anime`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml(`/?s=${encoded}&post_type=anime`);
 
     const results: MediaItem[] = [];
     const liRegex = /<ul class=['"]chivsrc['"][^>]*>([\s\S]*?)<\/ul>/i;
@@ -695,14 +737,14 @@ class AnimeDonghuaService {
   }
 
   private async getAnimeDetail(urlOrSlug: string): Promise<MediaItem> {
-    let url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/anime/${urlOrSlug.replace(/^\/anime\//, '')}/`;
+    let url = urlOrSlug.startsWith('http') ? this.normalizeAnimeUrl(urlOrSlug) : `${this.animeBaseUrl}/anime/${urlOrSlug.replace(/^\/anime\//, '')}/`;
 
     if (url.includes('/episode/')) {
       try {
-        const epHtml = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+        const epHtml = await this.fetchAnimeHtml(url);
         const parentMatch = epHtml.match(/<a[^>]+href=['"]([^'"]*\/anime\/[^'"]*)['"][^>]*>/i);
         if (parentMatch && parentMatch[1]) {
-          url = parentMatch[1];
+          url = this.normalizeAnimeUrl(parentMatch[1]);
         } else {
           const epSlug = this.extractSlug(url);
           const deducedSlug = epSlug.replace(/-episode-\d+.*$/, '');
@@ -711,7 +753,7 @@ class AnimeDonghuaService {
       } catch (_) {}
     }
 
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const html = await this.fetchAnimeHtml(url);
 
     const posterMatch = html.match(/<div class=['"]fotoanime['"][^>]*>[\s\S]*?<img[^>]+src=['"]([^'"]+)['"]/i);
     const infoBlock = html.match(/<div class=['"]infozin['"][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i);
@@ -751,13 +793,14 @@ class AnimeDonghuaService {
     const synopsis = synBlock ? this.cleanText(synBlock[1]) : '';
 
     const episodes: Episode[] = [];
-    const epRegex = /<li>[\s\S]*?<span><a href=['"](https?:\/\/otakudesu\.blog\/episode\/[^'"]+)['"][^>]*>([^<]+)<\/a><\/span>(?:[\s\S]*?<span class=['"]zeebr['"][^>]*>([^<]+)<\/span>)?[\s\S]*?<\/li>/gi;
+    const epRegex = /<li>[\s\S]*?<span><a href=['"]((?:https?:\/\/[^'"]+)?\/episode\/[^'"]+)['"][^>]*>([^<]+)<\/a><\/span>(?:[\s\S]*?<span class=['"]zeebr['"][^>]*>([^<]+)<\/span>)?[\s\S]*?<\/li>/gi;
     let em;
     while ((em = epRegex.exec(html)) !== null) {
+      const epUrl = em[1].startsWith('http') ? em[1] : `${this.animeBaseUrl}${em[1].startsWith('/') ? '' : '/'}${em[1]}`;
       episodes.push({
         title: em[2].trim(),
-        url: em[1],
-        slug: this.extractSlug(em[1]),
+        url: epUrl,
+        slug: this.extractSlug(epUrl),
         date: em[3] ? em[3].trim() : '',
         source: 'anime'
       });
@@ -1146,8 +1189,8 @@ class AnimeDonghuaService {
   }
 
   private async getAnimeEpisodeStream(urlOrSlug: string): Promise<StreamSource> {
-    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/episode/${urlOrSlug.replace(/^\/episode\//, '')}/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl }, useCookies: false });
+    const url = urlOrSlug.startsWith('http') ? this.normalizeAnimeUrl(urlOrSlug) : `${this.animeBaseUrl}/episode/${urlOrSlug.replace(/^\/episode\//, '')}/`;
+    const html = await this.fetchAnimeHtml(url);
 
     const titleMatch = html.match(/<h1 class=['"]posttl['"][^>]*>([^<]+)<\/h1>/i) ||
                        html.match(/<h1 class=['"]entry-title['"][^>]*>([^<]+)<\/h1>/i);
@@ -1595,8 +1638,8 @@ class AnimeDonghuaService {
   // -------------------------------------------------------------
 
   public async getBatchDetails(urlOrSlug: string): Promise<{ title: string; url: string; batchOptions: DownloadOption[] }> {
-    const url = urlOrSlug.startsWith('http') ? urlOrSlug : `${this.animeBaseUrl}/batch/${urlOrSlug.replace(/^\/batch\//, '')}/`;
-    const html = await httpClient.getText(url, { headers: { 'Referer': this.animeBaseUrl } });
+    const url = urlOrSlug.startsWith('http') ? this.normalizeAnimeUrl(urlOrSlug) : `${this.animeBaseUrl}/batch/${urlOrSlug.replace(/^\/batch\//, '')}/`;
+    const html = await this.fetchAnimeHtml(url);
 
     const titleMatch = html.match(/<h1 class=['"]posttl['"][^>]*>([^<]+)<\/h1>/i) ||
                        html.match(/<h1 class=['"]entry-title['"][^>]*>([^<]+)<\/h1>/i);

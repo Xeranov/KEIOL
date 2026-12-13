@@ -1,10 +1,18 @@
 /**
  * Otakudesu Scraper & Parser Service
  * Fetches and parses anime data, schedules, genres, search results,
- * episode stream links, and download mirrors from otakudesu.blog.
+ * episode stream links, and download mirrors from otakudesu.show (with mirror & DoH support).
  */
 
-const BASE_URL = 'https://otakudesu.blog';
+const { smartFetch } = require('./dohResolver');
+
+const BASE_URL = 'https://otakudesu.show';
+const OTAKUDESU_MIRRORS = [
+  'https://otakudesu.show',
+  'https://otakudesu.blog',
+  'https://otakudesu.cloud',
+  'https://otakudesu.cam'
+];
 
 const DEFAULT_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -18,15 +26,68 @@ class OtakudesuService {
     this.baseUrl = BASE_URL;
   }
 
-  async fetchHtml(url) {
-    const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
-    const res = await fetch(fullUrl, {
-      headers: DEFAULT_HEADERS
-    });
-    if (!res.ok) {
-      throw new Error(`Gagal mengambil data dari Otakudesu (HTTP ${res.status}): ${fullUrl}`);
+  normalizeKnownUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
+    try {
+      const parsed = new URL(rawUrl, this.baseUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'otakudesu.blog' || host === 'otakudesu.cloud' || host === 'otakudesu.cam' || host === 'otakudesu.show') {
+        return `${this.baseUrl}${parsed.pathname}${parsed.search}`;
+      }
+      return parsed.href;
+    } catch (_) {
+      return rawUrl;
     }
-    return await res.text();
+  }
+
+  async safeFetch(url, options = {}) {
+    const reqHeaders = { ...DEFAULT_HEADERS, ...(options.headers || {}) };
+    return await smartFetch(url, { ...options, headers: reqHeaders });
+  }
+
+  async fetchHtml(url) {
+    const isAbsolute = url.startsWith('http');
+    const fullUrl = isAbsolute ? this.normalizeKnownUrl(url) : `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+    try {
+      const res = await this.safeFetch(fullUrl, {
+        headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
+        timeoutMs: 12000
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      if (res.url) {
+        try {
+          const finalOrigin = new URL(res.url).origin;
+          if (/otakudesu\./i.test(finalOrigin) && finalOrigin !== this.baseUrl) {
+            this.baseUrl = finalOrigin;
+          }
+        } catch (_) {}
+      }
+      return await res.text();
+    } catch (primaryErr) {
+      // Fallback across known Otakudesu mirrors via DoH
+      let relPath = fullUrl;
+      try {
+        const u = new URL(fullUrl);
+        relPath = `${u.pathname}${u.search}`;
+      } catch (_) {}
+      for (const mirror of OTAKUDESU_MIRRORS) {
+        if (mirror === this.baseUrl) continue;
+        try {
+          const candidateUrl = `${mirror}${relPath.startsWith('/') ? '' : '/'}${relPath}`;
+          const res = await this.safeFetch(candidateUrl, {
+            headers: { ...DEFAULT_HEADERS, 'Referer': mirror },
+            timeoutMs: 10000
+          });
+          if (res.ok) {
+            this.baseUrl = mirror;
+            return await res.text();
+          }
+        } catch (_) {}
+      }
+      throw new Error(`Gagal mengambil data dari Otakudesu (${primaryErr.message}): ${fullUrl}`);
+    }
   }
 
   /**
@@ -356,15 +417,16 @@ class OtakudesuService {
     const synBlock = html.match(/<div class=['"]sinopc['"][^>]*>([\s\S]*?)<\/div>/i);
     const synopsis = synBlock ? this.cleanText(synBlock[1]) : '';
 
-    // Episode List
+    // Episode List (domain-agnostic so mirror changes like otakudesu.blog -> otakudesu.show never break episodes)
     const episodes = [];
-    const epRegex = /<li>[\s\S]*?<span><a href=['"](https?:\/\/otakudesu\.blog\/episode\/[^'"]+)['"][^>]*>([^<]+)<\/a><\/span>(?:[\s\S]*?<span class=['"]zeebr['"][^>]*>([^<]+)<\/span>)?[\s\S]*?<\/li>/gi;
+    const epRegex = /<li>[\s\S]*?<span><a href=['"]((?:https?:\/\/[^'"]+)?\/episode\/[^'"]+)['"][^>]*>([^<]+)<\/a><\/span>(?:[\s\S]*?<span class=['"]zeebr['"][^>]*>([^<]+)<\/span>)?[\s\S]*?<\/li>/gi;
     let em;
     while ((em = epRegex.exec(html)) !== null) {
+      const epUrl = em[1].startsWith('http') ? em[1] : `${this.baseUrl}${em[1].startsWith('/') ? '' : '/'}${em[1]}`;
       episodes.push({
         title: em[2].trim(),
-        url: em[1],
-        slug: this.extractSlug(em[1]),
+        url: epUrl,
+        slug: this.extractSlug(epUrl),
         date: em[3] ? em[3].trim() : ''
       });
     }
@@ -461,16 +523,16 @@ class OtakudesuService {
     // Jika URL adalah embed URL atau halaman iframe (desustream, playdesu, dll.), validasi status HTTP
     if (clean.includes('/dstream/') || clean.includes('/embed/') || clean.includes('desustream') || clean.includes('playdesu')) {
       try {
-        let res = await fetch(clean, {
+        let res = await this.safeFetch(clean, {
           method: 'HEAD',
-          headers: { ...DEFAULT_HEADERS, 'Referer': 'https://otakudesu.blog/' },
-          signal: AbortSignal.timeout(3500)
+          headers: { ...DEFAULT_HEADERS, 'Referer': `${this.baseUrl}/` },
+          timeoutMs: 4000
         });
         if (res.status === 405) {
-          res = await fetch(clean, {
+          res = await this.safeFetch(clean, {
             method: 'GET',
-            headers: { ...DEFAULT_HEADERS, 'Referer': 'https://otakudesu.blog/', 'Range': 'bytes=0-100' },
-            signal: AbortSignal.timeout(3500)
+            headers: { ...DEFAULT_HEADERS, 'Referer': `${this.baseUrl}/`, 'Range': 'bytes=0-100' },
+            timeoutMs: 4000
           });
         }
         return res.status >= 200 && res.status < 400;
@@ -481,13 +543,13 @@ class OtakudesuService {
     // Google Video blogger URLs: verifikasi stream dengan Range GET bytes=0-100
     if (clean.includes('googlevideo.com') || clean.includes('videoplayback')) {
       try {
-        const res = await fetch(clean, {
+        const res = await this.safeFetch(clean, {
           method: 'GET',
           headers: {
             'User-Agent': DEFAULT_HEADERS['User-Agent'],
             'Range': 'bytes=0-100'
           },
-          signal: AbortSignal.timeout(3500)
+          timeoutMs: 4000
         });
         return res.status === 200 || res.status === 206;
       } catch (e) {
@@ -507,16 +569,16 @@ class OtakudesuService {
         'User-Agent': DEFAULT_HEADERS['User-Agent'],
         ...(ref ? { 'Referer': ref } : {})
       };
-      const res = await fetch(clean, {
+      const res = await this.safeFetch(clean, {
         method: 'HEAD',
         headers,
-        signal: AbortSignal.timeout(6000)
+        timeoutMs: 6000
       });
       if (res.status === 405 || res.status === 403) {
-        const getRes = await fetch(clean, {
+        const getRes = await this.safeFetch(clean, {
           method: 'GET',
           headers: { ...headers, 'Range': 'bytes=0-100' },
-          signal: AbortSignal.timeout(6000)
+          timeoutMs: 6000
         });
         return getRes.status === 200 || getRes.status === 206;
       }
@@ -835,7 +897,7 @@ class OtakudesuService {
     const nAction = nonceAction || 'aa1208d27f29ca340c92c66d1926f13f';
     const sAction = streamAction || '2a3505c93b0035d3f455df82bf976b84';
 
-    const nonceRes = await fetch(ajaxEndpoint, {
+    const nonceRes = await this.safeFetch(ajaxEndpoint, {
       method: 'POST',
       headers: {
         ...DEFAULT_HEADERS,
@@ -844,13 +906,13 @@ class OtakudesuService {
         'Referer': pageUrl || this.baseUrl
       },
       body: new URLSearchParams({ action: nAction }),
-      signal: AbortSignal.timeout(5000)
+      timeoutMs: 6000
     });
     if (!nonceRes.ok) throw new Error(`Gagal mengambil nonce server (${nonceRes.status})`);
     const nonceData = await nonceRes.json().catch(() => null);
     if (!nonceData || !nonceData.data) throw new Error('Token nonce server tidak valid.');
 
-    const streamRes = await fetch(ajaxEndpoint, {
+    const streamRes = await this.safeFetch(ajaxEndpoint, {
       method: 'POST',
       headers: {
         ...DEFAULT_HEADERS,
@@ -865,7 +927,7 @@ class OtakudesuService {
         q: String(q),
         nonce: nonceData.data
       }),
-      signal: AbortSignal.timeout(5000)
+      timeoutMs: 6000
     });
     if (!streamRes.ok) throw new Error(`Server mirror merespons HTTP ${streamRes.status}`);
     const streamJson = await streamRes.json().catch(() => null);
@@ -919,7 +981,7 @@ class OtakudesuService {
 
     // Ambil token nonce
     const ajaxEndpoint = `${this.baseUrl}/wp-admin/admin-ajax.php`;
-    const nonceRes = await fetch(ajaxEndpoint, {
+    const nonceRes = await this.safeFetch(ajaxEndpoint, {
       method: 'POST',
       headers: {
         ...DEFAULT_HEADERS,
@@ -928,7 +990,7 @@ class OtakudesuService {
         'Referer': pageUrl
       },
       body: new URLSearchParams({ action: nonceAction }),
-      signal: AbortSignal.timeout(4500)
+      timeoutMs: 5500
     });
 
     if (!nonceRes.ok) return null;
@@ -959,7 +1021,7 @@ class OtakudesuService {
     let googleFallback = null;
     for (const mirror of mirrorCandidates.slice(0, 8)) {
       try {
-        const streamRes = await fetch(ajaxEndpoint, {
+        const streamRes = await this.safeFetch(ajaxEndpoint, {
           method: 'POST',
           headers: {
             ...DEFAULT_HEADERS,
@@ -974,7 +1036,7 @@ class OtakudesuService {
             q: mirror.data.q,
             nonce: nonce
           }),
-          signal: AbortSignal.timeout(5000)
+          timeoutMs: 5500
         });
 
         if (!streamRes.ok) continue;
@@ -1066,7 +1128,7 @@ class OtakudesuService {
 
     const ajaxEndpoint = `${this.baseUrl}/wp-admin/admin-ajax.php`;
     try {
-      const nonceRes = await fetch(ajaxEndpoint, {
+      const nonceRes = await this.safeFetch(ajaxEndpoint, {
         method: 'POST',
         headers: {
           ...DEFAULT_HEADERS,
@@ -1075,7 +1137,7 @@ class OtakudesuService {
           'Referer': pageUrl
         },
         body: new URLSearchParams({ action: nonceAction }),
-        signal: AbortSignal.timeout(3000)
+        timeoutMs: 4000
       });
 
       if (!nonceRes.ok) return null;
@@ -1083,7 +1145,7 @@ class OtakudesuService {
       if (!nonceData || !nonceData.data) return null;
       const nonce = nonceData.data;
 
-      const streamRes = await fetch(ajaxEndpoint, {
+      const streamRes = await this.safeFetch(ajaxEndpoint, {
         method: 'POST',
         headers: {
           ...DEFAULT_HEADERS,
@@ -1098,7 +1160,7 @@ class OtakudesuService {
           q: mirror.data.q,
           nonce: nonce
         }),
-        signal: AbortSignal.timeout(3000)
+        timeoutMs: 4000
       });
 
       if (!streamRes.ok) return null;
@@ -1260,12 +1322,12 @@ class OtakudesuService {
     // Khusus host vidhide / odvidhide embed (HLS m3u8)
     if (embedUrl.includes('odvidhide.com') || embedUrl.includes('vidhide')) {
       try {
-        const vhRes = await fetch(embedUrl, {
+        const vhRes = await this.safeFetch(embedUrl, {
           headers: {
             ...DEFAULT_HEADERS,
             'Referer': this.baseUrl
           },
-          signal: AbortSignal.timeout(6000)
+          timeoutMs: 6500
         });
         if (vhRes.ok) {
           const vhHtml = await vhRes.text();
@@ -1290,9 +1352,9 @@ class OtakudesuService {
       try {
         let yuUrl = embedUrl;
         if (embedUrl.includes('desudrive.com')) {
-          const yuRes = await fetch(embedUrl, {
+          const yuRes = await this.safeFetch(embedUrl, {
             headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
-            signal: AbortSignal.timeout(6000)
+            timeoutMs: 6500
           });
           if (yuRes.ok) {
             const yuHtml = await yuRes.text();
@@ -1301,9 +1363,9 @@ class OtakudesuService {
           }
         }
         if (yuUrl.includes('yourupload.com')) {
-          const actualRes = await fetch(yuUrl, {
+          const actualRes = await this.safeFetch(yuUrl, {
             headers: { ...DEFAULT_HEADERS, 'Referer': 'https://desudrive.com/' },
-            signal: AbortSignal.timeout(6000)
+            timeoutMs: 6500
           });
           if (actualRes.ok) {
             const actualHtml = await actualRes.text();
@@ -1320,12 +1382,12 @@ class OtakudesuService {
       }
     }
 
-    const res = await fetch(embedUrl, {
+    const res = await this.safeFetch(embedUrl, {
       headers: {
         ...DEFAULT_HEADERS,
         'Referer': this.baseUrl
       },
-      signal: AbortSignal.timeout(3500)
+      timeoutMs: 4500
     });
     if (!res.ok) return null;
     const html = await res.text();

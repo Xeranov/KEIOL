@@ -24,6 +24,7 @@ import {
 import { showToast } from './components/toast';
 import { ensureMobileLicensed, showLicenseGateBlocking, showMobileUpdateModal } from './components/licenseGate';
 import { mobileLicenseService } from './services/licenseService';
+import { aniSkipService } from './services/aniSkipService';
 import { ServerOption } from './types';
 import { App } from '@capacitor/app';
 
@@ -184,7 +185,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (
       url.startsWith('/watch/') ||
       url.includes('/episode/') ||
-      url.includes('otakudesu.blog') ||
+      url.includes('otakudesu.') ||
       url.includes('anichin.') ||
       url.includes('idlixku.com') ||
       url.includes('lk21official') ||
@@ -410,6 +411,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const isFilmSeries = media.source === 'film' || media.source === 'lk21' || media.type === 'movie' || media.type === 'series';
     const filmContentType = isFilmSeries ? (media.type === 'movie' ? 'movie' : 'episode') : undefined;
     const filmContentId = isFilmSeries ? (media.type === 'movie' ? (media.id || media.slug) : (episode?.id || media.id || media.slug)) : undefined;
+    const resolvedEpisodeNumber = episode?.number
+      ? Number(episode.number)
+      : episode?.episodeNumber
+        ? Number(episode.episodeNumber)
+        : aniSkipService.extractEpisodeNumber(episode?.title || episode?.slug || subtitleText || '', media.title);
 
     if (thisRequestId !== currentPlayRequestId) return;
 
@@ -445,7 +451,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               source: media.source,
               streamType: res.streamType || (res.isIframe ? 'iframe' : res.isHls ? 'hls' : 'direct'),
               subtitles: streamSubtitles,
-              episodeNumber: episode?.number ? Number(episode.number) : 1,
+              episodeNumber: resolvedEpisodeNumber,
               contentType: filmContentType,
               contentId: filmContentId,
               referer: res.referer || streamReferer,
@@ -469,7 +475,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               source: media.source,
               streamType: resolved.streamType,
               subtitles: streamSubtitles,
-              episodeNumber: episode?.number ? Number(episode.number) : 1,
+              episodeNumber: resolvedEpisodeNumber,
               contentType: filmContentType,
               contentId: filmContentId,
               servers: streamServers,

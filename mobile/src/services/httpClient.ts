@@ -46,6 +46,10 @@ const DOH_FIRST_HOST_FRAGMENTS = [
   "nhentai.net",
   "bacakomik",
   "otakudesu",
+  "desustream",
+  "desudrive",
+  "odcloud",
+  "kusonime.com",
   "anichin",
   "ani-chin",
   "ok.ru",
@@ -207,17 +211,17 @@ class HttpClient {
       return rawUrl;
     }
     // Browser environment: route third-party origins through Vite dev server proxy
-    if (rawUrl.startsWith("https://otakudesu.blog")) {
-      return rawUrl.replace("https://otakudesu.blog", "/proxy-anime");
+    if (
+      rawUrl.startsWith("https://otakudesu.show") ||
+      rawUrl.startsWith("https://otakudesu.blog")
+    ) {
+      return rawUrl.replace(/https:\/\/otakudesu\.(?:show|blog)/, "/proxy-anime");
     }
     if (rawUrl.startsWith("https://anichin.ro")) {
       return rawUrl.replace("https://anichin.ro", "/proxy-donghua");
     }
-    if (
-      rawUrl.startsWith("https://z3.idlixku.com") ||
-      rawUrl.startsWith("https://z2.idlixku.com")
-    ) {
-      return rawUrl.replace(/https:\/\/z[23]\.idlixku\.com/, "/proxy-film");
+    if (/^https:\/\/z\d+\.idlixku\.com/.test(rawUrl)) {
+      return rawUrl.replace(/https:\/\/z\d+\.idlixku\.com/, "/proxy-film");
     }
     if (rawUrl.startsWith("https://bacakomik.my")) {
       return rawUrl.replace("https://bacakomik.my", "/proxy-komik");
@@ -539,10 +543,10 @@ class HttpClient {
         ) {
           const fallbackProxyUrl = targetUrl
             .replace(
-              /https:\/\/z[23]\.idlixku\.com\/api/,
+              /https:\/\/z\d+\.idlixku\.com\/api/,
               `http://127.0.0.1:${port}/api`,
             )
-            .replace(/https:\/\/z[23]\.idlixku\.com/, `http://127.0.0.1:${port}`)
+            .replace(/https:\/\/z\d+\.idlixku\.com/, `http://127.0.0.1:${port}`)
             .replace(
               "https://komiktap.info",
               `http://127.0.0.1:${port}/proxy-komiktap`,

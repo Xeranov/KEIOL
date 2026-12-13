@@ -5,6 +5,8 @@
  * Features robust episode number resolution and a redundant validation system to prevent invalid skips.
  */
 
+const { smartFetch } = require('./dohResolver');
+
 const CONTINUOUS_ANIME_OFFSETS = {
   'fairy tail': {
     2: 175,  // Series 2 Ep 1 = Continuous Episode 176
@@ -83,7 +85,7 @@ class AniSkipService {
     // Version that strips season (e.g. "Black Clover")
     const baseTitle = titleWithSeason
       .replace(/Season\s+\d+/gi, '')
-      .replace(/S\d+/gi, '')
+      .replace(/\bS\d+\b/gi, '')
       .replace(/\d+(?:st|nd|rd|th)\s+Season/gi, '')
       .replace(/\s+/g, ' ')
       .replace(/[+\s]+$/, '')
@@ -195,10 +197,10 @@ class AniSkipService {
       const end = intervals.op.endTime;
       const duration = end - start;
 
-      // Sensible OP duration: typically 60-100s (standard 85-90s), acceptable bounds 30s - 130s
-      const isSensibleDuration = duration >= 30 && duration <= 130;
-      // Opening must start in early section of episode (within first 8 minutes = 480s)
-      const isSensibleStart = start >= 0 && start <= 480;
+      // Sensible OP duration: typically 60-100s (standard 85-90s), acceptable bounds 20s - 185s
+      const isSensibleDuration = duration >= 20 && duration <= 185;
+      // Opening must start in early section of episode (within first 12 minutes = 720s)
+      const isSensibleStart = start >= 0 && start <= 720;
       // Fits within video duration if known
       const fitsVideo = !validDuration || (end <= (validDuration - 5) && duration < (validDuration * 0.6));
 
@@ -219,8 +221,8 @@ class AniSkipService {
       const end = intervals.ed.endTime;
       const duration = end - start;
 
-      // Sensible ED duration: 30s - 130s
-      const isSensibleDuration = duration >= 30 && duration <= 130;
+      // Sensible ED duration: 20s - 185s
+      const isSensibleDuration = duration >= 20 && duration <= 185;
       // Ending should be in the latter portion of episode if duration is known
       const fitsVideo = !validDuration || (start >= (validDuration * 0.35) && start < validDuration);
 
@@ -244,9 +246,9 @@ class AniSkipService {
     return { op: validOp, ed: validEd };
   }
 
-  async getMalId(searchTitle) {
-    if (!searchTitle) return null;
-    const cacheKey = searchTitle.toLowerCase().trim();
+  async getMalCandidates(searchTitle) {
+    if (!searchTitle) return [];
+    const cacheKey = `cand:${searchTitle.toLowerCase().trim()}`;
     if (this.malIdCache.has(cacheKey)) {
       return this.malIdCache.get(cacheKey);
     }
@@ -254,55 +256,75 @@ class AniSkipService {
     try {
       const query = `
         query ($search: String) {
-          Media (search: $search, type: ANIME) {
-            idMal
-            episodes
-            title { romaji english native }
+          Page(perPage: 5) {
+            media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
+              idMal
+              format
+              episodes
+              title { romaji english native }
+            }
           }
         }
       `;
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-
-      const res = await fetch('https://graphql.anilist.co', {
+      const res = await smartFetch('https://graphql.anilist.co', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ query, variables: { search: searchTitle } }),
-        signal: controller.signal
+        timeoutMs: 7000
       });
-      clearTimeout(timer);
 
-      if (!res.ok) return null;
+      if (!res.ok) return [];
       const data = await res.json();
-      const media = data?.data?.Media;
-      const idMal = media?.idMal;
-      if (idMal) {
-        this.malIdCache.set(cacheKey, idMal);
-        return idMal;
+      const mediaList = Array.isArray(data?.data?.Page?.media) ? data.data.Page.media : [];
+      const withMal = mediaList.filter((m) => m && m.idMal);
+      const tvFirst = [
+        ...withMal.filter((m) => m.format === 'TV' || m.format === 'ONA'),
+        ...withMal.filter((m) => m.format !== 'TV' && m.format !== 'ONA')
+      ];
+      const malIds = [...new Set(tvFirst.map((m) => Number(m.idMal)).filter((n) => Number.isFinite(n) && n > 0))];
+      if (malIds.length > 0) {
+        this.malIdCache.set(cacheKey, malIds);
+        this.malIdCache.set(searchTitle.toLowerCase().trim(), malIds[0]);
       }
+      return malIds;
     } catch (err) {
       console.warn(`[AniSkipService] AniList lookup failed for "${searchTitle}":`, err.message);
+      return [];
     }
-
-    return null;
   }
 
-  async fetchAniSkip(malId, episodeNum) {
+  async getMalId(searchTitle) {
+    if (!searchTitle) return null;
+    const cacheKey = searchTitle.toLowerCase().trim();
+    if (this.malIdCache.has(cacheKey)) {
+      const cached = this.malIdCache.get(cacheKey);
+      return Array.isArray(cached) ? (cached[0] || null) : cached;
+    }
+    const candidates = await this.getMalCandidates(searchTitle);
+    return candidates[0] || null;
+  }
+
+  async _queryAniSkipEndpoint(malId, episodeNum, episodeLength = 0) {
+    const len = Number.isFinite(Number(episodeLength)) && Number(episodeLength) > 0
+      ? Math.round(Number(episodeLength))
+      : 0;
+    const url = `https://api.aniskip.com/v2/skip-times/${malId}/${episodeNum}?types[]=op&types[]=ed&episodeLength=${len}`;
+    const res = await smartFetch(url, { timeoutMs: 7000 });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.found || !Array.isArray(data.results)) return null;
+    return data;
+  }
+
+  async fetchAniSkip(malId, episodeNum, episodeLength = 0) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-
-      const url = `https://api.aniskip.com/v2/skip-times/${malId}/${episodeNum}?types[]=op&types[]=ed&episodeLength=1420`;
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-
-      if (!res.ok) {
-        return { found: false };
+      let data = await this._queryAniSkipEndpoint(malId, episodeNum, episodeLength);
+      if (!data && Number(episodeLength) > 0) {
+        // Fallback with episodeLength=0 so length variance doesn't hide valid crowd-submitted skips
+        data = await this._queryAniSkipEndpoint(malId, episodeNum, 0);
       }
-
-      const data = await res.json();
-      if (!data || !data.found || !Array.isArray(data.results)) {
+      if (!data) {
         return { found: false };
       }
 
@@ -324,7 +346,8 @@ class AniSkipService {
       }
 
       // Redundant validation on the AniSkip data
-      const validated = this.validateSkipIntervals({ op, ed });
+      const durArg = Number(episodeLength) > 0 ? Number(episodeLength) : null;
+      const validated = this.validateSkipIntervals({ op, ed }, durArg);
       if (!validated) {
         return { found: false };
       }
@@ -342,62 +365,99 @@ class AniSkipService {
     }
   }
 
-  async getSkipTimes(animeTitle, episodeNum = 1) {
+  async getSkipTimes(animeTitle, episodeNum = 1, episodeLength = 0) {
     if (!animeTitle) return { found: false };
 
     const parsed = this.parseTitleAndSeason(animeTitle);
     const { baseTitle, titleWithSeason, normalizedSeasonTitle, season } = parsed;
     if (!baseTitle) return { found: false };
 
-    const cacheKey = `${animeTitle.toLowerCase().trim()}_ep_${episodeNum}`;
+    const lenBucket = Number(episodeLength) > 0 ? Math.round(Number(episodeLength)) : 0;
+    const cacheKey = `${animeTitle.toLowerCase().trim()}_ep_${episodeNum}_len_${lenBucket}`;
     if (this.skipTimesCache.has(cacheKey)) {
       return this.skipTimesCache.get(cacheKey);
     }
 
     const baseLower = baseTitle.toLowerCase().trim();
     let effectiveEpisodeNum = episodeNum;
-    let targetMalTitle = baseTitle;
 
     // 1. Cek apakah anime memiliki penomoran episode continuous di AniList/MAL
     if (CONTINUOUS_ANIME_OFFSETS[baseLower] && CONTINUOUS_ANIME_OFFSETS[baseLower][season]) {
       const offset = CONTINUOUS_ANIME_OFFSETS[baseLower][season];
-      // Jika episodeNum masih relatif terhadap season (misal Season 2 Ep 1 bukan continuous Ep 52), tambahkan offset
       if (episodeNum <= offset) {
         effectiveEpisodeNum = episodeNum + offset;
       }
-      targetMalTitle = baseTitle;
-    } else if (season > 1) {
-      // 2. Jika bukan continuous, coba cari season terpisah terlebih dahulu di AniList (misal Jujutsu Kaisen Season 2)
-      let seasonMalId = await this.getMalId(normalizedSeasonTitle);
-      if (!seasonMalId && titleWithSeason && titleWithSeason.toLowerCase() !== normalizedSeasonTitle.toLowerCase()) {
-        seasonMalId = await this.getMalId(titleWithSeason);
-      }
-      if (seasonMalId) {
-        const seasonSkip = await this.fetchAniSkip(seasonMalId, episodeNum);
-        if (seasonSkip.found) {
-          this.skipTimesCache.set(cacheKey, seasonSkip);
-          return seasonSkip;
+      const malIds = await this.getMalCandidates(baseTitle);
+      for (const malId of malIds.slice(0, 2)) {
+        const res = await this.fetchAniSkip(malId, effectiveEpisodeNum, lenBucket);
+        if (res.found) {
+          this.skipTimesCache.set(cacheKey, res);
+          return res;
         }
-        // Season spesifik terdaftar di MAL namun belum memiliki data di AniSkip (cth: Black Clover Season 2).
+      }
+      const notFound = { found: false };
+      this.skipTimesCache.set(cacheKey, notFound);
+      return notFound;
+    }
+
+    if (season > 1) {
+      // 2. Cari season terpisah di AniList (coba normalizedSeasonTitle & titleWithSeason)
+      const seasonCandidates = [];
+      const seenIds = new Set();
+      for (const q of [normalizedSeasonTitle, titleWithSeason]) {
+        if (!q) continue;
+        const ids = await this.getMalCandidates(q);
+        for (const id of ids) {
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            seasonCandidates.push(id);
+          }
+        }
+      }
+      if (seasonCandidates.length > 0) {
+        for (const malId of seasonCandidates.slice(0, 3)) {
+          const seasonSkip = await this.fetchAniSkip(malId, episodeNum, lenBucket);
+          if (seasonSkip.found) {
+            this.skipTimesCache.set(cacheKey, seasonSkip);
+            return seasonSkip;
+          }
+        }
+        // Season spesifik terdaftar di MAL namun belum memiliki data di AniSkip.
         // Jangan fallback ke Season 1 karena akan memuat intro dari episode lawas yang tidak cocok.
-        const notFoundResult = { found: false, malId: seasonMalId, episodeNum };
+        const notFoundResult = { found: false, malId: seasonCandidates[0], episodeNum };
         this.skipTimesCache.set(cacheKey, notFoundResult);
         return notFoundResult;
       }
-      // Fallback ke baseTitle hanya jika season khusus tidak terdaftar di AniList
-      targetMalTitle = baseTitle;
     }
 
-    const malId = await this.getMalId(targetMalTitle);
-    if (!malId) {
-      const result = { found: false };
-      this.skipTimesCache.set(cacheKey, result);
-      return result;
+    // 3. Cari untuk judul standar (season 1 atau season khusus tidak ditemukan)
+    const searchVariants = [titleWithSeason, baseTitle];
+    const cleanRaw = this.cleanHtmlEntities(animeTitle)
+      .replace(/Subtitle\s+Indonesia/gi, '')
+      .replace(/Sub\s+Indo/gi, '')
+      .trim();
+    if (cleanRaw.includes(':')) {
+      searchVariants.push(cleanRaw.split(':')[0].trim());
     }
 
-    const result = await this.fetchAniSkip(malId, effectiveEpisodeNum);
-    this.skipTimesCache.set(cacheKey, result);
-    return result;
+    const triedMalIds = new Set();
+    for (const variant of searchVariants) {
+      if (!variant) continue;
+      const malIds = await this.getMalCandidates(variant);
+      for (const malId of malIds.slice(0, 3)) {
+        if (triedMalIds.has(malId)) continue;
+        triedMalIds.add(malId);
+        const result = await this.fetchAniSkip(malId, effectiveEpisodeNum, lenBucket);
+        if (result.found) {
+          this.skipTimesCache.set(cacheKey, result);
+          return result;
+        }
+      }
+    }
+
+    const notFound = { found: false };
+    this.skipTimesCache.set(cacheKey, notFound);
+    return notFound;
   }
 }
 

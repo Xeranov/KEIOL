@@ -28,8 +28,8 @@ public class LocalMediaServer {
     private static final String TAG = "LocalMediaServer";
 
     private static final int DEFAULT_PORT = 9876;
-    private static final String FILM_HOST = "z3.idlixku.com";
-    private static final String FILM_REFERER = "https://z3.idlixku.com/";
+    private static final String FILM_HOST = "z4.idlixku.com";
+    private static final String FILM_REFERER = "https://z4.idlixku.com/";
     private static final String KOMIKTAP_HOST = "komiktap.info";
     private static final String KOMIKTAP_REFERER = "https://komiktap.info/";
 

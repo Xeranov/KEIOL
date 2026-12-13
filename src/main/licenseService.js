@@ -483,7 +483,7 @@ class DesktopLicenseService {
     }
 
     const now = Date.now();
-    if (session.expiresAt > now && (now - session.verifiedAt) <= 24 * 60 * 60 * 1000) {
+    if (session.expiresAt > now && (now - session.verifiedAt) <= 7 * 24 * 60 * 60 * 1000) {
       this.licensed = true;
       this.lastStatusMessage = 'Mode offline sementara (terverifikasi sebelumnya).';
       this._notifyRendererStatus({ offlineGrace: true });

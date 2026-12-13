@@ -677,8 +677,8 @@ async function triggerRealEpisodeDownload(item: MediaItem, ep: any): Promise<voi
         const contentId = isMovie ? item.id || item.slug || '' : ep.id || '';
         const res = await filmSeriesService.getStreamDirect(contentType, contentId);
         streamUrl = res.streamUrl;
-        referer = 'https://z3.idlixku.com/';
-        origin = 'https://z3.idlixku.com';
+        referer = 'https://z4.idlixku.com/';
+        origin = 'https://z4.idlixku.com';
       } else {
         const epTarget = ep.url || ep.id;
         const src = await animeDonghuaService.getEpisodeStream(

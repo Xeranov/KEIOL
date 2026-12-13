@@ -4,8 +4,8 @@
  * mendekripsi payload _enc_resp_, dengan deteksi Cloudflare jujur & jendela verifikasi interaktif jika diperlukan.
  */
 
-const BASE_URL = 'https://doujindesu.tv';
-const MIRROR_HOSTS = ['doujindesu.xxx', 'doujin.desu.xxx', 'doujindesu.tv'];
+const BASE_URL = 'https://doujin.desu.xxx';
+const MIRROR_HOSTS = ['doujin.desu.xxx', 'doujindesu.xxx', 'doujindesu.tv'];
 const APP_SECRET = 'dfdf72051dbfdc7d76889ebd31324e74';
 const ENC_SALT = 'doujindesu-scrapers-cannot-read-this-super-secret-salt-2026-v2';
 const ENC_EPOCH_MS = 3600000;

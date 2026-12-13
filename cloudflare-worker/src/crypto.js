@@ -115,7 +115,7 @@ export async function signJwt(payload, secret, ttlSec) {
   return `${signingInput}.${toBase64Url(sig)}`;
 }
 
-export async function verifyJwt(token, secret, expectedType = null) {
+export async function verifyJwt(token, secret, expectedType = null, options = {}) {
   if (typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -135,7 +135,10 @@ export async function verifyJwt(token, secret, expectedType = null) {
     const payloadJson = new TextDecoder().decode(fromBase64Url(payloadB64));
     const payload = JSON.parse(payloadJson);
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!payload || typeof payload.exp !== 'number' || payload.exp < nowSec) {
+    if (!payload || typeof payload.exp !== 'number') {
+      return null;
+    }
+    if (!options.allowExpired && payload.exp < nowSec) {
       return null;
     }
     if (expectedType && payload.typ !== expectedType) {

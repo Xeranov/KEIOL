@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { webcrypto } from 'node:crypto';
 import worker from '../src/index.js';
-import { fromBase64Url, toBase64Url } from '../src/crypto.js';
+import { fromBase64Url, sanitizePublicEcJwk, signJwt, toBase64Url } from '../src/crypto.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schemaSql = fs.readFileSync(path.join(__dirname, '../schema.sql'), 'utf8');
@@ -256,6 +256,38 @@ test('Full KEIOL License lifecycle: admin generate, 1-device lock, anti-cloning,
   const verData = await verRes.json();
   assert.equal(verData.valid, true);
   assert.equal(await verifyServerResponseSignature(serverPublicJwk, verData.signedData, verData.serverSignature), true);
+
+  // 6b. Expired license JWT still silently refreshes on /verify when PoP signature & active DB binding match
+  const cleanPubJwk = sanitizePublicEcJwk(dev1.pubJwk);
+  const pubThumbDigest = await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(cleanPubJwk)));
+  const pubThumb = Array.from(new Uint8Array(pubThumbDigest), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  const expiredToken = await signJwt(
+    { typ: 'license', sub: 'budi_01', lid: genData.license.id, did: dev1.deviceId, dpk: pubThumb },
+    env.JWT_SECRET,
+    -3600
+  );
+  const nonceExp = 'nonce_expired_refresh_123';
+  const tsExp = Date.now();
+  const popExp = await dev1.sign(`keiol-verify:${nonceExp}:${tsExp}:${dev1.deviceId}:${expiredToken}`);
+  const expVerRes = await worker.fetch(
+    new Request('https://worker.example.com/api/license/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '2.2.2.2' },
+      body: JSON.stringify({
+        token: expiredToken,
+        deviceId: dev1.deviceId,
+        nonce: nonceExp,
+        timestamp: tsExp,
+        popSignature: popExp,
+        appVersion: '1.1.2'
+      })
+    }),
+    env
+  );
+  assert.equal(expVerRes.status, 200);
+  const expVerData = await expVerRes.json();
+  assert.equal(expVerData.valid, true);
+  assert.ok(expVerData.licenseToken);
 
   // 7. Admin issues new key for "budi_01" with revokePrevious: true -> Device 1 is IMMEDIATELY locked out!
   const gen2Res = await worker.fetch(

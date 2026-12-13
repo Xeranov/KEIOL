@@ -4,6 +4,8 @@
  * and batch download packages/mirrors from kusonime.com.
  */
 
+const { smartFetch } = require('./dohResolver');
+
 const BASE_URL = 'https://kusonime.com';
 
 const DEFAULT_HEADERS = {
@@ -21,8 +23,9 @@ class KusonimeService {
 
   async fetchHtml(url) {
     const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
-    const res = await fetch(fullUrl, {
-      headers: DEFAULT_HEADERS
+    const res = await smartFetch(fullUrl, {
+      headers: DEFAULT_HEADERS,
+      timeoutMs: 12000
     });
     if (!res.ok) {
       throw new Error(`Gagal mengambil data dari Kusonime (HTTP ${res.status}): ${fullUrl}`);

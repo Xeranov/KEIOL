@@ -139,24 +139,40 @@ async function openKeystoreDb(): Promise<IDBDatabase> {
   });
 }
 
+async function getExistingIndexedDbKeyPair(): Promise<DeviceKeyRecord | null> {
+  if (!globalThis.crypto?.subtle || typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openKeystoreDb();
+    const existing = await new Promise<DeviceKeyRecord | null>((resolve, reject) => {
+      const tx = db.transaction(KEYSTORE_STORE_NAME, 'readonly');
+      const req = tx.objectStore(KEYSTORE_STORE_NAME).get(KEY_RECORD_ID);
+      req.onsuccess = () => resolve((req.result as DeviceKeyRecord) || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (existing && existing.privateKey && existing.publicJwk) {
+      return existing;
+    }
+  } catch (_) {}
+  return null;
+}
+
 async function getOrCreateDeviceKeyPair(): Promise<DeviceKeyRecord> {
   if (!globalThis.crypto?.subtle) {
     throw new Error('WebCrypto tidak tersedia di konteks browser ini.');
   }
 
-  const db = await openKeystoreDb();
-  const existing = await new Promise<DeviceKeyRecord | null>((resolve, reject) => {
-    const tx = db.transaction(KEYSTORE_STORE_NAME, 'readonly');
-    const req = tx.objectStore(KEYSTORE_STORE_NAME).get(KEY_RECORD_ID);
-    req.onsuccess = () => resolve((req.result as DeviceKeyRecord) || null);
-    req.onerror = () => reject(req.error);
-  });
-
-  if (existing && existing.privateKey && existing.publicJwk) {
-    db.close();
+  const existing = await getExistingIndexedDbKeyPair();
+  if (existing) {
     return existing;
   }
 
+  // Request persistent WebView storage so Android avoids evicting IndexedDB keys
+  try {
+    await (navigator as any)?.storage?.persist?.();
+  } catch (_) {}
+
+  const db = await openKeystoreDb();
   // Non-extractable private key: raw bytes can never be read by scripts
   const kp = await crypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' },
@@ -188,6 +204,27 @@ async function getOrCreateDeviceKeyPair(): Promise<DeviceKeyRecord> {
 }
 
 async function signWithDeviceKey(message: string): Promise<{ signature: string; publicJwk: JsonWebKey }> {
+  // Backward-compatible: keep using existing IndexedDB key if this device already activated with one,
+  // otherwise use persistent AndroidKeyStore native signing so WebView storage clears never lose the keypair.
+  if (Capacitor.isNativePlatform()) {
+    const existingIdb = await getExistingIndexedDbKeyPair();
+    if (existingIdb) {
+      const sigBuf = await crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        existingIdb.privateKey,
+        textEncoder.encode(message)
+      );
+      return {
+        signature: toBase64Url(sigBuf),
+        publicJwk: existingIdb.publicJwk
+      };
+    }
+    const nativeSig = await keiolBridge.signWithNativeDeviceKey(message);
+    if (nativeSig && nativeSig.signature && nativeSig.publicJwk) {
+      return nativeSig;
+    }
+  }
+
   const rec = await getOrCreateDeviceKeyPair();
   const sigBuf = await crypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
@@ -344,10 +381,47 @@ class MobileLicenseService {
     }
   }
 
+  private async persistSession(session: StoredLicenseSession): Promise<void> {
+    const json = JSON.stringify(session);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, json);
+    } catch (_) {}
+    if (Capacitor.isNativePlatform()) {
+      await keiolBridge.saveLicenseSession(json).catch(() => {});
+    }
+  }
+
+  private async loadSessionWithNativeFallback(): Promise<StoredLicenseSession | null> {
+    const local = this.getStoredSession();
+    if (local) {
+      if (Capacitor.isNativePlatform()) {
+        // Ensure native filesDir backup is populated for existing sessions
+        keiolBridge.saveLicenseSession(JSON.stringify(local)).catch(() => {});
+      }
+      return local;
+    }
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const nativeJson = await keiolBridge.loadLicenseSession();
+        if (nativeJson) {
+          const parsed = JSON.parse(nativeJson) as StoredLicenseSession;
+          if (parsed && parsed.licenseToken && parsed.signedData && parsed.serverSignature) {
+            try { localStorage.setItem(SESSION_STORAGE_KEY, nativeJson); } catch (_) {}
+            return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   clearStoredSession(): void {
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch (_) {}
+    if (Capacitor.isNativePlatform()) {
+      keiolBridge.clearLicenseSession().catch(() => {});
+    }
   }
 
   async activate(username: string, licenseKeyInput: string): Promise<StoredLicenseSession> {
@@ -398,18 +472,18 @@ class MobileLicenseService {
       deviceName,
       signedData: data.signedData,
       serverSignature: data.serverSignature,
-      expiresAt: verifiedPayload.expiresAt || (Date.now() + 24 * 60 * 60 * 1000),
+      expiresAt: verifiedPayload.expiresAt || (Date.now() + 30 * 24 * 60 * 60 * 1000),
       licenseExpiresAt: verifiedPayload.licenseExpiresAt || null,
       verifiedAt: Date.now()
     };
 
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    await this.persistSession(session);
     window.dispatchEvent(new CustomEvent('keiol-license-updated', { detail: session }));
     return session;
   }
 
   async verifySession(): Promise<LicenseStatusResult> {
-    const session = this.getStoredSession();
+    const session = await this.loadSessionWithNativeFallback();
     if (!session) {
       return { licensed: false, code: 'NOT_ACTIVATED', message: 'Aplikasi belum diaktivasi.' };
     }
@@ -465,19 +539,19 @@ class MobileLicenseService {
           keyHint: verifiedPayload.keyHint || session.keyHint,
           signedData: data.signedData,
           serverSignature: data.serverSignature,
-          expiresAt: verifiedPayload.expiresAt || (Date.now() + 24 * 60 * 60 * 1000),
+          expiresAt: verifiedPayload.expiresAt || (Date.now() + 30 * 24 * 60 * 60 * 1000),
           licenseExpiresAt: verifiedPayload.licenseExpiresAt || null,
           verifiedAt: Date.now()
         };
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(refreshed));
+        await this.persistSession(refreshed);
         return { licensed: true, session: refreshed };
       }
     } catch (_) {
-      // Network unreachable: allow brief offline grace ONLY if cryptographic session has not expired
+      // Network unreachable: allow offline grace ONLY if cryptographic session has not expired
     }
 
     const now = Date.now();
-    if (session.expiresAt > now && (now - session.verifiedAt) <= 24 * 60 * 60 * 1000) {
+    if (session.expiresAt > now && (now - session.verifiedAt) <= 7 * 24 * 60 * 60 * 1000) {
       return { licensed: true, offlineGrace: true, session };
     }
 
@@ -489,7 +563,7 @@ class MobileLicenseService {
   }
 
   async logout(): Promise<void> {
-    const session = this.getStoredSession();
+    const session = await this.loadSessionWithNativeFallback();
     if (session) {
       try {
         const { deviceId } = await this.getDeviceIdentity();
@@ -549,7 +623,7 @@ class MobileLicenseService {
   }
 
   async requestPrivateApkDownloadUrl(): Promise<string> {
-    const session = this.getStoredSession();
+    const session = await this.loadSessionWithNativeFallback();
     if (!session) throw new Error('Lisensi aktif diperlukan untuk mengunduh pembaruan privat.');
     const { deviceId } = await this.getDeviceIdentity();
     const nonce = generateNonce();

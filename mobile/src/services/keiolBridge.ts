@@ -71,6 +71,11 @@ export interface AppVersionInfoResult {
 export interface KeiolBridgePlugin {
   getLocalServerPort(): Promise<{ port: number }>;
   getDeviceIdentity(): Promise<DeviceIdentityResult>;
+  getNativeDevicePublicKey(): Promise<{ publicJwk: JsonWebKey }>;
+  signWithNativeDeviceKey(options: { message: string }): Promise<{ signature: string; publicJwk: JsonWebKey }>;
+  saveLicenseSession(options: { sessionJson: string }): Promise<void>;
+  loadLicenseSession(): Promise<{ sessionJson: string }>;
+  clearLicenseSession(): Promise<void>;
   getAppVersionInfo(): Promise<AppVersionInfoResult>;
   openExternalUrl(options: { url: string }): Promise<void>;
   dohRequest(options: DohRequestOptions): Promise<DohResponse>;
@@ -127,6 +132,27 @@ export const keiolBridge = {
   async getDeviceIdentity(): Promise<DeviceIdentityResult | null> {
     if (!Capacitor.isNativePlatform()) return null;
     return NativeKeiolBridge.getDeviceIdentity();
+  },
+
+  async signWithNativeDeviceKey(message: string): Promise<{ signature: string; publicJwk: JsonWebKey } | null> {
+    if (!Capacitor.isNativePlatform()) return null;
+    return NativeKeiolBridge.signWithNativeDeviceKey({ message });
+  },
+
+  async saveLicenseSession(sessionJson: string): Promise<void> {
+    if (!Capacitor.isNativePlatform()) return;
+    await NativeKeiolBridge.saveLicenseSession({ sessionJson });
+  },
+
+  async loadLicenseSession(): Promise<string> {
+    if (!Capacitor.isNativePlatform()) return '';
+    const res = await NativeKeiolBridge.loadLicenseSession();
+    return res?.sessionJson || '';
+  },
+
+  async clearLicenseSession(): Promise<void> {
+    if (!Capacitor.isNativePlatform()) return;
+    await NativeKeiolBridge.clearLicenseSession();
   },
 
   async getAppVersionInfo(): Promise<AppVersionInfoResult> {

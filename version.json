@@ -1,14 +1,14 @@
 {
   "name": "KEIOL",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "minSupportedVersion": "2.4.0",
   "mobileMinSupportedVersion": "1.0.0",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.5.1 tersedia dengan perbaikan sinkronisasi versi Android & Desktop serta login License Key.",
-  "releaseDate": "2026-12-09",
-  "changelog": "- Perbaikan Sistem Versi Terpadu: Versi Android (.apk) dan Desktop (.exe) kini tersinkronisasi penuh dari satu sumber rilis agar pembacaan versi terpasang dan update berjalan akurat.\n- Sistem Login & Lisensi Perangkat Tunggal: Aktivasi wajib Username + License Key dengan kunci kriptografis ECDSA P-256 dan pengikatan 1 perangkat per key.\n- Pembaruan Ikon & Portal Privat Cloudflare: Ikon aplikasi KEIOL terpasang penuh pada Android dan Windows installer.",
+  "forceUpdateMessage": "Pembaruan v2.5.2 tersedia dengan perbaikan sumber streaming, persistensi lisensi perangkat Android, serta akurasi auto-skip anime.",
+  "releaseDate": "2026-12-14",
+  "changelog": "- Pembaruan Sumber Online Anime, Film & Series Streaming, serta Perpustakaan Komik dengan fallback DNS-over-HTTPS (1.1.1.1) otomatis.\n- Perbaikan Persistensi Lisensi Mobile (AndroidKeyStore & penyimpanan lokal native) serta perpanjangan sesi tanpa reset otomatis.\n- Peningkatan Akurasi & Auto-Skip Anime (AniSkip) untuk berbagai musim, durasi pembuka/penutup, dan deteksi nomor episode pada Desktop dan Mobile.",
   "downloadUrl": "https://keiol.xeranov.com/",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.1/KEIOL-Setup-2.5.1.exe",
-  "mobileVersion": "1.1.1",
-  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.1/KEIOL-Mobile-1.1.1.apk"
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.2/KEIOL-Setup-2.5.2.exe",
+  "mobileVersion": "1.1.2",
+  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.2/KEIOL-Mobile-1.1.2.apk"
 }

@@ -4,7 +4,9 @@
  * Includes continuous episode offset mapping, resilient title parsing, and a redundant validation system.
  */
 
+import { Capacitor } from '@capacitor/core';
 import { AniSkipResult, AniSkipInterval } from '../types';
+import { keiolBridge } from './keiolBridge';
 
 export const CONTINUOUS_ANIME_OFFSETS: Record<string, Record<number, number>> = {
   'fairy tail': {
@@ -77,7 +79,7 @@ class AniSkipService {
     const titleWithSeason = cleaned;
     const baseTitle = titleWithSeason
       .replace(/Season\s+\d+/gi, '')
-      .replace(/S\d+/gi, '')
+      .replace(/\bS\d+\b/gi, '')
       .replace(/\d+(?:st|nd|rd|th)\s+Season/gi, '')
       .replace(/\s+/g, ' ')
       .replace(/[+\s]+$/, '')
@@ -169,8 +171,8 @@ class AniSkipService {
       const end = intervals.op.endTime;
       const duration = end - start;
 
-      const isSensibleDuration = duration >= 30 && duration <= 130;
-      const isSensibleStart = start >= 0 && start <= 480;
+      const isSensibleDuration = duration >= 20 && duration <= 185;
+      const isSensibleStart = start >= 0 && start <= 720;
       const fitsVideo = !validDuration || (end <= (validDuration - 5) && duration < (validDuration * 0.6));
 
       if (isSensibleDuration && isSensibleStart && fitsVideo) {
@@ -187,7 +189,7 @@ class AniSkipService {
       const end = intervals.ed.endTime;
       const duration = end - start;
 
-      const isSensibleDuration = duration >= 30 && duration <= 130;
+      const isSensibleDuration = duration >= 20 && duration <= 185;
       const fitsVideo = !validDuration || (start >= (validDuration * 0.35) && start < validDuration);
 
       if (isSensibleDuration && fitsVideo) {
@@ -207,62 +209,113 @@ class AniSkipService {
     return { op: validOp, ed: validEd };
   }
 
-  public async getMalId(searchTitle: string): Promise<number | null> {
-    if (!searchTitle) return null;
-    const cacheKey = searchTitle.toLowerCase().trim();
+  private async fetchJsonWithDohFallback(
+    url: string,
+    method: 'GET' | 'POST' = 'GET',
+    body?: string,
+    headers: Record<string, string> = {}
+  ): Promise<{ ok: boolean; status: number; data: any }> {
+    const timeoutMs = 7000;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(url, {
+        method,
+        headers,
+        body,
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      return { ok: res.ok, status: res.status, data };
+    } catch (_) {
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const dohRes = await keiolBridge.dohRequest({ url, method, headers, body, timeoutMs });
+          const ok = dohRes.status >= 200 && dohRes.status < 300;
+          const data = ok && dohRes.data ? JSON.parse(dohRes.data) : null;
+          return { ok, status: dohRes.status, data };
+        } catch (_) {}
+      }
+      return { ok: false, status: 0, data: null };
+    }
+  }
+
+  public async getMalCandidates(searchTitle: string): Promise<number[]> {
+    if (!searchTitle) return [];
+    const cacheKey = `cand:${searchTitle.toLowerCase().trim()}`;
     if (this.malIdCache.has(cacheKey)) {
-      return this.malIdCache.get(cacheKey)!;
+      const cached = this.malIdCache.get(cacheKey);
+      if (Array.isArray(cached)) return cached;
     }
 
     try {
       const query = `
         query ($search: String) {
-          Media (search: $search, type: ANIME) {
-            idMal
-            episodes
-            title { romaji english native }
+          Page(perPage: 5) {
+            media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
+              idMal
+              format
+              episodes
+              title { romaji english native }
+            }
           }
         }
       `;
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await this.fetchJsonWithDohFallback(
+        'https://graphql.anilist.co',
+        'POST',
+        JSON.stringify({ query, variables: { search: searchTitle } }),
+        { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+      );
+      if (!res.ok || !res.data) return [];
 
-      const res = await fetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ query, variables: { search: searchTitle } }),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-
-      if (!res.ok) return null;
-      const data = await res.json();
-      const idMal = data?.data?.Media?.idMal;
-      if (idMal) {
-        this.malIdCache.set(cacheKey, idMal);
-        return idMal;
+      const mediaList = Array.isArray(res.data?.data?.Page?.media) ? res.data.data.Page.media : [];
+      const withMal = mediaList.filter((m: any) => m && m.idMal);
+      const tvFirst = [
+        ...withMal.filter((m: any) => m.format === 'TV' || m.format === 'ONA'),
+        ...withMal.filter((m: any) => m.format !== 'TV' && m.format !== 'ONA')
+      ];
+      const malIds = [...new Set(tvFirst.map((m: any) => Number(m.idMal)).filter((n) => Number.isFinite(n) && n > 0))];
+      if (malIds.length > 0) {
+        (this.malIdCache as Map<string, any>).set(cacheKey, malIds);
+        this.malIdCache.set(searchTitle.toLowerCase().trim(), malIds[0]);
       }
+      return malIds;
     } catch (_) {}
 
-    return null;
+    return [];
   }
 
-  public async fetchAniSkip(malId: number, episodeNum: number): Promise<AniSkipResult> {
+  public async getMalId(searchTitle: string): Promise<number | null> {
+    if (!searchTitle) return null;
+    const cacheKey = searchTitle.toLowerCase().trim();
+    if (this.malIdCache.has(cacheKey)) {
+      const cached = this.malIdCache.get(cacheKey) as any;
+      return Array.isArray(cached) ? (cached[0] || null) : cached;
+    }
+    const candidates = await this.getMalCandidates(searchTitle);
+    return candidates[0] || null;
+  }
+
+  private async queryAniSkipEndpoint(malId: number, episodeNum: number, episodeLength = 0): Promise<any | null> {
+    const len = Number.isFinite(episodeLength) && episodeLength > 0 ? Math.round(episodeLength) : 0;
+    const url = `https://api.aniskip.com/v2/skip-times/${malId}/${episodeNum}?types[]=op&types[]=ed&episodeLength=${len}`;
+    const res = await this.fetchJsonWithDohFallback(url, 'GET', undefined, { Accept: 'application/json' });
+    if (!res.ok || !res.data || !res.data.found || !Array.isArray(res.data.results)) {
+      return null;
+    }
+    return res.data;
+  }
+
+  public async fetchAniSkip(malId: number, episodeNum: number, episodeLength = 0): Promise<AniSkipResult> {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-
-      const url = `https://api.aniskip.com/v2/skip-times/${malId}/${episodeNum}?types[]=op&types[]=ed&episodeLength=1420`;
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-
-      if (!res.ok) return { found: false };
-      const data = await res.json();
-
-      if (!data || !data.found || !Array.isArray(data.results)) {
-        return { found: false };
+      let data = await this.queryAniSkipEndpoint(malId, episodeNum, episodeLength);
+      if (!data && episodeLength > 0) {
+        data = await this.queryAniSkipEndpoint(malId, episodeNum, 0);
       }
+      if (!data) return { found: false };
 
       let op: AniSkipInterval | null = null;
       let ed: AniSkipInterval | null = null;
@@ -281,7 +334,8 @@ class AniSkipService {
         }
       }
 
-      const validated = this.validateSkipIntervals({ op, ed });
+      const durArg = episodeLength > 0 ? episodeLength : null;
+      const validated = this.validateSkipIntervals({ op, ed }, durArg);
       if (!validated) return { found: false };
 
       return {
@@ -296,21 +350,21 @@ class AniSkipService {
     }
   }
 
-  public async getSkipTimes(animeTitle: string, episodeNum = 1): Promise<AniSkipResult> {
+  public async getSkipTimes(animeTitle: string, episodeNum = 1, episodeLength = 0): Promise<AniSkipResult> {
     if (!animeTitle) return { found: false };
 
     const parsed = this.parseTitleAndSeason(animeTitle);
     const { baseTitle, titleWithSeason, normalizedSeasonTitle, season } = parsed;
     if (!baseTitle) return { found: false };
 
-    const cacheKey = `${animeTitle.toLowerCase().trim()}_ep_${episodeNum}`;
+    const lenBucket = Number.isFinite(episodeLength) && episodeLength > 0 ? Math.round(episodeLength) : 0;
+    const cacheKey = `${animeTitle.toLowerCase().trim()}_ep_${episodeNum}_len_${lenBucket}`;
     if (this.skipTimesCache.has(cacheKey)) {
       return this.skipTimesCache.get(cacheKey)!;
     }
 
     const baseLower = baseTitle.toLowerCase().trim();
     let effectiveEpisodeNum = episodeNum;
-    let targetMalTitle = baseTitle;
 
     // 1. Continuous offsets
     if (CONTINUOUS_ANIME_OFFSETS[baseLower] && CONTINUOUS_ANIME_OFFSETS[baseLower][season]) {
@@ -318,36 +372,75 @@ class AniSkipService {
       if (episodeNum <= offset) {
         effectiveEpisodeNum = episodeNum + offset;
       }
-      targetMalTitle = baseTitle;
-    } else if (season > 1) {
-      // 2. Separate season in AniList
-      let seasonMalId = await this.getMalId(normalizedSeasonTitle);
-      if (!seasonMalId && titleWithSeason && titleWithSeason.toLowerCase() !== normalizedSeasonTitle.toLowerCase()) {
-        seasonMalId = await this.getMalId(titleWithSeason);
-      }
-      if (seasonMalId) {
-        const seasonSkip = await this.fetchAniSkip(seasonMalId, episodeNum);
-        if (seasonSkip.found) {
-          this.skipTimesCache.set(cacheKey, seasonSkip);
-          return seasonSkip;
+      const malIds = await this.getMalCandidates(baseTitle);
+      for (const malId of malIds.slice(0, 2)) {
+        const res = await this.fetchAniSkip(malId, effectiveEpisodeNum, lenBucket);
+        if (res.found) {
+          this.skipTimesCache.set(cacheKey, res);
+          return res;
         }
-        const notFound = { found: false, malId: seasonMalId, episodeNum };
+      }
+      const notFound = { found: false };
+      this.skipTimesCache.set(cacheKey, notFound);
+      return notFound;
+    }
+
+    if (season > 1) {
+      // 2. Separate season in AniList
+      const seasonCandidates: number[] = [];
+      const seenIds = new Set<number>();
+      for (const q of [normalizedSeasonTitle, titleWithSeason]) {
+        if (!q) continue;
+        const ids = await this.getMalCandidates(q);
+        for (const id of ids) {
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            seasonCandidates.push(id);
+          }
+        }
+      }
+      if (seasonCandidates.length > 0) {
+        for (const malId of seasonCandidates.slice(0, 3)) {
+          const seasonSkip = await this.fetchAniSkip(malId, episodeNum, lenBucket);
+          if (seasonSkip.found) {
+            this.skipTimesCache.set(cacheKey, seasonSkip);
+            return seasonSkip;
+          }
+        }
+        const notFound = { found: false, malId: seasonCandidates[0], episodeNum };
         this.skipTimesCache.set(cacheKey, notFound);
         return notFound;
       }
-      targetMalTitle = baseTitle;
     }
 
-    const malId = await this.getMalId(targetMalTitle);
-    if (!malId) {
-      const res = { found: false };
-      this.skipTimesCache.set(cacheKey, res);
-      return res;
+    // 3. Standard search variants
+    const searchVariants = [titleWithSeason, baseTitle];
+    const cleanRaw = this.cleanHtmlEntities(animeTitle)
+      .replace(/Subtitle\s+Indonesia/gi, '')
+      .replace(/Sub\s+Indo/gi, '')
+      .trim();
+    if (cleanRaw.includes(':')) {
+      searchVariants.push(cleanRaw.split(':')[0].trim());
     }
 
-    const result = await this.fetchAniSkip(malId, effectiveEpisodeNum);
-    this.skipTimesCache.set(cacheKey, result);
-    return result;
+    const triedMalIds = new Set<number>();
+    for (const variant of searchVariants) {
+      if (!variant) continue;
+      const malIds = await this.getMalCandidates(variant);
+      for (const malId of malIds.slice(0, 3)) {
+        if (triedMalIds.has(malId)) continue;
+        triedMalIds.add(malId);
+        const result = await this.fetchAniSkip(malId, effectiveEpisodeNum, lenBucket);
+        if (result.found) {
+          this.skipTimesCache.set(cacheKey, result);
+          return result;
+        }
+      }
+    }
+
+    const notFound = { found: false };
+    this.skipTimesCache.set(cacheKey, notFound);
+    return notFound;
   }
 }
 

@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   otakudesuResolveStreamUrl: (embedUrl) => ipcRenderer.invoke('otakudesu:resolveStreamUrl', embedUrl),
   otakudesuResolveMirrorServer: (payload) => ipcRenderer.invoke('otakudesu:resolveMirrorServer', payload),
   otakudesuGetBatchDetails: (urlOrSlug) => ipcRenderer.invoke('otakudesu:getBatchDetails', urlOrSlug),
-  getAnimeSkipTimes: (animeTitle, episodeNum) => ipcRenderer.invoke('aniskip:getSkipTimes', animeTitle, episodeNum),
+  getAnimeSkipTimes: (animeTitle, episodeNum, episodeLength) => ipcRenderer.invoke('aniskip:getSkipTimes', animeTitle, episodeNum, episodeLength),
   validateAnimeSkipTimes: (intervals, videoDuration) => ipcRenderer.invoke('aniskip:validateSkipIntervals', intervals, videoDuration),
   aniskipExtractEpisodeNumber: (rawString, animeTitle) => ipcRenderer.invoke('aniskip:extractEpisodeNumber', rawString, animeTitle),
 

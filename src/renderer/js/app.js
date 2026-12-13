@@ -379,7 +379,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (btnFallbackOpenWeb && (e.detail?.webUrl || e.detail?.codeName === 'IDLIX_STREAM_ERROR' || e.detail?.codeName === 'LK21_STREAM_ERROR')) {
         btnFallbackOpenWeb.classList.remove('hidden');
-        const targetUrl = e.detail?.webUrl || 'https://z3.idlixku.com/';
+        const targetUrl = e.detail?.webUrl || 'https://z4.idlixku.com/';
         btnFallbackOpenWeb.onclick = () => {
           if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
             window.electronAPI.openExternal(targetUrl);

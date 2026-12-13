@@ -323,7 +323,7 @@ export function openIdlixLoginModal(onSuccess?: () => void): void {
   });
 
   overlay.querySelector('#btn-open-register-web')?.addEventListener('click', () => {
-    window.open('https://z3.idlixku.com/', '_blank', 'noopener');
+    window.open('https://z4.idlixku.com/', '_blank', 'noopener');
   });
 
   const form = overlay.querySelector('#film-login-form') as HTMLFormElement;

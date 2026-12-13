@@ -16,8 +16,8 @@ try {
   electronApp = require('electron').app;
 } catch (e) {}
 
-const IDLIX_API_BASE = 'https://z3.idlixku.com/api';
-const IDLIX_REFERER = 'https://z3.idlixku.com/';
+const IDLIX_API_BASE = 'https://z4.idlixku.com/api';
+const IDLIX_REFERER = 'https://z4.idlixku.com/';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const AUTH_COOKIE_NAMES = new Set([
   'access_token',

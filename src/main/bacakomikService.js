@@ -4,6 +4,8 @@
  * chapter list, dan webtoon image reader dari bacakomik.my
  */
 
+const { smartFetch } = require('./dohResolver');
+
 const BASE_URL = 'https://bacakomik.my';
 
 const DEFAULT_HEADERS = {
@@ -19,7 +21,7 @@ class BacaKomikService {
   }
 
   /**
-   * Helper request HTTP dengan timeout aman
+   * Helper request HTTP dengan timeout aman & fallback DoH 1.1.1.1
    */
   async fetchHtml(url) {
     const fullUrl = url.startsWith('http') ? url : `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
@@ -27,9 +29,10 @@ class BacaKomikService {
     const timeout = setTimeout(() => controller.abort(), 18000);
 
     try {
-      const res = await fetch(fullUrl, {
+      const res = await smartFetch(fullUrl, {
         headers: DEFAULT_HEADERS,
-        signal: controller.signal
+        signal: controller.signal,
+        timeoutMs: 18000
       });
 
       if (!res.ok) {

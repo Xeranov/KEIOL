@@ -15,8 +15,8 @@ import {
   FilterOptions,
 } from '../types';
 
-const API_BASE = 'https://z3.idlixku.com/api';
-const REFERER = 'https://z3.idlixku.com/';
+const API_BASE = 'https://z4.idlixku.com/api';
+const REFERER = 'https://z4.idlixku.com/';
 
 const AUTH_COOKIE_NAMES = [
   'access_token',

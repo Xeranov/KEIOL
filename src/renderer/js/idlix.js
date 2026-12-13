@@ -1492,8 +1492,8 @@ class IdlixManager {
       btnOpenWeb.addEventListener('click', () => {
         const slug = detail.slug || detail.id;
         const webUrl = isSeries
-          ? `https://z3.idlixku.com/series/${slug}`
-          : `https://z3.idlixku.com/movie/${slug}`;
+          ? `https://z4.idlixku.com/series/${slug}`
+          : `https://z4.idlixku.com/movie/${slug}`;
         if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
           window.electronAPI.openExternal(webUrl);
         }
@@ -1763,8 +1763,8 @@ class IdlixManager {
       console.error('[Idlix] Playback error:', err);
       const slug = mediaObj?.slug || mediaObj?.id || '';
       const webUrl = (contentType === 'tv_series' || contentType === 'episode' || episodeObj)
-        ? `https://z3.idlixku.com/series/${slug}`
-        : `https://z3.idlixku.com/movie/${slug}`;
+        ? `https://z4.idlixku.com/series/${slug}`
+        : `https://z4.idlixku.com/movie/${slug}`;
       window.dispatchEvent(new CustomEvent('player:error', {
         detail: {
           message: `Gagal memutar streaming Idlix: ${err.message}`,
@@ -1911,7 +1911,7 @@ class IdlixManager {
   bindAccountEvents() {
     const openRegister = () => {
       if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
-        window.electronAPI.openExternal('https://z3.idlixku.com/auth/register');
+        window.electronAPI.openExternal('https://z4.idlixku.com/auth/register');
       }
     };
 

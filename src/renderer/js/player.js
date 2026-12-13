@@ -1185,8 +1185,8 @@ class VidPlayerCore {
       const end = intervals.op.endTime;
       const duration = end - start;
 
-      const isSensibleDuration = duration >= 30 && duration <= 130;
-      const isSensibleStart = start >= 0 && start <= 480;
+      const isSensibleDuration = duration >= 20 && duration <= 185;
+      const isSensibleStart = start >= 0 && start <= 720;
       const fitsVideo = !validDuration || (end <= (validDuration - 5) && duration < (validDuration * 0.6));
 
       if (isSensibleDuration && isSensibleStart && fitsVideo) {
@@ -1204,7 +1204,7 @@ class VidPlayerCore {
       const end = intervals.ed.endTime;
       const duration = end - start;
 
-      const isSensibleDuration = duration >= 30 && duration <= 130;
+      const isSensibleDuration = duration >= 20 && duration <= 185;
       const fitsVideo = !validDuration || (start >= (validDuration * 0.35) && start < validDuration);
 
       if (isSensibleDuration && fitsVideo) {

@@ -246,7 +246,7 @@ class DownloadManager {
           redirect: 'manual',
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://otakudesu.blog/'
+            'Referer': 'https://otakudesu.show/'
           }
         });
 
@@ -449,7 +449,7 @@ class DownloadManager {
           ...customHeaders
         };
         if (/otakudesu|odcloud|desustream/i.test(finalUrl)) {
-          reqHeaders['Referer'] = 'https://otakudesu.blog/';
+          reqHeaders['Referer'] = 'https://otakudesu.show/';
         }
 
         const res = await fetch(finalUrl, {

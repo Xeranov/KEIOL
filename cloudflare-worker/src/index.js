@@ -30,7 +30,7 @@ import {
   validateWebDownloadPayload
 } from './validation.js';
 
-const LICENSE_TOKEN_TTL_SEC = 24 * 60 * 60; // 24h
+const LICENSE_TOKEN_TTL_SEC = 30 * 24 * 60 * 60; // 30d session TTL (still PoP-verified every check)
 const ADMIN_SESSION_TTL_SEC = 4 * 60 * 60; // 4h
 
 function parseAllowedOrigins(env) {
@@ -366,9 +366,9 @@ async function handleActivate(request, env, corsHeaders) {
   );
 }
 
-async function verifyActiveLicenseAndPop(request, env, bodyData, popPrefix, extraPopSegment = '') {
+async function verifyActiveLicenseAndPop(request, env, bodyData, popPrefix, extraPopSegment = '', jwtOptions = {}) {
   const { token, deviceId, nonce, timestamp, popSignature } = bodyData;
-  const jwtPayload = await verifyJwt(token, env.JWT_SECRET, 'license');
+  const jwtPayload = await verifyJwt(token, env.JWT_SECRET, 'license', jwtOptions);
   if (!jwtPayload || !constantTimeEqual(jwtPayload.did, deviceId)) {
     return { errorStatus: 401, code: 'TOKEN_INVALID', error: 'Sesi lisensi tidak valid atau kedaluwarsa.' };
   }
@@ -420,7 +420,7 @@ async function handleVerify(request, env, corsHeaders) {
   const validated = validateVerifyPayload(parsed.data);
   if (validated.error) return jsonResponse({ valid: false, error: validated.error }, 400, corsHeaders);
 
-  const check = await verifyActiveLicenseAndPop(request, env, validated.data, 'keiol-verify');
+  const check = await verifyActiveLicenseAndPop(request, env, validated.data, 'keiol-verify', '', { allowExpired: true });
   if (check.errorStatus) {
     return jsonResponse({ valid: false, code: check.code, error: check.error }, check.errorStatus, corsHeaders);
   }
@@ -477,7 +477,7 @@ async function handleLicenseLogout(request, env, corsHeaders) {
   const validated = validateVerifyPayload(parsed.data);
   if (validated.error) return jsonResponse({ ok: false, error: validated.error }, 400, corsHeaders);
 
-  const check = await verifyActiveLicenseAndPop(request, env, validated.data, 'keiol-logout');
+  const check = await verifyActiveLicenseAndPop(request, env, validated.data, 'keiol-logout', '', { allowExpired: true });
   if (check.license) {
     const ipHash = await hashClientIp(request, env.LICENSE_PEPPER);
     await logAudit(env.DB, {

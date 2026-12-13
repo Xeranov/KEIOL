@@ -132,7 +132,9 @@ export class MobilePlayer {
   private isFullscreen = false;
   private isClosed = true;
   private aspectRatioMode: 'fit' | 'fill' = 'fit';
-  private autoAniSkipEnabled = false;
+  private autoAniSkipEnabled = true;
+  private hasAutoSkippedOp = false;
+  private hasAutoSkippedEd = false;
   private originalPlaybackRate = 1.0;
   private currentBrightness = 1.0;
   private volumeBoostPercent = 100;
@@ -217,16 +219,18 @@ export class MobilePlayer {
       const settingAni = localStorage.getItem('keiol_setting_aniskip');
       const legacyAni = localStorage.getItem('keiol_aniskip_auto');
       if (settingAni !== null) {
-        this.autoAniSkipEnabled = settingAni === 'true';
+        this.autoAniSkipEnabled = settingAni !== 'false';
       } else if (legacyAni !== null) {
-        this.autoAniSkipEnabled = legacyAni === 'true';
+        this.autoAniSkipEnabled = legacyAni !== 'false';
+      } else {
+        this.autoAniSkipEnabled = true;
       }
       const savedSpeed = parseFloat(localStorage.getItem('keiol_setting_speed') || '1.0');
       if (Number.isFinite(savedSpeed) && savedSpeed >= 0.25 && savedSpeed <= 4.0) {
         this.originalPlaybackRate = savedSpeed;
       }
     } catch (_e) {
-      this.autoAniSkipEnabled = false;
+      this.autoAniSkipEnabled = true;
     }
     this.syncSkipIntroButtonLabel();
   }
@@ -530,19 +534,24 @@ export class MobilePlayer {
     // Reset surface styling
     this.setBrightness(1.0);
     this.setAspectRatio('fit');
+    this.hasAutoSkippedOp = false;
+    this.hasAutoSkippedEd = false;
     this.unlockBtnEl?.classList.add('hidden');
     this.aniskipBtnEl?.classList.add('hidden');
     this.showControls();
 
     // Otomatis fetch AniSkip jika interval belum tersedia
     if (!options.skipIntervals && options.title) {
-      const epNum = options.episodeNumber || 1;
+      const epNum = options.episodeNumber && options.episodeNumber > 0
+        ? options.episodeNumber
+        : aniSkipService.extractEpisodeNumber(options.subtitle || options.episodeUrl || '', options.title);
+      const requestUrl = options.episodeUrl || options.videoUrl;
       aniSkipService.getSkipTimes(options.title, epNum).then((res) => {
-        if (res && res.found) {
+        if (res && res.found && this.currentOptions && (this.currentOptions.episodeUrl === requestUrl || this.currentOptions.videoUrl === requestUrl)) {
           const intervals: AniSkipInterval[] = [];
           if (res.op) intervals.push({ type: 'op', startTime: res.op.startTime, endTime: res.op.endTime });
           if (res.ed) intervals.push({ type: 'ed', startTime: res.ed.startTime, endTime: res.ed.endTime });
-          if (this.currentOptions && intervals.length > 0) {
+          if (intervals.length > 0) {
             this.currentOptions.skipIntervals = intervals;
           }
         }
@@ -555,7 +564,7 @@ export class MobilePlayer {
       let subUrl = preferredSub.src || preferredSub.path;
       if (subUrl) {
         if (!subUrl.startsWith('http')) {
-          subUrl = subUrl.startsWith('/') ? `https://z3.idlixku.com${subUrl}` : `https://z3.idlixku.com/${subUrl}`;
+          subUrl = subUrl.startsWith('/') ? `https://z4.idlixku.com${subUrl}` : `https://z4.idlixku.com/${subUrl}`;
         }
         httpClient.getText(subUrl).then((vttText) => {
           if (vttText && vttText.length > 10) {
@@ -592,7 +601,7 @@ export class MobilePlayer {
     const isWebPage =
       !isLocalOffline &&
       (options.videoUrl.includes('/episode/') ||
-        options.videoUrl.includes('otakudesu.blog') ||
+        options.videoUrl.includes('otakudesu.') ||
         options.videoUrl.startsWith('/watch/'));
     const isIframe =
       !isLocalOffline &&
@@ -1406,6 +1415,24 @@ export class MobilePlayer {
       this.timeDurationEl.textContent = formatTime(this.videoEl.duration || 0);
     }
 
+    // Re-validate AniSkip intervals against actual video duration if available
+    const dur = this.videoEl?.duration;
+    if (dur && Number.isFinite(dur) && dur > 0 && this.currentOptions?.skipIntervals?.length) {
+      const opRaw = this.currentOptions.skipIntervals.find((i) => i.type === 'op') || null;
+      const edRaw = this.currentOptions.skipIntervals.find((i) => i.type === 'ed') || null;
+      const validated = aniSkipService.validateSkipIntervals(
+        {
+          op: opRaw ? { startTime: opRaw.startTime, endTime: opRaw.endTime } : null,
+          ed: edRaw ? { startTime: edRaw.startTime, endTime: edRaw.endTime } : null
+        },
+        dur
+      );
+      const nextIntervals: AniSkipInterval[] = [];
+      if (validated?.op) nextIntervals.push({ type: 'op', startTime: validated.op.startTime, endTime: validated.op.endTime });
+      if (validated?.ed) nextIntervals.push({ type: 'ed', startTime: validated.ed.startTime, endTime: validated.ed.endTime });
+      this.currentOptions.skipIntervals = nextIntervals;
+    }
+
     // Periksa apakah ada riwayat tontonan untuk melanjutkan (Resume Playback)
     this.handleResumePlayback();
   }
@@ -1457,15 +1484,32 @@ export class MobilePlayer {
       return;
     }
 
+    const opInv = intervals.find((i) => i.type === 'op');
+    const edInv = intervals.find((i) => i.type === 'ed');
+    if (opInv && currentTime < opInv.startTime - 2) {
+      this.hasAutoSkippedOp = false;
+    }
+    if (edInv && currentTime < edInv.startTime - 2) {
+      this.hasAutoSkippedEd = false;
+    }
+
     const currentInterval = intervals.find(
       (inv) => currentTime >= inv.startTime && currentTime < inv.endTime
     );
 
     if (currentInterval) {
-      if (this.autoAniSkipEnabled) {
-        // Lewati otomatis tanpa tombol
+      const alreadyAutoSkipped = currentInterval.type === 'op' ? this.hasAutoSkippedOp : this.hasAutoSkippedEd;
+      if (this.autoAniSkipEnabled && !alreadyAutoSkipped) {
+        if (currentInterval.type === 'op') this.hasAutoSkippedOp = true;
+        else this.hasAutoSkippedEd = true;
         if (this.videoEl) {
-          this.videoEl.currentTime = currentInterval.endTime + 0.2;
+          const dur = this.videoEl.duration;
+          let target = currentInterval.endTime + 0.2;
+          if (dur && Number.isFinite(dur) && dur > 10) {
+            target = Math.min(target, dur - 1);
+          }
+          this.videoEl.currentTime = target;
+          this.aniskipBtnEl?.classList.add('hidden');
           this.showToast(currentInterval.type === 'op' ? 'Melewati Opening (AniSkip)' : 'Melewati Ending (AniSkip)');
         }
       } else {

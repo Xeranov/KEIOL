@@ -4,6 +4,21 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.5.2] - 2026-12-14
+
+### Diperbaiki (Fixed)
+- **Pembaruan Sumber & Resolusi DNS-over-HTTPS (Desktop & Mobile)**:
+  - Memperbarui domain aktif serta daftar cermin (*mirror*) untuk **Online Anime & Video Streaming Hub**, **Film & Series Streaming**, dan **Perpustakaan Komik / Manga Reader**, serta membuat ekstraksi tautan episode bersifat agnostik terhadap perubahan domain.
+  - Menambahkan dukungan *fallback* Cloudflare DNS-over-HTTPS (`1.1.1.1`) secara otomatis pada layanan streaming anime dan komik Desktop sehingga pemuatan berjalan lancar tanpa perlu mengubah pengaturan DNS sistem.
+- **Persistensi Lisensi Perangkat Mobile & Sesi Cloudflare**:
+  - Menyimpan kunci kriptografis perangkat ECDSA P-256 secara persisten di `AndroidKeyStore` dan sesi lisensi di penyimpanan file native Android sehingga tidak terhapus saat cache/storage WebView dibersihkan.
+  - Memperpanjang masa berlaku token sesi menjadi 30 hari serta mendukung pembaruan token otomatis yang terverifikasi Proof-of-Possession pada endpoint verifikasi sehingga aplikasi tidak reset ke layar aktivasi setelah tidak dibuka beberapa hari.
+- **Akurasi & Auto-Skip Anime (AniSkip Desktop & Mobile)**:
+  - Menghapus filter panjang episode statis pada kueri AniSkip (dengan *fallback* `episodeLength=0`), memperluas batas validasi durasi pembuka/penutup (`20s–185s`), serta meningkatkan pencarian kandidat multi-judul di AniList.
+  - Memperbaiki ekstraksi nomor episode, menyamakan default Auto-Skip aktif (`true`) pada pemutar video Mobile, serta menambahkan pencegahan loop *seek* dan *fallback* DoH.
+
+---
+
 ## [2.4.0] - 2026-12-09
 
 ### Ditambahkan (Added)
