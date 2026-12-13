@@ -16,8 +16,55 @@ permissions:
   contents: write
 
 jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy_worker: ${{ steps.filter.outputs.deploy_worker }}
+      build_apps: ${{ steps.filter.outputs.build_apps }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME_FULL: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [[ "$GITHUB_REF_NAME_FULL" == refs/tags/v* ]]; then
+            echo "deploy_worker=true" >> "$GITHUB_OUTPUT"
+            echo "build_apps=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD || true)
+          else
+            CHANGED=$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" || git diff --name-only HEAD~1 HEAD || true)
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          if echo "$CHANGED" | grep -q '^cloudflare-worker/'; then
+            echo "deploy_worker=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy_worker=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -Eq '^(version\.json|\.github/workflows/release-and-sync\.yml)$'; then
+            echo "build_apps=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_apps=false" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy-worker:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(join(github.event.head_commit.modified, ','), 'cloudflare-worker/') || startsWith(github.ref, 'refs/tags/v') }}
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.deploy_worker == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,7 +94,8 @@ jobs:
           npx wrangler deploy
 
   build-desktop:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(join(github.event.head_commit.modified, ','), 'version.json') || contains(join(github.event.head_commit.modified, ','), '.github/workflows/release-and-sync.yml') || startsWith(github.ref, 'refs/tags/v') }}
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.build_apps == 'true' }}
     runs-on: windows-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -88,7 +136,8 @@ jobs:
           path: dist/KEIOL-Setup-*.exe
 
   build-mobile:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(join(github.event.head_commit.modified, ','), 'version.json') || contains(join(github.event.head_commit.modified, ','), '.github/workflows/release-and-sync.yml') || startsWith(github.ref, 'refs/tags/v') }}
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.build_apps == 'true' }}
     runs-on: ubuntu-latest
     outputs:
       mobile_version: ${{ steps.meta.outputs.mobile_version }}
