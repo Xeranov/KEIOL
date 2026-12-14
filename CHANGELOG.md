@@ -4,6 +4,18 @@ Semua perubahan penting pada proyek **KEIOL** akan didokumentasikan di berkas in
 
 ---
 
+## [2.5.3] - 2026-12-14
+
+### Diperbaiki (Fixed)
+- **Toggle Auto-Skip Intro (Desktop & Mobile)**:
+  - Menghapus listener klik ganda pada tombol pengaturan Auto-Skip Intro di pemutar Desktop sehingga fitur Auto-Skip kini dapat dinonaktifkan dan diaktifkan kembali dengan satu kali klik.
+  - Menyelaraskan pembacaan fallback preferensi Auto-Skip pada halaman pengaturan Mobile.
+- **Pipeline Rilis GitHub Actions**:
+  - Menetapkan `artifactName` installer Windows (`KEIOL-Setup-${version}.exe`) agar cocok dengan pengambilan artefak rilis dan `latest.yml`.
+  - Memperbarui `setup-android` ke `v4` dan `setup-java` ke `v5`, menambahkan `if-no-files-found: error`, serta menonaktifkan trigger tag otomatis pada workflow lama agar tidak bentrok.
+
+---
+
 ## [2.5.2] - 2026-12-14
 
 ### Diperbaiki (Fixed)

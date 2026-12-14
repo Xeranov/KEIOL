@@ -1,7 +1,7 @@
 {
   "name": "keiol",
   "productName": "KEIOL",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "description": "KEIOL - Modern Desktop Video Player & Anime Streaming Hub",
   "main": "src/main/index.js",
   "scripts": {
@@ -69,6 +69,7 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
+      "artifactName": "KEIOL-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

@@ -179,6 +179,25 @@ async function runInteractiveVerification() {
       const btnTheaterGone = document.getElementById('btnTheater') === null;
       report('Theater mode removed verification', 'btnTheater is null: ' + btnTheaterGone, btnTheaterGone);
 
+      // 12b. Auto-Skip Intro single-click toggle check
+      localStorage.removeItem('vidplayer_autoskip_intro');
+      window.controlsManager.isAutoSkipIntro = true;
+      window.controlsManager.updateAutoSkipUI();
+      const btnAutoSkip = document.getElementById('btnSettingsAutoSkip');
+      const statusAutoSkip = document.getElementById('settingsAutoSkipStatus');
+      btnAutoSkip.click();
+      const disabledOk =
+        window.controlsManager.isAutoSkipIntro === false &&
+        statusAutoSkip.textContent === 'Nonaktif' &&
+        localStorage.getItem('vidplayer_autoskip_intro') === 'false';
+      report('Disable Auto-Skip Intro via single click', 'State: ' + window.controlsManager.isAutoSkipIntro + ', UI: ' + statusAutoSkip.textContent, disabledOk);
+      btnAutoSkip.click();
+      const enabledOk =
+        window.controlsManager.isAutoSkipIntro === true &&
+        statusAutoSkip.textContent === 'Aktif' &&
+        localStorage.getItem('vidplayer_autoskip_intro') === 'true';
+      report('Re-enable Auto-Skip Intro via single click', 'State: ' + window.controlsManager.isAutoSkipIntro + ', UI: ' + statusAutoSkip.textContent, enabledOk);
+
       // 13. Test MKV with AC3 audio playback
       const testMkvPath = ${JSON.stringify(path.join(__dirname, "../../test-media/test_sample.mkv"))};
       await window.playerCore.loadFile(testMkvPath);

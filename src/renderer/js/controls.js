@@ -631,12 +631,6 @@ class ControlsManager {
       });
     }
 
-    if (this.btnSettingsAutoSkip) {
-      this.btnSettingsAutoSkip.addEventListener('click', () => {
-        this.toggleAutoSkipIntro();
-      });
-    }
-
     // Close settings when clicking outside
     window.addEventListener('click', (e) => {
       if (

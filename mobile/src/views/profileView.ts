@@ -743,7 +743,9 @@ function renderHistoryTab(container: HTMLElement): void {
 async function renderSettingsTab(container: HTMLElement, rootContainer: HTMLElement): Promise<void> {
   const savedSpeed = localStorage.getItem('keiol_setting_speed') || '1';
   const savedQuality = localStorage.getItem('keiol_setting_quality') || 'Auto';
-  const savedAniskip = localStorage.getItem('keiol_setting_aniskip') !== 'false';
+  const savedAniskipRaw =
+    localStorage.getItem('keiol_setting_aniskip') ?? localStorage.getItem('keiol_aniskip_auto');
+  const savedAniskip = savedAniskipRaw !== 'false';
   const savedDoh = localStorage.getItem('keiol_setting_doh') !== 'false';
   const savedFilmServer = getSavedDefaultFilmServer();
   const savedSkipSec = getSavedSkipIntroSeconds();
