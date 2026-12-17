@@ -19,6 +19,7 @@ class MediaServer {
     this.activeProcesses = new Map(); // reqId -> ChildProcess
     this.idlixSessions = new Map(); // sid -> sessionObj
     this.idlixRefreshPromises = new Map(); // sid -> in-flight renewal Promise
+    this.megaCache = new Map(); // fileId -> { g, s, aesKey, nonce, ts }
   }
 
   start() {
@@ -104,6 +105,8 @@ class MediaServer {
         this.handleLk21Segment(parsedUrl, req, res);
       } else if (pathname === '/lk21-embed') {
         this.handleLk21Embed(parsedUrl, res);
+      } else if (pathname === '/mega-stream') {
+        this.handleMegaStream(parsedUrl, req, res);
       } else {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('Not Found');
@@ -1238,6 +1241,188 @@ class MediaServer {
     res.end(
       `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#000}</style></head><body><iframe src="${escaped}" allowfullscreen allow="autoplay; fullscreen; encrypted-media"></iframe></body></html>`
     );
+  }
+
+  /**
+   * Parse Mega.nz fileId and decryption key from embed/file URL
+   */
+  parseMegaUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    const m = rawUrl.match(/mega\.(?:nz|co\.nz)\/(?:embed|file)\/([a-zA-Z0-9_-]+)#([a-zA-Z0-9_-]+)/i) ||
+              rawUrl.match(/mega\.(?:nz|co\.nz)\/#!([a-zA-Z0-9_-]+)!([a-zA-Z0-9_-]+)/i);
+    if (!m) return null;
+    return { fileId: m[1], keyB64: m[2] };
+  }
+
+  async resolveMegaMetadata(fileId, keyB64) {
+    const cached = this.megaCache.get(fileId);
+    if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
+      return cached;
+    }
+
+    const apiRes = await fetch('https://g.api.mega.co.nz/cs?id=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([{ a: 'g', g: 1, p: fileId }]),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!apiRes.ok) throw new Error(`Mega API HTTP ${apiRes.status}`);
+    const json = await apiRes.json();
+    const info = Array.isArray(json) ? json[0] : null;
+    if (!info || typeof info === 'number' || !info.g || !info.s) {
+      throw new Error(`Mega file tidak tersedia (code: ${typeof info === 'number' ? info : 'unknown'})`);
+    }
+
+    const keyBuf = Buffer.from(keyB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    if (keyBuf.length < 24) throw new Error('Mega key tidak valid');
+    const aesKey = Buffer.alloc(16);
+    for (let i = 0; i < 16; i++) {
+      aesKey[i] = keyBuf[i] ^ (keyBuf[i + 16] || 0);
+    }
+    const nonce = Buffer.alloc(8);
+    keyBuf.copy(nonce, 0, 16, 24);
+
+    const meta = { g: info.g, s: Number(info.s), aesKey, nonce, ts: Date.now() };
+    this.megaCache.set(fileId, meta);
+    return meta;
+  }
+
+  /**
+   * Stream & dekripsi AES-128-CTR file Mega.nz secara langsung dengan dukungan HTTP Range seeking
+   */
+  async handleMegaStream(parsedUrl, req, res) {
+    const rawUrl = parsedUrl.searchParams.get('url');
+    const parsedMega = this.parseMegaUrl(rawUrl);
+    if (!parsedMega) {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      return res.end('Invalid Mega.nz URL');
+    }
+
+    try {
+      const meta = await this.resolveMegaMetadata(parsedMega.fileId, parsedMega.keyB64);
+      const totalSize = meta.s;
+
+      if (req.method === 'HEAD') {
+        res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': String(totalSize),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store'
+        });
+        return res.end();
+      }
+
+      let start = 0;
+      let end = totalSize - 1;
+      const rangeHeader = req.headers.range;
+      let isRange = false;
+
+      if (rangeHeader) {
+        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+        if (match) {
+          isRange = true;
+          start = match[1] ? parseInt(match[1], 10) : 0;
+          end = match[2] ? Math.min(parseInt(match[2], 10), totalSize - 1) : totalSize - 1;
+          if (start >= totalSize || start > end) {
+            res.writeHead(416, { 'Content-Range': `bytes */${totalSize}` });
+            return res.end();
+          }
+        }
+      }
+
+      // Selaraskan offset ke batas blok AES 16-byte
+      const blockIndex = BigInt(Math.floor(start / 16));
+      const alignedStart = Number(blockIndex * 16n);
+      let skipBytes = start - alignedStart;
+
+      const iv = Buffer.alloc(16, 0);
+      meta.nonce.copy(iv, 0, 0, 8);
+      iv.writeBigUInt64BE(blockIndex, 8);
+
+      const decipher = crypto.createDecipheriv('aes-128-ctr', meta.aesKey, iv);
+
+      const targetCdnUrl = new URL(meta.g);
+      const client = targetCdnUrl.protocol === 'https:' ? require('https') : require('http');
+
+      const upstreamReq = client.request(targetCdnUrl, {
+        method: 'GET',
+        headers: {
+          'Range': `bytes=${alignedStart}-${end}`,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        }
+      }, (upstreamRes) => {
+        if (upstreamRes.statusCode >= 400) {
+          this.megaCache.delete(parsedMega.fileId);
+          if (!res.headersSent) {
+            res.writeHead(upstreamRes.statusCode, { 'Content-Type': 'text/plain' });
+          }
+          return res.end(`Mega CDN HTTP ${upstreamRes.statusCode}`);
+        }
+
+        const contentLength = end - start + 1;
+        const respHeaders = {
+          'Content-Type': 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(contentLength),
+          'Cache-Control': 'no-store'
+        };
+        if (isRange) {
+          respHeaders['Content-Range'] = `bytes ${start}-${end}/${totalSize}`;
+        }
+
+        res.writeHead(isRange ? 206 : 200, respHeaders);
+
+        upstreamRes.on('data', (chunk) => {
+          let dec = decipher.update(chunk);
+          if (skipBytes > 0) {
+            if (dec.length <= skipBytes) {
+              skipBytes -= dec.length;
+              return;
+            }
+            dec = dec.subarray(skipBytes);
+            skipBytes = 0;
+          }
+          if (!res.writableEnded && dec.length > 0) {
+            if (!res.write(dec)) {
+              upstreamRes.pause();
+              res.once('drain', () => upstreamRes.resume());
+            }
+          }
+        });
+
+        upstreamRes.on('end', () => {
+          try {
+            const tail = decipher.final();
+            if (tail && tail.length > 0 && !res.writableEnded) {
+              res.write(tail);
+            }
+          } catch (_) {}
+          if (!res.writableEnded) res.end();
+        });
+
+        upstreamRes.on('error', () => {
+          if (!res.writableEnded) res.end();
+        });
+      });
+
+      upstreamReq.on('error', (err) => {
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+        }
+        if (!res.writableEnded) res.end(`Mega upstream error: ${err.message}`);
+      });
+
+      req.on('close', () => {
+        upstreamReq.destroy();
+      });
+
+      upstreamReq.end();
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+      }
+      if (!res.writableEnded) res.end(`Mega stream error: ${err.message}`);
+    }
   }
 }
 

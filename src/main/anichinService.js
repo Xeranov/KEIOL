@@ -6,6 +6,8 @@
  */
 
 const { dohFetch } = require('./dohResolver');
+const mediaServer = require('./mediaServer');
+const { sniffEmbedStream } = require('./embedSniffer');
 
 const ANICHIN_MIRROR_HOSTS = [
   'ani-chin.id',
@@ -1021,6 +1023,27 @@ class AnichinService {
       }
     } catch (err) {
       console.warn(`[Ani-Chin] Gagal ekstrak direct stream untuk ${serverName}:`, err.message);
+    }
+
+    // C. Mega.nz proxy dekripsi lokal
+    if (!streamUrl && /mega\.(?:nz|co\.nz)\/(?:embed|file|#!)/i.test(embedUrl) && mediaServer.parseMegaUrl(embedUrl)) {
+      if (mediaServer.port > 0) {
+        streamUrl = `http://127.0.0.1:${mediaServer.port}/mega-stream?url=${encodeURIComponent(embedUrl)}`;
+        streamType = 'direct';
+      }
+    }
+
+    // D. Universal Electron BrowserWindow sniffer untuk embed JS/SPA (Filelions, StreamWish, Rumble, Dailymotion, VidHide, New Player, dll.)
+    if (!streamUrl) {
+      try {
+        const sniffed = await sniffEmbedStream(embedUrl, { referer: this.baseUrl, timeoutMs: 12000 });
+        if (sniffed && sniffed.streamUrl) {
+          streamUrl = sniffed.streamUrl;
+          streamType = sniffed.streamType || (/(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(sniffed.streamUrl) ? 'hls' : 'direct');
+        }
+      } catch (err) {
+        console.warn(`[Ani-Chin] Sniffer gagal untuk ${serverName}:`, err.message);
+      }
     }
 
     if (!streamUrl) {

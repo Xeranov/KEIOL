@@ -979,9 +979,9 @@ class VidPlayerCore {
         this.hlsInstance = null;
       }
 
-      // Cek apakah stream utama merupakan MKV, HLS (.m3u8), atau memerlukan remux
+      // Cek apakah stream utama merupakan MKV, HLS (.m3u8 / master.txt), atau memerlukan remux
       const isMkv = options.isMkv || /\.mkv/i.test(effectiveStreamUrl);
-      const isHls = options.isHls || effectiveStreamUrl.includes('.m3u8');
+      const isHls = options.isHls || options.streamType === 'hls' || /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(effectiveStreamUrl);
 
       if (isHls && window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({
@@ -1383,7 +1383,7 @@ class VidPlayerCore {
 
     // Jika resolusi yang dipilih berupa iframe embed atau HLS (.m3u8), gunakan loadRemoteStream agar ditangani iframe / Hls.js dengan benar
     const isIframeTarget = resolvedStreamType === 'iframe' || resolvedUrl.includes('/dstream/') || resolvedUrl.includes('/embed/');
-    const isHlsTarget = resolvedStreamType === 'hls' || resolvedUrl.includes('.m3u8');
+    const isHlsTarget = resolvedStreamType === 'hls' || /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(resolvedUrl);
     if (isIframeTarget || isHlsTarget) {
       this.isSwitchingQuality = false;
       return this.loadRemoteStream(resolvedUrl, {
@@ -1578,8 +1578,8 @@ class VidPlayerCore {
 
       await this.loadRemoteStream(targetUrl || targetEmbed, {
         ...this.remoteStreamOptions,
-        streamType: targetType || (targetUrl && targetUrl.includes('.m3u8') ? 'hls' : 'direct'),
-        embedUrl: targetEmbed || this.remoteStreamOptions?.embedUrl,
+        streamType: targetType || (targetUrl && /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(targetUrl) ? 'hls' : 'direct'),
+        embedUrl: targetEmbed || null,
         availableQualities: targetQualities || this.availableQualities,
         currentQuality: targetQuality,
         availableServers: this.availableServers,

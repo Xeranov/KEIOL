@@ -326,6 +326,7 @@ class DesktopLicenseService {
     this.mainWindow = mainWindow;
     await this.verifySession();
     this.startHeartbeat();
+    return this.getStatusSync();
   }
 
   startHeartbeat() {

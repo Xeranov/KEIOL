@@ -20,6 +20,7 @@ const aniSkipService = require('./aniSkipService');
 const trayManager = require('./trayManager');
 const updateService = require('./updateService');
 const licenseService = require('./licenseService');
+const streamHeaderRegistry = require('./streamHeaderRegistry');
 
 function handleLicensed(channel, handler) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -85,6 +86,13 @@ async function createWindow() {
       requestHeaders['Referer'] = 'https://bacakomik.my/';
     } else if (url.includes('komiktap.info') || url.includes('uqni.net')) {
       requestHeaders['Referer'] = 'https://komiktap.info/';
+    } else {
+      const dynamicRule = streamHeaderRegistry.get(details.url);
+      if (dynamicRule) {
+        if (dynamicRule.referer) requestHeaders['Referer'] = dynamicRule.referer;
+        if (dynamicRule.origin) requestHeaders['Origin'] = dynamicRule.origin;
+        if (dynamicRule.userAgent) requestHeaders['User-Agent'] = dynamicRule.userAgent;
+      }
     }
     callback({ cancel: false, requestHeaders });
   });
@@ -200,7 +208,7 @@ async function createWindow() {
   // Initialize Windows System Tray, License Gate, & Update Service
   trayManager.init(mainWindow);
   licenseService.init(mainWindow).then((status) => {
-    if (status && status.licensed) {
+    if ((status && status.licensed) || licenseService.isLicensed()) {
       updateService.init(mainWindow);
     }
   }).catch(() => {});
@@ -848,6 +856,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
+  updateService.installOnQuit();
   lk21Service.destroy();
   comixService.destroy();
   doujindesuService.destroy();

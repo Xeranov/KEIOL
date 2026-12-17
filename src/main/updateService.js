@@ -25,11 +25,15 @@ class UpdateService {
     this.manifestUrl = licenseConfig.getUpdateManifestUrl('desktop');
     this.currentVersion = this.getCurrentVersion();
     this.targetVersion = null;
+    this.downloadedVersion = null;
     this.isDownloading = false;
     this.downloadComplete = false;
+    this.installerLaunched = false;
     this.cachedManifest = null;
     this.downloadedInstallerPath = null;
     this.currentDownloadReq = null;
+    this.startupTimer = null;
+    this.periodicCheckTimer = null;
   }
 
   getCurrentVersion() {
@@ -70,8 +74,9 @@ class UpdateService {
   /**
    * Fetch remote JSON helper
    */
-  fetchJson(url) {
+  fetchJson(url, maxRedirects = 5) {
     return new Promise((resolve) => {
+      if (maxRedirects <= 0) return resolve(null);
       const client = url.startsWith('http:') ? http : https;
       const options = {
         headers: {
@@ -83,9 +88,19 @@ class UpdateService {
 
       const req = client.get(url, options, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          return resolve(this.fetchJson(res.headers.location));
+          res.resume();
+          let redirectUrl = res.headers.location;
+          if (!redirectUrl.startsWith('http')) {
+            try {
+              redirectUrl = new URL(redirectUrl, new URL(url).origin).href;
+            } catch (_) {
+              return resolve(null);
+            }
+          }
+          return resolve(this.fetchJson(redirectUrl, maxRedirects - 1));
         }
         if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
           return resolve(null);
         }
         let data = '';
@@ -251,10 +266,26 @@ class UpdateService {
   init(mainWindow) {
     this.mainWindow = mainWindow;
 
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
+    }
+    if (this.periodicCheckTimer) {
+      clearInterval(this.periodicCheckTimer);
+      this.periodicCheckTimer = null;
+    }
+
     // Check updates on startup with a brief delay so UI has mounted
-    setTimeout(() => {
+    this.startupTimer = setTimeout(() => {
       this.checkForUpdates(false);
     }, 2500);
+    if (this.startupTimer.unref) this.startupTimer.unref();
+
+    // Periodically check for updates in long-running sessions (every 30 minutes)
+    this.periodicCheckTimer = setInterval(() => {
+      this.checkForUpdates(false);
+    }, 30 * 60 * 1000);
+    if (this.periodicCheckTimer.unref) this.periodicCheckTimer.unref();
   }
 
   async checkForUpdates(manual = false) {
@@ -311,8 +342,8 @@ class UpdateService {
         return;
       }
 
-      // 1. Jika installer sudah selesai diunduh sebelumnya
-      if (this.isUpdateReady()) {
+      // 1. Jika installer sudah selesai diunduh sebelumnya untuk versi target ini
+      if (this.isUpdateReady(remoteVer)) {
         if (this.mainWindow && !this.mainWindow.isDestroyed()) {
           this.mainWindow.webContents.send('update:download-complete', {
             version: remoteVer,
@@ -431,8 +462,10 @@ class UpdateService {
       }
 
       this.downloadedInstallerPath = finalInstallerPath;
+      this.downloadedVersion = targetVer;
       this.downloadComplete = true;
       this.isDownloading = false;
+      this.installerLaunched = false;
 
       console.log(`[UpdateService] Installer siap di: ${finalInstallerPath}`);
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
@@ -461,9 +494,11 @@ class UpdateService {
     }
   }
 
-  isUpdateReady() {
+  isUpdateReady(expectedVersion = null) {
+    const versionMatches = !expectedVersion || !this.downloadedVersion || this.downloadedVersion === expectedVersion;
     return Boolean(
       this.downloadComplete &&
+      versionMatches &&
       this.downloadedInstallerPath &&
       fs.existsSync(this.downloadedInstallerPath)
     );
@@ -481,12 +516,17 @@ class UpdateService {
   }
 
   installOnQuit() {
+    if (this.installerLaunched) return;
     if (this.isUpdateReady()) {
+      this.installerLaunched = true;
       console.log('[UpdateService] Menjalankan silent update pada saat aplikasi ditutup:', this.downloadedInstallerPath);
       try {
         const child = spawn(this.downloadedInstallerPath, ['/S', '--updated'], {
           detached: true,
           stdio: 'ignore'
+        });
+        child.on('error', (err) => {
+          console.warn('[UpdateService] Gagal menjalankan installer pada exit:', err.message);
         });
         child.unref();
       } catch (e) {
@@ -503,6 +543,7 @@ class UpdateService {
 
     if (installerPath && fs.existsSync(installerPath)) {
       console.log('[UpdateService] Menjalankan installer otomatis:', installerPath);
+      this.installerLaunched = true;
 
       // Launch installer detached
       // /S: silent installation (NSIS) ke folder yang sudah terpasang
@@ -521,6 +562,9 @@ class UpdateService {
             const fallbackChild = spawn(installerPath, ['--updated'], {
               detached: true,
               stdio: 'ignore'
+            });
+            fallbackChild.on('error', () => {
+              shell.openPath(installerPath);
             });
             fallbackChild.unref();
           } catch (e) {

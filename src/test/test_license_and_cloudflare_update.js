@@ -133,10 +133,13 @@ async function runDesktopLicenseE2E() {
     assert.strictEqual(licenseService.isLicensed(), true);
     console.log('✓ Desktop activation & encrypted vault storage verified');
 
-    // 3. Verify session succeeds online
+    // 3. Verify session & init() return licensed status (required to trigger updateService.init on startup)
     const st2 = await licenseService.verifySession();
     assert.strictEqual(st2.licensed, true);
-    console.log('✓ Desktop PoP session verification & server ECDSA signature verified');
+    const initStatus = await licenseService.init(null);
+    if (licenseService.heartbeatTimer) clearInterval(licenseService.heartbeatTimer);
+    assert.ok(initStatus && initStatus.licensed === true, 'licenseService.init() must return { licensed: true }');
+    console.log('✓ Desktop PoP session verification, init() return status & server ECDSA signature verified');
 
     // 4. Desktop updateService resolves manifest & private download ticket from Cloudflare
     const manifest = await updateService.fetchRemoteManifest();

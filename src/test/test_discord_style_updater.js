@@ -59,6 +59,7 @@ console.log('✓ PASS: Silent download logic and /S installer args verified');
 console.log('\nTest 4: IPC and Preload bindings for update status and restart');
 assert.ok(mainIndexJs.includes("'updater:get-status'"), 'main/index.js must have updater:get-status IPC handler');
 assert.ok(mainIndexJs.includes("'updater:install-and-restart'"), 'main/index.js must have updater:install-and-restart IPC handler');
+assert.ok(mainIndexJs.includes('updateService.installOnQuit()'), 'main/index.js must call updateService.installOnQuit() on before-quit');
 assert.ok(preloadJs.includes('getUpdateStatus:'), 'preload.js must expose getUpdateStatus');
 assert.ok(preloadJs.includes('installUpdateAndRestart:'), 'preload.js must expose installUpdateAndRestart');
 console.log('✓ PASS: IPC handlers and preload exposure verified');

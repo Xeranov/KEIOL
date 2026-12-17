@@ -1,14 +1,14 @@
 {
   "name": "KEIOL",
-  "version": "2.5.3",
+  "version": "2.5.4",
   "minSupportedVersion": "2.4.0",
   "mobileMinSupportedVersion": "1.0.0",
   "forceUpdate": false,
-  "forceUpdateMessage": "Pembaruan v2.5.3 tersedia dengan perbaikan tombol nonaktifkan Auto-Skip Intro, pembaruan sumber streaming, serta persistensi lisensi Android.",
-  "releaseDate": "2026-12-14",
-  "changelog": "- Perbaikan Tombol Auto-Skip Intro pada Desktop agar dapat dinonaktifkan dengan sekali klik serta sinkronisasi preferensi Auto-Skip Mobile.\n- Perbaikan pipeline build & rilis GitHub Actions (nama artefak installer Desktop, Android SDK setup v4, dan penghapusan bentrok workflow rilis).\n- Termasuk pembaruan sumber Online Anime, Film & Series Streaming, Perpustakaan Komik (fallback DoH 1.1.1.1), serta persistensi lisensi AndroidKeyStore.",
+  "forceUpdateMessage": "Pembaruan v2.5.4 tersedia dengan perbaikan sistem auto-update Desktop serta peningkatan stabilitas pemutar dan sumber streaming.",
+  "releaseDate": "2026-12-17",
+  "changelog": "- Perbaikan sistem auto-update Desktop agar pengecekan pembaruan berjalan otomatis saat startup, berkala setiap 30 menit, dan installer terpasang otomatis saat aplikasi ditutup.\n- Perbaikan resolusi stream, header registry, dan fallback pemutar video pada Online Anime & Video Streaming Hub.",
   "downloadUrl": "https://keiol.xeranov.com/",
-  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.3/KEIOL-Setup-2.5.3.exe",
+  "installerUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.4/KEIOL-Setup-2.5.4.exe",
   "mobileVersion": "1.1.3",
-  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.3/KEIOL-Mobile-1.1.3.apk"
+  "mobileApkUrl": "https://github.com/Xeranov/KEIOL/releases/download/v2.5.4/KEIOL-Mobile-1.1.3.apk"
 }

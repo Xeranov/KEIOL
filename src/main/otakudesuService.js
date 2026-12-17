@@ -5,6 +5,9 @@
  */
 
 const { smartFetch } = require('./dohResolver');
+const mediaServer = require('./mediaServer');
+const streamHeaderRegistry = require('./streamHeaderRegistry');
+const { sniffEmbedStream } = require('./embedSniffer');
 
 const BASE_URL = 'https://otakudesu.show';
 const OTAKUDESU_MIRRORS = [
@@ -520,6 +523,9 @@ class OtakudesuService {
   async isStreamAlive(url, referer = null) {
     if (!url) return false;
     const clean = url.replace(/&amp;/g, '&');
+    if (clean.startsWith('http://127.0.0.1:') || clean.startsWith('http://localhost:')) {
+      return true;
+    }
     // Jika URL adalah embed URL atau halaman iframe (desustream, playdesu, dll.), validasi status HTTP
     if (clean.includes('/dstream/') || clean.includes('/embed/') || clean.includes('desustream') || clean.includes('playdesu')) {
       try {
@@ -557,6 +563,10 @@ class OtakudesuService {
       }
     }
     let ref = referer;
+    const dynRule = streamHeaderRegistry.get(clean);
+    if (!ref && dynRule && dynRule.referer) {
+      ref = dynRule.referer;
+    }
     if (!ref) {
       if (clean.includes('dramiyos') || clean.includes('acek') || clean.includes('vidhide') || clean.includes('fitnessequipmentpro')) {
         ref = 'https://odvidhide.com/';
@@ -566,8 +576,9 @@ class OtakudesuService {
     }
     try {
       const headers = {
-        'User-Agent': DEFAULT_HEADERS['User-Agent'],
-        ...(ref ? { 'Referer': ref } : {})
+        'User-Agent': (dynRule && dynRule.userAgent) || DEFAULT_HEADERS['User-Agent'],
+        ...(ref ? { 'Referer': ref } : {}),
+        ...(dynRule && dynRule.origin ? { 'Origin': dynRule.origin } : {})
       };
       const res = await this.safeFetch(clean, {
         method: 'HEAD',
@@ -696,7 +707,7 @@ class OtakudesuService {
       streamType = 'iframe';
       chosenServer = 'Desustream (Embed)';
     } else if (streamUrl) {
-      streamType = streamUrl.includes('.m3u8') ? 'hls' : 'direct';
+      streamType = /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(streamUrl) ? 'hls' : 'direct';
     } else {
       streamType = null;
     }
@@ -785,7 +796,7 @@ class OtakudesuService {
 
     const { mirrors, nonceAction, streamAction } = this.parseMirrorsAndActions(html);
     const qualityPriority = { '1080p': 4, '720p': 3, '480p': 2, '360p': 1 };
-    const preferredServers = ['vidhide', 'odvidhide', 'yourupload', 'yuplod', 'odstream', 'arcg', 'ondesuvip', 'desu', 'mega', 'acefile'];
+    const preferredServers = ['vidhide', 'odvidhide', 'filedon', 'yourupload', 'yuplod', 'odstream', 'arcg', 'ondesuvip', 'desu', 'mega', 'acefile'];
 
     const sortedMirrors = [...mirrors]
       .filter(mr => !/solidfiles/i.test(mr.server))
@@ -877,7 +888,7 @@ class OtakudesuService {
       if (resolved && (await this.isStreamAlive(resolved))) {
         return {
           streamUrl: resolved,
-          streamType: resolved.includes('.m3u8') ? 'hls' : 'direct',
+          streamType: /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(resolved) ? 'hls' : 'direct',
           embedUrl: payload.embedUrl,
           quality: payload.quality || 'Auto',
           server: payload.name || 'Desustream'
@@ -942,14 +953,17 @@ class OtakudesuService {
 
     const directUrl = await this.resolveStreamUrl(iframeUrl).catch(() => null);
     if (directUrl) {
-      let referer = null;
-      if (/yourupload|yuplod/i.test(server)) referer = 'https://www.yourupload.com/';
-      else if (/vidhide|odvidhide/i.test(server)) referer = 'https://odvidhide.com/';
+      const dynRule = streamHeaderRegistry.get(directUrl);
+      let referer = (dynRule && dynRule.referer) || null;
+      if (!referer) {
+        if (/yourupload|yuplod/i.test(server)) referer = 'https://www.yourupload.com/';
+        else if (/vidhide|odvidhide/i.test(server)) referer = 'https://odvidhide.com/';
+      }
       const alive = await this.isStreamAlive(directUrl, referer);
       if (alive) {
         return {
           streamUrl: directUrl,
-          streamType: directUrl.includes('.m3u8') ? 'hls' : 'direct',
+          streamType: /(?:\.m3u8|\/(?:master|playlist|index)\.txt(?:$|\?))/i.test(directUrl) ? 'hls' : 'direct',
           isMkv: /\.mkv/i.test(directUrl),
           embedUrl: iframeUrl,
           quality: q,
@@ -1001,7 +1015,7 @@ class OtakudesuService {
     // Prioritaskan mirror server berkualitas tinggi & cepat: vidhide, yourupload, odstream, arcg, ondesuvip, desu
     // Sort resolusi: 1080p, 720p duluan, lalu 480p, lalu 360p
     const qualityPriority = { '1080p': 4, '720p': 3, '480p': 2, '360p': 1 };
-    const preferredServers = ['yourupload', 'yuplod', 'vidhide', 'odvidhide', 'odstream', 'arcg', 'ondesuvip', 'desu'];
+    const preferredServers = ['yourupload', 'yuplod', 'filedon', 'vidhide', 'odvidhide', 'odstream', 'arcg', 'ondesuvip', 'desu'];
 
     const sortedMirrors = [...mirrors].sort((a, b) => {
       const qA = qualityPriority[a.data.q] || 0;
@@ -1242,7 +1256,7 @@ class OtakudesuService {
           if (matchMirror) {
             // Coba resolve langsung untuk 720p/480p jika ada host fast, atau sediakan lazy payload
             let directUrl = null;
-            if (streamType !== 'iframe' && /vidhide|odvidhide|yourupload|yuplod/i.test(matchMirror.server)) {
+            if (streamType !== 'iframe' && /yourupload|yuplod/i.test(matchMirror.server)) {
               directUrl = await this.fetchSingleMirrorStream(matchMirror, html, pageUrl);
             }
             qualities.push({
@@ -1318,6 +1332,41 @@ class OtakudesuService {
    */
   async resolveStreamUrl(embedUrl) {
     if (!embedUrl) return null;
+
+    // Khusus host Mega.nz: proxy dekripsi AES-128-CTR lokal via mediaServer
+    if (/mega\.(?:nz|co\.nz)\/(?:embed|file|#!)/i.test(embedUrl) && mediaServer.parseMegaUrl(embedUrl)) {
+      if (mediaServer.port > 0) {
+        return `http://127.0.0.1:${mediaServer.port}/mega-stream?url=${encodeURIComponent(embedUrl)}`;
+      }
+    }
+
+    // Khusus host Filedon (Inertia data-page JSON -> direct Cloudflare R2 / HLS URL)
+    if (/filedon\.co\/embed\//i.test(embedUrl)) {
+      try {
+        const fdRes = await this.safeFetch(embedUrl, {
+          headers: { ...DEFAULT_HEADERS, 'Referer': this.baseUrl },
+          timeoutMs: 6500
+        });
+        if (fdRes.ok) {
+          const fdHtml = await fdRes.text();
+          const dpMatch = fdHtml.match(/data-page=["']([^"']+)["']/);
+          if (dpMatch) {
+            const decoded = dpMatch[1]
+              .replace(/&quot;/g, '"')
+              .replace(/&amp;/g, '&')
+              .replace(/&#039;/g, "'");
+            const pageData = JSON.parse(decoded);
+            const props = pageData?.props || {};
+            const directFd = props.media?.hls_url || props.url || props.media?.preview_url;
+            if (directFd && /^https?:\/\//i.test(directFd)) {
+              return directFd;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Gagal mengekstrak stream dari filedon:', err.message);
+      }
+    }
 
     // Khusus host vidhide / odvidhide embed (HLS m3u8)
     if (embedUrl.includes('odvidhide.com') || embedUrl.includes('vidhide')) {
@@ -1426,6 +1475,14 @@ class OtakudesuService {
         if (nestedResolved) return nestedResolved;
       } catch (e) {}
     }
+
+    // Pola 6: Universal Electron BrowserWindow sniffer untuk SPA/JS embed (vidhide, vidhigh-play, dll.)
+    try {
+      const sniffed = await sniffEmbedStream(embedUrl, { referer: this.baseUrl, timeoutMs: 12000 });
+      if (sniffed && sniffed.streamUrl) {
+        return sniffed.streamUrl;
+      }
+    } catch (e) {}
 
     return null;
   }
